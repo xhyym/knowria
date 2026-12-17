@@ -1,0 +1,54 @@
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+  --color-active: var(--bg-active);
+  --color-ink: var(--text-ink);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-line: var(--border-line);
+  --color-line-strong: var(--border-line-strong);
+  --color-accent: var(--bg-accent);
+  --color-accent-fg: var(--text-accent-fg);
+  --color-status: var(--status-emerald);
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f8f8f9;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f3f5;
+  --bg-hover: #ededf0;
+  --bg-active: #e7e7ec;
+  --text-ink: #0f0f11;
+  --text-secondary: #52525b;
+  --text-muted: #8e8e98;
+  --border-line: #ececef;
+  --border-line-strong: #dcdce2;
+  --bg-accent: #111113;
+  --text-accent-fg: #ffffff;
+  --status-emerald: #10b981;
+  --composer-shadow: 0 2px 16px rgba(15, 15, 17, 0.045), 0 1px 2px rgba(15, 15, 17, 0.03);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #0c0c0e;
+  --bg-sidebar: #121215;
+  --bg-surface: #16161a;
+  --bg-subtle: #1c1c21;
+  --bg-hover: #222228;
+  --bg-active: #282830;
+  --text-ink: #f4f4f6;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --border-line: #232329;
+  --border-line-strong: #32323c;
+  --bg-accent: #f4f4f6;
+  --text-accent-fg: #0c0c0e;
+  --status-emerald: #34d399;
+  --composer-shadow: 0 4px 24px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.28);
+}

@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { PostgresDrizzleDatabase } from '../database/postgres-drizzle.ts';
+import { harnessRuns, knowledgeBases, messages, threads } from '../database/schema/postgres.ts';
+import type {
+  ChatMessage,
+  ChatThreadDetail,
+  ChatThreadSummary,
+  ChatThreadSummaryPage,
+  CitationItem,
+  CitationValidation,
+  SyncJsonValue,
+} from '../../shared/contracts.ts';
+import type { ConversationRepository, SaveConversationTurnInput } from './conversation-repository.ts';
+import { appendPostgresSyncChange } from './postgres-sync-change.ts';
+
+type PostgresTransaction = Parameters<Parameters<PostgresDrizzleDatabase['transaction']>[0]>[0];
+type ThreadRow = typeof threads.$inferSelect;
+type MessageRow = typeof messages.$inferSelect;
+
+function parseJson<Value>(json: string): Value {
+  try {
+    return JSON.parse(json) as Value;
+  } catch (error) {
+    throw new Error('解析 PostgreSQL 会话 JSON 字段失败', { cause: error });
+  }
+}
+
+function isSyncJsonValue(value: unknown): value is SyncJsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return true;
+  if (Array.isArray(value)) return value.every(isSyncJsonValue);
+  if (typeof value !== 'object') return false;
+  return Object.values(value).every(isSyncJsonValue);
+}
+
+function toSyncData(value: object): Record<string, SyncJsonValue> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(JSON.stringify(value)) as unknown;
+  } catch (error) {
+    throw new Error('序列化 PostgreSQL 会话同步快照失败', { cause: error });
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !isSyncJsonValue(parsed)) {
+    throw new Error('PostgreSQL 会话同步快照必须是 JSON 对象');
+  }
+  return parsed as Record<string, SyncJsonValue>;
+}
+
+function mapThread(row: ThreadRow & { messageCount?: number }): ChatThreadSummary {
+  return {
+    id: row.id,
+    title: row.title,
+    knowledgeBaseId: row.knowledgeBaseId,
+    ...(row.model ? { model: row.model } : {}),
+    messageCount: Number(row.messageCount ?? 0),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function mapMessage(row: MessageRow): ChatMessage {
+  return {
+    id: row.id,
+    threadId: row.threadId,
+    role: row.role as ChatMessage['role'],
+    content: row.content,
+    ...(row.reasoning ? { reasoning: row.reasoning } : {}),
+    ...(row.citationsJson ? { citations: parseJson<CitationItem[]>(row.citationsJson) } : {}),
+    ...(row.citationValidationJson ? { citationValidation: parseJson<CitationValidation>(row.citationValidationJson) } : {}),
+    ...(row.knowledgeBaseId ? { knowledgeBaseId: row.knowledgeBaseId } : {}),
+    ...(row.knowledgeBaseName ? { knowledgeBaseName: row.knowledgeBaseName } : {}),
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.attachmentsJson ? { attachments: parseJson<string[]>(row.attachmentsJson) } : {}),
+    createdAt: row.createdAt,
+  };
+}
+
+function escapeLikeQuery(query: string): string {
+  return `%${query.replace(/[\\%_]/gu, character => `\\${character}`)}%`;
+}
+
+async function readThreadSyncData(transaction: PostgresTransaction, id: string): Promise<Record<string, string | null>> {
+  const [row] = await transaction.select().from(threads).where(eq(threads.id, id)).limit(1);
+  if (!row) throw new Error(`会话同步快照写入后无法读取：${id}`);
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    createdBy: row.createdBy,
+    title: row.title,
+    knowledgeBaseId: row.knowledgeBaseId,
+    model: row.model,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+async function readMessageSyncData(transaction: PostgresTransaction, id: string): Promise<Record<string, SyncJsonValue>> {
+  const [row] = await transaction.select().from(messages).where(eq(messages.id, id)).limit(1);
+  if (!row) throw new Error(`消息同步快照写入后无法读取：${id}`);
+  return toSyncData({
+    id: row.id,
+    threadId: row.threadId,
+    role: row.role,
+    content: row.content,
+    reasoning: row.reasoning,
+    citations: row.citationsJson ? parseJson<CitationItem[]>(row.citationsJson) : [],
+    citationValidation: row.citationValidationJson ? parseJson<CitationValidation>(row.citationValidationJson) : null,
+    knowledgeBaseId: row.knowledgeBaseId,
+    knowledgeBaseName: row.knowledgeBaseName,
+    model: row.model,
+    attachments: row.attachmentsJson ? parseJson<string[]>(row.attachmentsJson) : [],
+    createdAt: row.createdAt,
+  });
+}
+
+/** 使用 PostgreSQL + Drizzle 实现会话、消息及 Harness 完成事务。 */
+export class PostgresConversationRepository implements ConversationRepository {
+  constructor(private readonly database: PostgresDrizzleDatabase) {}
+
+  async list(workspaceId?: string): Promise<ChatThreadSummary[]> {
+    try {
+      const count = sql<number>`(SELECT count(*)::int FROM ${messages} WHERE ${messages.threadId} = ${threads.id})`;
+      const query = this.database.select({ thread: threads, messageCount: count }).from(threads);
+      const rows = workspaceId
+        ? await query.where(eq(threads.workspaceId, workspaceId)).orderBy(desc(threads.updatedAt), desc(threads.id))
+        : await query.orderBy(desc(threads.updatedAt), desc(threads.id));
+      return rows.map(row => mapThread({ ...row.thread, messageCount: row.messageCount }));
+    } catch (error) {
+      throw new Error(`读取 PostgreSQL 会话列表失败${workspaceId ? `：${workspaceId}` : ''}`, { cause: error });
+    }
+  }
+
+  async listPage(workspaceId: string, input: { offset: number; limit: number; query?: string }): Promise<ChatThreadSummaryPage> {
+    const offset = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(input.offset)));
+    const limit = Math.max(1, Math.min(100, Math.trunc(input.limit)));
+    const query = input.query?.trim() ?? '';
+    try {
+      const conditions = [eq(threads.workspaceId, workspaceId)];
+      if (query) {
+        const pattern = escapeLikeQuery(query);
+        conditions.push(sql`${threads.title} ILIKE ${pattern} ESCAPE E'\\'` as typeof conditions[number]);
+      }
+      const whereClause = and(...conditions);
+      const [countRow] = await this.database.select({ count: sql<number>`count(*)::int` }).from(threads).where(whereClause);
+      const messageCount = sql<number>`(SELECT count(*)::int FROM ${messages} WHERE ${messages.threadId} = ${threads.id})`;
+      const rows = await this.database.select({ thread: threads, messageCount }).from(threads).where(whereClause)
+        .orderBy(desc(threads.updatedAt), desc(threads.id)).limit(limit).offset(offset);
+      return {
+        items: rows.map(row => mapThread({ ...row.thread, messageCount: row.messageCount })),
+        total: Number(countRow?.count ?? 0),
+        offset,
+        limit,
+      };
+    } catch (error) {
+      throw new Error(`搜索 PostgreSQL 会话失败：${workspaceId}`, { cause: error });
+    }
+  }
+
+  async findById(id: string, workspaceId?: string): Promise<ChatThreadDetail | undefined> {
+    try {
+      const [result] = workspaceId
+        ? await this.database.select({ thread: threads, messageCount: sql<number>`count(${messages.id})::int` })
+          .from(threads).leftJoin(messages, eq(messages.threadId, threads.id))
+          .where(and(eq(threads.id, id), eq(threads.workspaceId, workspaceId))).groupBy(threads.id).limit(1)
+        : await this.database.select({ thread: threads, messageCount: sql<number>`count(${messages.id})::int` })
+          .from(threads).leftJoin(messages, eq(messages.threadId, threads.id)).where(eq(threads.id, id)).groupBy(threads.id).limit(1);
+      if (!result) return undefined;
+      const rows = await this.database.select().from(messages).where(eq(messages.threadId, id)).orderBy(messages.createdAt, messages.id);
+      return { ...mapThread({ ...result.thread, messageCount: result.messageCount }), messages: rows.map(mapMessage) };
+    } catch (error) {
+      throw new Error(`读取 PostgreSQL 会话详情失败：${id}`, { cause: error });
+    }
+  }
+
+  async saveTurn(input: SaveConversationTurnInput): Promise<ChatThreadDetail> {
+    const timestamp = new Date().toISOString();
+    const workspaceId = input.workspaceId ?? 'default';
+    const userId = input.userId ?? 'local-user';
+    const userMessageId = randomUUID();
+    const assistantMessageId = randomUUID();
+    try {
+      await this.database.transaction(async transaction => {
+        const [existing] = await transaction.select().from(threads).where(eq(threads.id, input.threadId)).for('update');
+        if (existing && existing.workspaceId !== workspaceId) throw new Error(`会话不属于当前工作区：${input.threadId}`);
+        if (input.knowledgeBaseId) {
+          const [knowledgeBase] = await transaction.select({ id: knowledgeBases.id, name: knowledgeBases.name })
+            .from(knowledgeBases).where(and(eq(knowledgeBases.id, input.knowledgeBaseId), eq(knowledgeBases.workspaceId, workspaceId))).limit(1);
+          if (!knowledgeBase) throw new Error(`会话知识库不存在或不属于当前工作区：${input.knowledgeBaseId}`);
+        }
+        if (existing) {
+          await transaction.update(threads).set({
+            title: input.title,
+            knowledgeBaseId: input.knowledgeBaseId ?? null,
+            model: input.model,
+            updatedAt: timestamp,
+          }).where(eq(threads.id, input.threadId));
+        } else {
+          await transaction.insert(threads).values({
+            id: input.threadId, workspaceId, createdBy: userId, title: input.title,
+            knowledgeBaseId: input.knowledgeBaseId ?? null, model: input.model,
+            createdAt: timestamp, updatedAt: timestamp,
+          });
+        }
+        const [knowledgeBase] = input.knowledgeBaseId
+          ? await transaction.select({ name: knowledgeBases.name }).from(knowledgeBases).where(eq(knowledgeBases.id, input.knowledgeBaseId)).limit(1)
+          : [];
+        await transaction.insert(messages).values([
+          {
+            id: userMessageId, threadId: input.threadId, role: 'user', content: input.userContent,
+            knowledgeBaseId: input.knowledgeBaseId ?? null, model: input.model,
+            attachmentsJson: JSON.stringify(input.userAttachments), createdAt: timestamp,
+          },
+          {
+            id: assistantMessageId, threadId: input.threadId, role: 'assistant', content: input.assistantContent,
+            reasoning: input.reasoning || null, citationsJson: JSON.stringify(input.citations),
+            citationValidationJson: input.citationValidation ? JSON.stringify(input.citationValidation) : null,
+            knowledgeBaseId: input.knowledgeBaseId ?? null, knowledgeBaseName: knowledgeBase?.name ?? null,
+            model: input.model, attachmentsJson: '[]',
+            createdAt: new Date(Date.parse(timestamp) + 1).toISOString(),
+          },
+        ]);
+        const [updatedRun] = await transaction.update(harnessRuns).set({
+          checkpointJson: null,
+          retryContextJson: '{}',
+          currentStep: '回复已保存',
+          updatedAt: timestamp,
+        }).where(and(
+          eq(harnessRuns.id, input.harnessRunId), eq(harnessRuns.workspaceId, workspaceId), eq(harnessRuns.status, 'running'),
+        )).returning({ id: harnessRuns.id });
+        if (!updatedRun) throw new Error(`Harness 运行状态不允许保存会话结果：${input.harnessRunId}`);
+        await appendPostgresSyncChange(transaction, {
+          workspaceId, entityType: 'thread', entityId: input.threadId, operation: 'upsert', updatedAt: timestamp,
+          data: await readThreadSyncData(transaction, input.threadId),
+        });
+        await appendPostgresSyncChange(transaction, {
+          workspaceId, entityType: 'message', entityId: userMessageId, operation: 'upsert', updatedAt: timestamp,
+          data: await readMessageSyncData(transaction, userMessageId),
+        });
+        await appendPostgresSyncChange(transaction, {
+          workspaceId, entityType: 'message', entityId: assistantMessageId, operation: 'upsert', updatedAt: new Date(Date.parse(timestamp) + 1).toISOString(),
+          data: await readMessageSyncData(transaction, assistantMessageId),
+        });
+      });
+    } catch (error) {
+      throw new Error(`保存 PostgreSQL 会话轮次及同步日志失败：${input.threadId}`, { cause: error });
+    }
+    const result = await this.findById(input.threadId, workspaceId);
+    if (!result) throw new Error(`PostgreSQL 会话保存后无法读取：${input.threadId}`);
+    return result;
+  }
+
+  async delete(id: string, workspaceId?: string): Promise<boolean> {
+    try {
+      return await this.database.transaction(async transaction => {
+        const [thread] = workspaceId
+          ? await transaction.select().from(threads).where(and(eq(threads.id, id), eq(threads.workspaceId, workspaceId))).for('update')
+          : await transaction.select().from(threads).where(eq(threads.id, id)).for('update');
+        if (!thread) return false;
+        const threadMessages = await transaction.select({ id: messages.id }).from(messages).where(eq(messages.threadId, id));
+        for (const message of threadMessages) {
+          await appendPostgresSyncChange(transaction, {
+            workspaceId: thread.workspaceId, entityType: 'message', entityId: message.id, operation: 'delete', updatedAt: new Date().toISOString(),
+          });
+        }
+        await appendPostgresSyncChange(transaction, {
+          workspaceId: thread.workspaceId, entityType: 'thread', entityId: id, operation: 'delete', updatedAt: new Date().toISOString(),
+        });
+        await transaction.update(harnessRuns).set({ retryContextJson: 'null', checkpointJson: null, updatedAt: new Date().toISOString() })
+          .where(and(eq(harnessRuns.threadId, id), eq(harnessRuns.workspaceId, thread.workspaceId)));
+        const removed = await transaction.delete(threads).where(eq(threads.id, id)).returning({ id: threads.id });
+        return removed.length === 1;
+      });
+    } catch (error) {
+      throw new Error(`删除 PostgreSQL 会话并写入同步日志失败：${id}`, { cause: error });
+    }
+  }
+}

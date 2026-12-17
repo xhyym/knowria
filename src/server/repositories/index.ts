@@ -1,0 +1,145 @@
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { GlobalModelSettings } from '../../shared/contracts.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { PostgresDrizzleDatabase } from '../database/postgres-drizzle.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { RepositoryPort } from './async-contract.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { KnowledgeBaseRepository } from './knowledge-base-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { DocumentRepository } from './document-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { IndexRepository } from './index-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { SettingsRepository } from './settings-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { NoteRepository } from './note-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { ConversationRepository } from './conversation-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { HarnessRepository } from './harness-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { BackgroundTaskRepository } from './background-task-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { StorageProviderRepository } from './storage-provider-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { StorageMigrationRepository } from './storage-migration-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { StorageObjectRepository } from './storage-object-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { WorkspaceRepository } from './workspace-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { UserRepository } from './user-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { SyncRepository } from './sync-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { SyncDeviceRepository } from './sync-device-repository.ts';
+
+/** 应用端口在服务器启动时绑定到一个数据库实现，避免云端请求混用本地数据。 */
+export let knowledgeBaseRepository: RepositoryPort<KnowledgeBaseRepository>;
+export let documentRepository: RepositoryPort<DocumentRepository>;
+export let indexRepository: RepositoryPort<IndexRepository>;
+export let settingsRepository: RepositoryPort<SettingsRepository>;
+export let noteRepository: RepositoryPort<NoteRepository>;
+export let conversationRepository: RepositoryPort<ConversationRepository>;
+export let harnessRepository: RepositoryPort<HarnessRepository>;
+export let backgroundTaskRepository: RepositoryPort<BackgroundTaskRepository>;
+export let storageProviderRepository: RepositoryPort<StorageProviderRepository>;
+export let storageMigrationRepository: RepositoryPort<StorageMigrationRepository>;
+export let storageObjectRepository: RepositoryPort<StorageObjectRepository>;
+export let workspaceRepository: RepositoryPort<WorkspaceRepository>;
+export let userRepository: RepositoryPort<UserRepository>;
+export let syncRepository: RepositoryPort<SyncRepository>;
+export let syncDeviceRepository: RepositoryPort<SyncDeviceRepository>;
+
+let configuredDriver: 'sqlite' | 'postgres' | undefined;
+
+function ensureUnconfigured(driver: 'sqlite' | 'postgres'): void {
+  if (configuredDriver) throw new Error(`仓储已绑定到 ${configuredDriver}，不能再次切换到 ${driver}`);
+  configuredDriver = driver;
+}
+
+/** Electron 和本地 Web 使用 SQLite，适配器只在选择 SQLite 时加载。 */
+export async function configureSqliteRepositories(initialSettings: GlobalModelSettings): Promise<void> {
+  ensureUnconfigured('sqlite');
+  try {
+    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice] = await Promise.all([
+      import('./sqlite-knowledge-base-repository.ts'),
+      import('./sqlite-document-repository.ts'),
+      import('./sqlite-index-repository.ts'),
+      import('./sqlite-settings-repository.ts'),
+      import('./sqlite-note-repository.ts'),
+      import('./sqlite-conversation-repository.ts'),
+      import('./sqlite-harness-repository.ts'),
+      import('./sqlite-background-task-repository.ts'),
+      import('./sqlite-storage-provider-repository.ts'),
+      import('./sqlite-storage-migration-repository.ts'),
+      import('./sqlite-storage-object-repository.ts'),
+      import('./sqlite-workspace-repository.ts'),
+      import('./sqlite-user-repository.ts'),
+      import('./sqlite-sync-repository.ts'),
+      import('./sqlite-sync-device-repository.ts'),
+    ]);
+    const { database } = await import('../db.ts');
+    knowledgeBaseRepository = new knowledgeBase.SqliteKnowledgeBaseRepository();
+    documentRepository = new document.SqliteDocumentRepository();
+    indexRepository = new index.SqliteIndexRepository();
+    settingsRepository = new settings.SqliteSettingsRepository(initialSettings);
+    noteRepository = new note.SqliteNoteRepository();
+    conversationRepository = new conversation.SqliteConversationRepository();
+    harnessRepository = new harness.SqliteHarnessRepository();
+    backgroundTaskRepository = new backgroundTask.SqliteBackgroundTaskRepository();
+    storageProviderRepository = new storageProvider.SqliteStorageProviderRepository();
+    storageMigrationRepository = new storageMigration.SqliteStorageMigrationRepository();
+    storageObjectRepository = new storageObject.SqliteStorageObjectRepository();
+    workspaceRepository = new workspace.SqliteWorkspaceRepository();
+    userRepository = new user.SqliteUserRepository();
+    syncRepository = new sync.SqliteSyncRepository(database);
+    syncDeviceRepository = new syncDevice.SqliteSyncDeviceRepository();
+  } catch (error) {
+    configuredDriver = undefined;
+    throw new Error('初始化 SQLite 仓储失败', { cause: error });
+  }
+}
+
+/** PostgreSQL 连接与迁移完成后一次性绑定全部云端仓储。 */
+export async function configurePostgresRepositories(database: PostgresDrizzleDatabase, initialSettings: GlobalModelSettings): Promise<void> {
+  ensureUnconfigured('postgres');
+  try {
+    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice] = await Promise.all([
+      import('./postgres-knowledge-base-repository.ts'),
+      import('./postgres-document-repository.ts'),
+      import('./postgres-index-repository.ts'),
+      import('./postgres-settings-repository.ts'),
+      import('./postgres-note-repository.ts'),
+      import('./postgres-conversation-repository.ts'),
+      import('./postgres-harness-repository.ts'),
+      import('./postgres-background-task-repository.ts'),
+      import('./postgres-storage-provider-repository.ts'),
+      import('./postgres-storage-migration-repository.ts'),
+      import('./postgres-storage-object-repository.ts'),
+      import('./postgres-workspace-repository.ts'),
+      import('./postgres-user-repository.ts'),
+      import('./postgres-sync-repository.ts'),
+      import('./postgres-sync-device-repository.ts'),
+    ]);
+    knowledgeBaseRepository = new knowledgeBase.PostgresKnowledgeBaseRepository(database);
+    documentRepository = new document.PostgresDocumentRepository(database);
+    indexRepository = new index.PostgresIndexRepository(database);
+    settingsRepository = new settings.PostgresSettingsRepository(database, initialSettings);
+    noteRepository = new note.PostgresNoteRepository(database);
+    conversationRepository = new conversation.PostgresConversationRepository(database);
+    harnessRepository = new harness.PostgresHarnessRepository(database);
+    backgroundTaskRepository = new backgroundTask.PostgresBackgroundTaskRepository(database);
+    storageProviderRepository = new storageProvider.PostgresStorageProviderRepository(database);
+    storageMigrationRepository = new storageMigration.PostgresStorageMigrationRepository(database);
+    storageObjectRepository = new storageObject.PostgresStorageObjectRepository(database);
+    workspaceRepository = new workspace.PostgresWorkspaceRepository(database);
+    userRepository = new user.PostgresUserRepository(database);
+    syncRepository = new sync.PostgresSyncRepository(database);
+    syncDeviceRepository = new syncDevice.PostgresSyncDeviceRepository(database);
+  } catch (error) {
+    configuredDriver = undefined;
+    throw new Error('初始化 PostgreSQL 仓储失败', { cause: error });
+  }
+}

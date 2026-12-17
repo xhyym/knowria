@@ -1,0 +1,80 @@
+const path = require('node:path');
+
+function readUpdateUrl() {
+  const configuredUrl = process.env.KNOWRIA_UPDATE_URL?.trim();
+  if (!configuredUrl) return undefined;
+
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(configuredUrl);
+  } catch (error) {
+    throw new Error('KNOWRIA_UPDATE_URL 必须是有效的 HTTPS 地址。', { cause: error });
+  }
+  if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) {
+    throw new Error('KNOWRIA_UPDATE_URL 仅支持不含凭据、查询参数或片段的 HTTPS 地址。');
+  }
+  return parsedUrl.href.endsWith('/') ? parsedUrl.href : `${parsedUrl.href}/`;
+}
+
+const updateUrl = readUpdateUrl();
+const macIdentity = process.env.KNOWRIA_MAC_SIGN_IDENTITY?.trim();
+const windowsCertificateFile = process.env.KNOWRIA_WINDOWS_CERTIFICATE_FILE?.trim();
+const windowsCertificatePassword = process.env.KNOWRIA_WINDOWS_CERTIFICATE_PASSWORD;
+const customElectronDistribution = process.env.KNOWRIA_ELECTRON_DIST?.trim();
+const requestedArchitecture = process.argv.includes('--arm64') ? 'arm64' : process.argv.includes('--ia32') ? 'ia32' : 'x64';
+const requestedPlatforms = [
+  ...(process.argv.includes('--mac') ? ['darwin'] : []),
+  ...(process.argv.includes('--win') ? ['win32'] : []),
+  ...(process.argv.includes('--linux') ? ['linux'] : []),
+];
+const singleRequestedPlatform = requestedPlatforms.length === 1 ? requestedPlatforms[0] : process.platform;
+const useInstalledElectron = singleRequestedPlatform === process.platform;
+const nativeDependencyDirectory = path.join(__dirname, '.desktop-native-deps', `${singleRequestedPlatform}-${requestedArchitecture}`, 'node_modules');
+
+module.exports = {
+  appId: 'com.knowria.desktop',
+  productName: 'Knowria',
+  artifactName: '${productName}-${version}-${os}-${arch}.${ext}',
+  directories: {
+    output: 'release',
+    buildResources: path.join(__dirname, 'assets/brand/generated'),
+  },
+  files: [
+    'out/**/*',
+    'package.json',
+  ],
+  ...(customElectronDistribution
+    ? { electronDist: path.resolve(customElectronDistribution) }
+    : useInstalledElectron ? { electronDist: path.join(__dirname, 'node_modules/electron/dist') } : {}),
+  asar: true,
+  // N-API 原生模块已按目标平台准备，跨平台打包时不能让宿主机重建覆盖目标模块。
+  npmRebuild: false,
+  ...(singleRequestedPlatform === 'darwin' ? { mac: {
+    category: 'public.app-category.productivity',
+    target: ['dmg', 'zip'],
+    icon: 'assets/brand/generated/knowria-app-icon.icns',
+    ...(macIdentity ? { identity: macIdentity } : {}),
+    hardenedRuntime: true,
+    gatekeeperAssess: false,
+    notarize: true,
+  } } : {}),
+  ...(singleRequestedPlatform === 'win32' ? { win: {
+    target: ['nsis'],
+    icon: 'assets/brand/generated/knowria-app-icon.ico',
+    ...(windowsCertificateFile ? { certificateFile: windowsCertificateFile } : {}),
+    ...(windowsCertificatePassword ? { certificatePassword: windowsCertificatePassword } : {}),
+  }, nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: true,
+    createStartMenuShortcut: true,
+    deleteAppDataOnUninstall: false,
+  } } : {}),
+  ...(singleRequestedPlatform === 'linux' ? { linux: {
+    category: 'Office',
+    syncDesktopName: true,
+    target: ['AppImage'],
+    icon: 'assets/brand/generated',
+  } } : {}),
+  ...(updateUrl ? { publish: [{ provider: 'generic', url: updateUrl }] } : {}),
+};

@@ -1,0 +1,17 @@
+node_modules/
+dist/
+out/
+release/
+.desktop-native-deps/
+assets/brand/generated/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+data/
+.knowria/

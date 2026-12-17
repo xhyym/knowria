@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "description": "Knowria 架构与后端路线基准问题。运行前将技术方案基线和后端路线图导入目标知识库。每题按相关文档设置相关性等级，2 为主要答案来源，1 为补充来源。",
+  "cases": [
+    {
+      "id": "desktop-web-first",
+      "query": "Knowria 的桌面端容器是什么，开发阶段如何安排 Web？",
+      "relevantDocuments": [{ "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 2 }]
+    },
+    {
+      "id": "harness-framework-choice",
+      "query": "Harness 是自研还是使用现成框架，什么情况下再评估编排框架？",
+      "relevantDocuments": [{ "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 2 }]
+    },
+    {
+      "id": "embedding-space-isolation",
+      "query": "为什么向量维度相同也不能直接共用一个索引？",
+      "relevantDocuments": [{ "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 2 }]
+    },
+    {
+      "id": "embedding-reindex-switch",
+      "query": "更换知识库的 Embedding 模型后，如何重建并切换索引？",
+      "relevantDocuments": [
+        { "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 2 },
+        { "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 1 }
+      ]
+    },
+    {
+      "id": "storage-object-location",
+      "query": "文件存储切换默认驱动后，旧文件的位置如何确定？",
+      "relevantDocuments": [{ "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 2 }]
+    },
+    {
+      "id": "s3-compatible-providers",
+      "query": "首版 S3 兼容存储驱动计划覆盖哪些对象存储服务？",
+      "relevantDocuments": [{ "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 2 }]
+    },
+    {
+      "id": "credential-storage",
+      "query": "模型 API 密钥和 S3 访问密钥保存在哪里，SQLite 还保存密钥吗？",
+      "relevantDocuments": [{ "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 2 }]
+    },
+    {
+      "id": "persistent-import-tasks",
+      "query": "文档导入任务如何处理进程中断、状态查询和失败重试？",
+      "relevantDocuments": [{ "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 2 }]
+    },
+    {
+      "id": "retrieval-pipeline",
+      "query": "当前检索流水线包含哪些召回、融合和排序阶段？",
+      "relevantDocuments": [{ "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 2 }]
+    },
+    {
+      "id": "citation-validation",
+      "query": "回答中的引用编号如何校验，校验结果保存在哪里？",
+      "relevantDocuments": [{ "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 2 }]
+    },
+    {
+      "id": "multimodal-parsers",
+      "query": "PDF、办公文档、图片、音频和视频解析目前处于什么进度？",
+      "relevantDocuments": [{ "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 2 }]
+    },
+    {
+      "id": "team-cloud-readiness",
+      "query": "团队版和云端迁移前，权限与同步还需要完成哪些工作？",
+      "relevantDocuments": [
+        { "aliases": ["backend-roadmap.md", "Knowria 后端推进路线"], "relevance": 2 },
+        { "aliases": ["technical-proposal.md", "技术方案基线"], "relevance": 1 }
+      ]
+    }
+  ]
+}

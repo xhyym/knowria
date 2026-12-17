@@ -1,0 +1,130 @@
+import { randomUUID } from 'node:crypto';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { markdownChunker } from './chunking/markdown-chunker.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { buildDocumentIndex } from './indexing/service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { EmbeddingConfig, GlobalModelSettings, KnowledgeBase, ProviderEndpointConfig, RetrievalMode, RetrieveRequest, RetrieveResponse } from '../shared/contracts.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { readDocumentSource, storeDocumentSource } from './storage/service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { retrieveCandidates } from './retrieval/service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { createEmbeddingIndexKey } from './indexing/embedding-identity.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { documentRepository, indexRepository, knowledgeBaseRepository, settingsRepository } from './repositories/index.ts';
+
+export interface EffectiveRagConfig {
+  embedding: EmbeddingConfig;
+  reranker: ProviderEndpointConfig;
+  chunkSize: number;
+  chunkOverlap: number;
+  topK: number;
+  scoreThreshold: number;
+  retrievalMode: RetrievalMode;
+}
+
+export function resolveEffectiveRagConfig(kb: KnowledgeBase, globalSettings: GlobalModelSettings): EffectiveRagConfig {
+  const embedding = kb.rag.useGlobalEmbedding ? globalSettings.embedding : kb.rag.embedding;
+  const reranker = kb.rag.useGlobalReranker ? globalSettings.reranker : kb.rag.reranker;
+  const chunkSize = Math.max(128, Math.min(4000, Math.floor(kb.rag.chunkSize)));
+  return { embedding, reranker, chunkSize, chunkOverlap: Math.max(0, Math.min(Math.floor(kb.rag.chunkOverlap), chunkSize - 1)), topK: Math.max(1, Math.min(50, Math.floor(kb.rag.topK))), scoreThreshold: Math.max(0, Math.min(1, kb.rag.scoreThreshold)), retrievalMode: kb.rag.retrievalMode };
+}
+
+export async function ingestDocumentToKb(input: { documentId?: string; knowledgeBaseId: string; title: string; content: string; sourceType: string; mimeType: string; parserVersion?: string; sourceBytes?: Uint8Array; recordSyncChange?: boolean; globalSettings: GlobalModelSettings; signal?: AbortSignal }): Promise<Awaited<ReturnType<typeof documentRepository.create>>> {
+  if (input.signal?.aborted) throw new Error('文档导入任务已取消', { cause: input.signal.reason });
+  const kb = await knowledgeBaseRepository.findById(input.knowledgeBaseId); if (!kb) throw new Error('知识库不存在');
+  const effective = resolveEffectiveRagConfig(kb, input.globalSettings);
+  const documentId = input.documentId ?? randomUUID();
+  const document = await documentRepository.create({ id: documentId, knowledgeBaseId: input.knowledgeBaseId, title: input.title, sourceType: input.sourceType, mimeType: input.mimeType, content: input.content, ...(input.sourceBytes ? { parsedContent: input.content, sizeBytes: input.sourceBytes.byteLength } : {}) });
+  await documentRepository.update(documentId, { parserVersion: input.parserVersion ?? 'plain-text-v1', chunkerVersion: markdownChunker.id });
+  try {
+    await storeDocumentSource({ documentId, knowledgeBaseId: kb.id, content: input.content, contentType: input.mimeType, ...(input.sourceBytes ? { sourceBytes: input.sourceBytes } : {}), recordSyncChange: input.recordSyncChange });
+  } catch (error) {
+    await documentRepository.update(document.id, { status: 'error', errorMessage: error instanceof Error ? error.message : String(error) });
+    const failed = await documentRepository.findById(document.id);
+    if (!failed) throw new Error(`文件原件保存失败后无法读取文档记录：${document.id}`, { cause: error });
+    return failed;
+  }
+  try {
+    await indexDocumentContent(document.id, kb.id, input.content, effective, input.signal);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await documentRepository.update(document.id, { status: 'error', errorMessage: message });
+  }
+  const saved = await documentRepository.findById(document.id);
+  if (!saved) throw new Error('文档保存后无法读取');
+  return saved;
+}
+
+async function indexDocumentContent(documentId: string, knowledgeBaseId: string, content: string, effective: EffectiveRagConfig, signal?: AbortSignal): Promise<void> {
+  const index = await buildDocumentIndex(content, { chunkSize: effective.chunkSize, chunkOverlap: effective.chunkOverlap, embedding: effective.embedding, signal });
+  const dimensions = index.vectors[0]?.length ?? effective.embedding.dimensions;
+  await indexRepository.replaceDocumentIndex({ documentId, knowledgeBaseId, chunks: index.chunks, vectors: index.vectors, embeddingKey: createEmbeddingIndexKey(effective.embedding, dimensions), embeddingModel: effective.embedding.model, dimensions, chunkerVersion: index.chunkerVersion });
+}
+
+/** 对已有失败文档重试索引，避免重试任务重复创建文档记录。 */
+export async function retryDocumentIndex(documentId: string, globalSettings?: GlobalModelSettings, options: { signal?: AbortSignal } = {}): Promise<Awaited<ReturnType<typeof documentRepository.findById>>> {
+  const runtimeSettings = globalSettings ?? await settingsRepository.readGlobal();
+  const document = await documentRepository.findById(documentId);
+  if (!document) throw new Error(`重试导入时找不到文档：${documentId}`);
+  const knowledgeBase = await knowledgeBaseRepository.findById(document.knowledgeBaseId);
+  if (!knowledgeBase) throw new Error(`文档所属知识库不存在：${document.knowledgeBaseId}`);
+  const content = await documentRepository.readContent(documentId) ?? await readDocumentSource(documentId) ?? '';
+  if (!content.trim()) throw new Error(`重试导入时找不到文档原文：${documentId}`);
+  await documentRepository.update(documentId, { status: 'processing', errorMessage: null });
+  try {
+    await indexDocumentContent(documentId, knowledgeBase.id, content, resolveEffectiveRagConfig(knowledgeBase, runtimeSettings), options.signal);
+  } catch (error) {
+    await documentRepository.update(documentId, { status: 'error', errorMessage: error instanceof Error ? error.message : String(error) });
+  }
+  return documentRepository.findById(documentId);
+}
+
+/** 服务重启后继续处理在切片或模型调用阶段中断的文档。 */
+export async function resumeInterruptedIndexing(globalSettings?: GlobalModelSettings): Promise<void> {
+  const runtimeSettings = globalSettings ?? await settingsRepository.readGlobal();
+  for (const document of await documentRepository.listProcessing()) {
+    try {
+      const kb = await knowledgeBaseRepository.findById(document.knowledgeBaseId);
+      if (!kb) throw new Error('文档所属知识库不存在');
+      const content = await documentRepository.readContent(document.id) ?? await readDocumentSource(document.id) ?? '';
+      if (!content.trim()) throw new Error('恢复索引时找不到文档原文');
+      await indexDocumentContent(document.id, kb.id, content, resolveEffectiveRagConfig(kb, runtimeSettings));
+    } catch (error) {
+      await documentRepository.update(document.id, { status: 'error', errorMessage: error instanceof Error ? error.message : String(error) });
+    }
+  }
+}
+
+export async function retrieveFromKnowledgeBase(kbId: string, req: RetrieveRequest, globalSettings?: GlobalModelSettings, options: { signal?: AbortSignal } = {}): Promise<RetrieveResponse> {
+  const runtimeSettings = globalSettings ?? await settingsRepository.readGlobal();
+  const kb = await knowledgeBaseRepository.findById(kbId);
+  if (!kb) throw new Error('知识库不存在');
+  const effective = resolveEffectiveRagConfig(kb, runtimeSettings);
+  const mode = req.retrievalMode ?? effective.retrievalMode;
+  const topK = Math.max(1, Math.min(req.topK ?? effective.topK, 50));
+  const query = req.query.trim();
+  if (!query) {
+    return {
+      query,
+      chunks: [],
+      usedEmbeddingModel: effective.embedding.model,
+      usedEmbeddingDimensions: effective.embedding.dimensions,
+      usedEmbeddingProviderId: effective.embedding.providerId ?? 'openai-compatible',
+      retrievalMode: mode,
+      stages: [],
+      timingMs: 0,
+    };
+  }
+  return retrieveCandidates({
+    knowledgeBaseId: kbId,
+    query,
+    mode,
+    topK,
+    config: effective,
+    useReranker: req.useReranker !== false,
+    signal: options.signal,
+  });
+}
