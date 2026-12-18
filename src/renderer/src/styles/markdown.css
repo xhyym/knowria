@@ -1,0 +1,107 @@
+/* 腾讯 ima / DeepSeek 风格中文舒展 Markdown 排版 */
+.knowria-prose {
+  color: var(--text-ink);
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.knowria-prose > * + * {
+  margin-top: 0.85rem;
+}
+
+.knowria-prose h1,
+.knowria-prose h2,
+.knowria-prose h3,
+.knowria-prose h4 {
+  color: var(--text-ink);
+  font-weight: 600;
+  line-height: 1.42;
+  margin-top: 1.4rem;
+  margin-bottom: 0.45rem;
+}
+
+.knowria-prose h1:first-child,
+.knowria-prose h2:first-child,
+.knowria-prose h3:first-child {
+  margin-top: 0;
+}
+
+.knowria-prose h1 { font-size: 1.32rem; }
+.knowria-prose h2 { font-size: 1.16rem; }
+.knowria-prose h3 { font-size: 1.04rem; }
+.knowria-prose h4 { font-size: 0.96rem; }
+
+.knowria-prose ul,
+.knowria-prose ol {
+  padding-left: 1.45rem;
+}
+
+.knowria-prose ul { list-style: disc; }
+.knowria-prose ol { list-style: decimal; }
+
+.knowria-prose li + li {
+  margin-top: 0.35rem;
+}
+
+.knowria-prose li::marker {
+  color: var(--text-muted);
+}
+
+.knowria-prose blockquote {
+  border-left: 3px solid var(--brand-primary);
+  background: var(--bg-subtle);
+  border-radius: 0 10px 10px 0;
+  padding: 0.55rem 0.95rem;
+  color: var(--text-secondary);
+}
+
+.knowria-prose hr {
+  border: 0;
+  border-top: 1px solid var(--border-line);
+  margin: 1.35rem 0;
+}
+
+.knowria-prose a {
+  color: var(--brand-primary);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand-primary) 35%, transparent);
+}
+
+.knowria-prose a:hover {
+  border-bottom-color: var(--brand-primary);
+}
+
+.knowria-prose .inline-code {
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  padding: 0.12rem 0.4rem;
+  font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.87em;
+  color: var(--text-ink);
+}
+
+.knowria-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--border-line);
+}
+
+.knowria-prose thead th {
+  background: var(--bg-subtle);
+  color: var(--text-ink);
+  font-weight: 600;
+  text-align: left;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--border-line);
+}
+
+.knowria-prose tbody td {
+  padding: 0.6rem 0.85rem;
+  border-top: 1px solid var(--border-line);
+  color: var(--text-secondary);
+}

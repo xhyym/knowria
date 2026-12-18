@@ -21,6 +21,8 @@ import { backgroundTaskRepository, documentRepository, indexRepository, knowledg
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { deleteStagedUpload, readStagedUpload } from './application/upload-staging-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { persistExtractedDocumentImages } from './application/knowledge-enrichment-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { understandImage, transcribeAudio } from './ai.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { loadEnvConfig } from './env.ts';
@@ -150,6 +152,10 @@ async function runBackgroundTaskWorker(): Promise<void> {
               document = await ingestDocumentToKb({ documentId, knowledgeBaseId: input.knowledgeBaseId, title: input.title && input.title !== '未命名文档' ? input.title : parsed.title ?? input.title ?? '未命名文档', content: parsed.content, sourceType: input.sourceType ?? (input.url ? 'url' : 'text'), mimeType: input.mimeType ?? parsed.mimeType, parserVersion: parsed.parserId, ...(sourceBytes ? { sourceBytes } : {}), recordSyncChange: input.suppressSyncChange !== true, globalSettings, signal: cancellation.signal });
             }
             if (!document) throw new Error('任务执行后无法读取文档记录');
+            if (document.status === 'ready' && parsed.extractedImages && parsed.extractedImages.length > 0) {
+              await backgroundTaskRepository.update(task.id, { progress: 95, message: `正在提取文档内嵌图片（${parsed.extractedImages.length} 张）` });
+              await persistExtractedDocumentImages(document.id, document.knowledgeBaseId, parsed.extractedImages);
+            }
             const storedSource = await storageObjectRepository.findByDocument(document.id);
             const sourceReady = storedSource?.status === 'ready';
             if (await backgroundTaskRepository.getStatus(task.id) !== 'cancelled') {

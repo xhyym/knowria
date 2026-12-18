@@ -287,11 +287,11 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[14vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 px-4 pt-[13vh] backdrop-blur-[4px]"
       onMouseDown={onClose}
     >
       <div
-        className="w-full max-w-[540px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-[0_24px_64px_rgba(0,0,0,0.22)]"
+        className="popover-shadow w-full max-w-[560px] overflow-hidden rounded-2xl border border-line-strong bg-elevated"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">

@@ -266,8 +266,8 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-8 sm:px-8">
-      <div className="mx-auto max-w-[980px]">
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div className="w-full">
         <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Knowria 空间</p>

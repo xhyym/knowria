@@ -25,7 +25,16 @@ function mergeEndpointSettings<T extends GlobalModelSettings['chat']>(incoming: 
   requireModelCapability(providerId, capability);
   const requestTimeoutMs = typeof source.requestTimeoutMs === 'number' ? source.requestTimeoutMs : current.requestTimeoutMs;
   if (requestTimeoutMs !== undefined && (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 5_000 || requestTimeoutMs > 300_000)) throw new Error('模型端点超时必须是 5000 到 300000 毫秒之间的整数');
-  return { providerId, baseUrl: stringValue(source.baseUrl, current.baseUrl), apiKey: stringValue(source.apiKey, '').trim() || current.apiKey, model: stringValue(source.model, current.model), ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }), ...(typeof source.dimensions === 'number' ? { dimensions: source.dimensions } : {}) } as T;
+  const currentDimensions = 'dimensions' in current && typeof current.dimensions === 'number' ? current.dimensions : (capability === 'embedding' ? 0 : undefined);
+  const dimensions = typeof source.dimensions === 'number' ? source.dimensions : currentDimensions;
+  return {
+    providerId,
+    baseUrl: stringValue(source.baseUrl, current.baseUrl),
+    apiKey: stringValue(source.apiKey, '').trim() || current.apiKey,
+    model: stringValue(source.model, current.model),
+    ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),
+    ...(dimensions === undefined ? {} : { dimensions }),
+  } as T;
 }
 
 function mergeRagConfig(incoming: unknown, current: KnowledgeBaseRagConfig): KnowledgeBaseRagConfig {

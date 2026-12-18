@@ -34,6 +34,8 @@ import type { UserRepository } from './user-repository.ts';
 import type { SyncRepository } from './sync-repository.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { SyncDeviceRepository } from './sync-device-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { KnowledgeEnrichmentRepository } from './knowledge-enrichment-repository.ts';
 
 /** 应用端口在服务器启动时绑定到一个数据库实现，避免云端请求混用本地数据。 */
 export let knowledgeBaseRepository: RepositoryPort<KnowledgeBaseRepository>;
@@ -51,6 +53,7 @@ export let workspaceRepository: RepositoryPort<WorkspaceRepository>;
 export let userRepository: RepositoryPort<UserRepository>;
 export let syncRepository: RepositoryPort<SyncRepository>;
 export let syncDeviceRepository: RepositoryPort<SyncDeviceRepository>;
+export let knowledgeEnrichmentRepository: RepositoryPort<KnowledgeEnrichmentRepository>;
 
 let configuredDriver: 'sqlite' | 'postgres' | undefined;
 
@@ -63,7 +66,7 @@ function ensureUnconfigured(driver: 'sqlite' | 'postgres'): void {
 export async function configureSqliteRepositories(initialSettings: GlobalModelSettings): Promise<void> {
   ensureUnconfigured('sqlite');
   try {
-    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice] = await Promise.all([
+    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment] = await Promise.all([
       import('./sqlite-knowledge-base-repository.ts'),
       import('./sqlite-document-repository.ts'),
       import('./sqlite-index-repository.ts'),
@@ -79,6 +82,7 @@ export async function configureSqliteRepositories(initialSettings: GlobalModelSe
       import('./sqlite-user-repository.ts'),
       import('./sqlite-sync-repository.ts'),
       import('./sqlite-sync-device-repository.ts'),
+      import('./sqlite-knowledge-enrichment-repository.ts'),
     ]);
     const { database } = await import('../db.ts');
     knowledgeBaseRepository = new knowledgeBase.SqliteKnowledgeBaseRepository();
@@ -96,6 +100,7 @@ export async function configureSqliteRepositories(initialSettings: GlobalModelSe
     userRepository = new user.SqliteUserRepository();
     syncRepository = new sync.SqliteSyncRepository(database);
     syncDeviceRepository = new syncDevice.SqliteSyncDeviceRepository();
+    knowledgeEnrichmentRepository = new enrichment.SqliteKnowledgeEnrichmentRepository();
   } catch (error) {
     configuredDriver = undefined;
     throw new Error('初始化 SQLite 仓储失败', { cause: error });
@@ -106,7 +111,7 @@ export async function configureSqliteRepositories(initialSettings: GlobalModelSe
 export async function configurePostgresRepositories(database: PostgresDrizzleDatabase, initialSettings: GlobalModelSettings): Promise<void> {
   ensureUnconfigured('postgres');
   try {
-    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice] = await Promise.all([
+    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment] = await Promise.all([
       import('./postgres-knowledge-base-repository.ts'),
       import('./postgres-document-repository.ts'),
       import('./postgres-index-repository.ts'),
@@ -122,6 +127,7 @@ export async function configurePostgresRepositories(database: PostgresDrizzleDat
       import('./postgres-user-repository.ts'),
       import('./postgres-sync-repository.ts'),
       import('./postgres-sync-device-repository.ts'),
+      import('./postgres-knowledge-enrichment-repository.ts'),
     ]);
     knowledgeBaseRepository = new knowledgeBase.PostgresKnowledgeBaseRepository(database);
     documentRepository = new document.PostgresDocumentRepository(database);
@@ -138,6 +144,7 @@ export async function configurePostgresRepositories(database: PostgresDrizzleDat
     userRepository = new user.PostgresUserRepository(database);
     syncRepository = new sync.PostgresSyncRepository(database);
     syncDeviceRepository = new syncDevice.PostgresSyncDeviceRepository(database);
+    knowledgeEnrichmentRepository = new enrichment.PostgresKnowledgeEnrichmentRepository(database);
   } catch (error) {
     configuredDriver = undefined;
     throw new Error('初始化 PostgreSQL 仓储失败', { cause: error });

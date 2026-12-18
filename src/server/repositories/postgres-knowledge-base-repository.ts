@@ -111,8 +111,8 @@ function knowledgeBaseProjection(database: PostgresDrizzleDatabase | PostgresTra
     ragConfigJson: knowledgeBases.ragConfigJson,
     createdAt: knowledgeBases.createdAt,
     updatedAt: knowledgeBases.updatedAt,
-    documentCount: sql<number>`(SELECT count(*)::int FROM ${documents} WHERE ${documents.knowledgeBaseId} = ${knowledgeBases.id})`,
-    chunkCount: sql<number>`(SELECT count(*)::int FROM ${documentChunks} WHERE ${documentChunks.knowledgeBaseId} = ${knowledgeBases.id})`,
+    documentCount: sql<number>`(SELECT count(*)::int FROM ${documents} WHERE ${documents.knowledgeBaseId} = "knowledge_bases"."id")`,
+    chunkCount: sql<number>`(SELECT count(*)::int FROM ${documentChunks} WHERE ${documentChunks.knowledgeBaseId} = "knowledge_bases"."id")`,
   }).from(knowledgeBases);
 }
 

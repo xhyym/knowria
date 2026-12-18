@@ -1,7 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
 import { CommandPalette } from './components/common/CommandPalette';
+import { CornerCompanionMascot } from './components/mascot/MascotMounts';
 import { DesktopUpdatePanel } from './components/settings/DesktopUpdatePanel';
+import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
+import { AdminSidebar } from './components/layout/AdminSidebar';
 import { HeaderBar } from './components/layout/HeaderBar';
 import { Sidebar } from './components/layout/Sidebar';
 import { useTheme } from './hooks/useTheme';
@@ -10,6 +13,8 @@ import { beginOidcLogin, clearOidcAccessToken, completeOidcCallback, hasOidcAcce
 import { isWorkspaceSyncInProgress, readSyncClientSettings, SYNC_COMPLETED_EVENT, SYNC_CONFIGURATION_EVENT, synchronizeWorkspaceWithRemote } from './lib/sync-client';
 import type {
   ActiveSection,
+  AdminSection,
+  AppMode,
   ChatMessage,
   ChatThreadSummary,
   CitationItem,
@@ -25,6 +30,10 @@ import type {
 } from './types/workspace';
 
 import type { KnowledgeBaseTab } from './components/knowledge/KnowledgeBaseView';
+const AdminOverviewView = lazy(() => import('./components/admin/AdminOverviewView').then(module => ({ default: module.AdminOverviewView })));
+const AppearanceAdminView = lazy(() => import('./components/admin/AppearanceAdminView').then(module => ({ default: module.AppearanceAdminView })));
+const ChannelIntegrationsView = lazy(() => import('./components/admin/ChannelIntegrationsView').then(module => ({ default: module.ChannelIntegrationsView })));
+const KnowledgeOpsView = lazy(() => import('./components/admin/KnowledgeOpsView').then(module => ({ default: module.KnowledgeOpsView })));
 const HarnessRunsView = lazy(() => import('./components/harness/HarnessRunsView').then(module => ({ default: module.HarnessRunsView })));
 const KnowledgeBaseView = lazy(() => import('./components/knowledge/KnowledgeBaseView').then(module => ({ default: module.KnowledgeBaseView })));
 const NotesView = lazy(() => import('./components/notes/NotesView').then(module => ({ default: module.NotesView })));
@@ -32,6 +41,34 @@ const SettingsView = lazy(() => import('./components/settings/SettingsView').the
 const WorkspaceView = lazy(() => import('./components/workspace/WorkspaceView').then(module => ({ default: module.WorkspaceView })));
 const TasksView = lazy(() => import('./components/tasks/TasksView').then(module => ({ default: module.TasksView })));
 const SIDEBAR_THREAD_PAGE_SIZE = 30;
+
+const ADMIN_SECTION_TITLES: Record<AdminSection, string> = {
+  overview: '系统概览',
+  channels: '渠道集成',
+  workspace: '团队与同步',
+  models: '模型服务',
+  'knowledge-ops': '知识库运维',
+  storage: '存储与迁移',
+  tasks: '任务中心',
+  harness: '运行审计',
+  appearance: '外观与更新',
+};
+
+function readInitialAppMode(): AppMode {
+  if (typeof window === 'undefined') return 'workspace';
+  if (window.location.protocol === 'file:') return 'workspace';
+  return window.location.pathname.startsWith('/admin') ? 'admin' : 'workspace';
+}
+
+function syncBrowserPathForMode(mode: AppMode): void {
+  if (typeof window === 'undefined' || window.location.protocol === 'file:') return;
+  const isAdminPath = window.location.pathname.startsWith('/admin');
+  if (mode === 'admin' && !isAdminPath) {
+    window.history.pushState({ appMode: 'admin' }, '', '/admin');
+  } else if (mode === 'workspace' && isAdminPath) {
+    window.history.pushState({ appMode: 'workspace' }, '', '/');
+  }
+}
 
 function isCompactViewport(): boolean {
   return window.matchMedia('(max-width: 767px)').matches;
@@ -59,9 +96,18 @@ const fallbackSettings: GlobalModelSettings = {
 };
 
 function App() {
-  const { theme, toggleTheme } = useTheme();
+  const {
+    theme,
+    setTheme,
+    toggleTheme,
+    themePackId,
+    setThemePackId,
+    mascotMounts,
+    updateMascotMount,
+  } = useTheme();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [serverOnline, setServerOnline] = useState(false);
   const [canManageInstance, setCanManageInstance] = useState(false);
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([]);
@@ -74,6 +120,8 @@ function App() {
   const [authConfiguration, setAuthConfiguration] = useState<OidcAuthConfiguration>({ enabled: false, audience: [] });
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const [appMode, setAppMode] = useState<AppMode>(readInitialAppMode);
+  const [activeAdminSection, setActiveAdminSection] = useState<AdminSection>('overview');
   const [activeSection, setActiveSection] = useState<ActiveSection>('chat');
   const [kbInitialTab, setKbInitialTab] = useState<KnowledgeBaseTab>('documents');
   const [selectedKbIdForManage, setSelectedKbIdForManage] = useState<string | null>(
@@ -98,16 +146,52 @@ function App() {
   const [hasUnsavedNoteChanges, setHasUnsavedNoteChanges] = useState(false);
 
   const confirmLeaveNotes = useCallback((): boolean => {
-    if (activeSection !== 'notes' || !hasUnsavedNoteChanges) return true;
+    if (appMode !== 'workspace' || activeSection !== 'notes' || !hasUnsavedNoteChanges) return true;
     return window.confirm('笔记有未保存的修改，离开笔记页面后会丢弃这些修改。继续吗？');
-  }, [activeSection, hasUnsavedNoteChanges]);
+  }, [activeSection, appMode, hasUnsavedNoteChanges]);
 
-  const navigateToSection = useCallback((section: ActiveSection): boolean => {
-    if (section !== activeSection && !confirmLeaveNotes()) return false;
-    setActiveSection(section);
+  const openAdminConsole = useCallback((section: AdminSection = 'overview'): boolean => {
+    if (!confirmLeaveNotes()) return false;
+    setAppMode('admin');
+    setActiveAdminSection(section);
+    syncBrowserPathForMode('admin');
     if (isCompactViewport()) setIsSidebarOpen(false);
     return true;
-  }, [activeSection, confirmLeaveNotes]);
+  }, [confirmLeaveNotes]);
+
+  const backToWorkspace = useCallback((section?: 'chat' | 'knowledge' | 'notes'): void => {
+    setAppMode('workspace');
+    if (section) setActiveSection(section);
+    syncBrowserPathForMode('workspace');
+    if (isCompactViewport()) setIsSidebarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (window.location.protocol === 'file:') return;
+    const handlePopState = () => {
+      setAppMode(window.location.pathname.startsWith('/admin') ? 'admin' : 'workspace');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateToSection = useCallback((section: ActiveSection): boolean => {
+    if (section === 'settings') return openAdminConsole(canManageInstance ? 'models' : 'appearance');
+    if (section === 'tasks') return openAdminConsole('tasks');
+    if (section === 'harness') return openAdminConsole('harness');
+    if (section === 'workspace') return openAdminConsole('workspace');
+
+    if ((appMode !== 'workspace' || section !== activeSection) && !confirmLeaveNotes()) return false;
+    setAppMode('workspace');
+    setActiveSection(section);
+    if (section === 'knowledge') {
+      setSelectedKbIdForManage(null);
+      setKbInitialTab('documents');
+    }
+    syncBrowserPathForMode('workspace');
+    if (isCompactViewport()) setIsSidebarOpen(false);
+    return true;
+  }, [activeSection, appMode, canManageInstance, confirmLeaveNotes, openAdminConsole]);
 
   const confirmSwitchNote = useCallback((noteId: string): boolean => {
     if (activeSection !== 'notes' || noteId === selectedNoteId || !hasUnsavedNoteChanges) return true;
@@ -200,7 +284,9 @@ function App() {
   const refreshKnowledgeBases = useCallback(async () => {
     const list = await api.listKnowledgeBases();
     setKnowledgeBases(list);
-    setSelectedKbIdForManage((prev) => prev ?? list[0]?.id ?? null);
+    setSelectedKbIdForManage((prev) =>
+      prev && list.some((item) => item.id === prev) ? prev : null,
+    );
   }, []);
 
   const showActionNotice = useCallback((message: string): void => {
@@ -233,7 +319,7 @@ function App() {
     const [kbs, threadPage, notePage] = await Promise.all([api.listKnowledgeBases(), api.listThreadPage({ limit: SIDEBAR_THREAD_PAGE_SIZE }), api.listNotePage({ limit: 1 })]);
     if (requestSequence !== workspaceLoadSequenceRef.current) return;
     setKnowledgeBases(kbs);
-    setSelectedKbIdForManage(kbs[0]?.id ?? null);
+    setSelectedKbIdForManage(null);
     setThreads(threadPage.items);
     setThreadTotal(threadPage.total);
     setNoteCount(notePage.total);
@@ -258,7 +344,7 @@ function App() {
       if (requestSequence !== workspaceLoadSequenceRef.current || getActiveWorkspaceId() !== workspaceId) return;
       setWorkspaces(workspaceList);
       setKnowledgeBases(kbs);
-      setSelectedKbIdForManage(current => current && kbs.some(item => item.id === current) ? current : kbs[0]?.id ?? null);
+      setSelectedKbIdForManage(current => current && kbs.some(item => item.id === current) ? current : null);
       setSelectedKnowledgeBaseId(current => current && kbs.some(item => item.id === current) ? current : null);
       setThreads(threadPage.items);
       setThreadTotal(threadPage.total);
@@ -370,7 +456,7 @@ function App() {
       setGlobalSettings(settings);
       setSelectedChatModel((prev) => prev || settings.chat.model);
       setKnowledgeBases(kbs);
-      setSelectedKbIdForManage((prev) => prev ?? kbs[0]?.id ?? null);
+      setSelectedKbIdForManage((prev) => (prev && kbs.some((item) => item.id === prev) ? prev : null));
       setThreads(threadPage.items);
       setThreadTotal(threadPage.total);
       setNoteCount(notePage.total);
@@ -834,6 +920,22 @@ function App() {
     }
   };
 
+  const handleRegenerateMessage = (assistantMessageIndex: number) => {
+    if (!canWriteWorkspace || isStreaming) return;
+    let targetUserContent: string | null = null;
+    for (let i = assistantMessageIndex - 1; i >= 0; i -= 1) {
+      const candidate = messages[i];
+      if (candidate?.role === 'user' && candidate.content.trim()) {
+        targetUserContent = candidate.content;
+        break;
+      }
+    }
+    if (!targetUserContent) return;
+    void handleSubmitMessage(targetUserContent).catch((error: unknown) => {
+      showActionNotice(error instanceof Error ? error.message : '重新生成失败，请稍后重试');
+    });
+  };
+
   const handleConfirmationDecision = async (decision: 'approved' | 'denied') => {
     const pending = pendingConfirmation;
     if (!pending || pending.decision !== null || confirmationRequestRef.current === pending.approvalId) return;
@@ -858,22 +960,18 @@ function App() {
   const activeKb = knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId);
 
   const headerTitle =
-    activeSection === 'knowledge'
-      ? '知识库'
-      : activeSection === 'notes'
-        ? '笔记'
-        : activeSection === 'harness'
-          ? '运行记录'
-          : activeSection === 'tasks'
-            ? '任务中心'
-          : activeSection === 'workspace'
-            ? '团队与空间'
-            : activeSection === 'settings'
-              ? '模型与设置'
-              : activeThreadSummary?.title || '新对话';
+    appMode === 'admin'
+      ? ADMIN_SECTION_TITLES[activeAdminSection]
+      : activeSection === 'knowledge'
+        ? selectedKbIdForManage
+          ? `知识库 / ${knowledgeBases.find((kb) => kb.id === selectedKbIdForManage)?.name ?? ''}`
+          : '知识库'
+        : activeSection === 'notes'
+          ? '笔记'
+          : activeThreadSummary?.title || '新对话';
 
   const headerSubtitle =
-    activeSection === 'chat' && activeKb ? activeKb.name : undefined;
+    appMode === 'workspace' && activeSection === 'chat' && activeKb ? activeKb.name : undefined;
 
   if (authPhase !== 'ready') {
     return (
@@ -910,35 +1008,61 @@ function App() {
     );
   }
 
+  const activeBackgroundTaskCount = backgroundTasks.filter(
+    (task) => task.status === 'queued' || task.status === 'running',
+  ).length;
+
   return (
-    <div className="flex h-full w-full overflow-hidden bg-canvas text-ink">
-      <Sidebar
-        isOpen={isSidebarOpen}
-        isMacDesktop={isMacDesktop}
-        serverOnline={serverOnline}
-        canManageInstance={canManageInstance}
-        canWrite={canWriteWorkspace}
-        activeSection={activeSection}
-        threads={threads}
-        threadTotal={threadTotal}
-        activeThreadId={activeThreadId}
-        knowledgeBaseCount={knowledgeBases.length}
-        noteCount={noteCount}
-        theme={theme}
-        onClose={() => setIsSidebarOpen(false)}
-        onOpenCommandPalette={() => {
-          setIsCommandOpen(true);
-          if (isCompactViewport()) setIsSidebarOpen(false);
-        }}
-        onSelectSection={navigateToSection}
-        onNewChat={handleNewChat}
-        onSelectThread={(id) => void handleSelectThread(id)}
-        onDeleteThread={(id) => void handleDeleteThread(id)}
-        onToggleTheme={toggleTheme}
-        workspaces={workspaces}
-        activeWorkspaceId={activeWorkspaceId}
-        onSelectWorkspace={(workspaceId) => void handleSelectWorkspace(workspaceId)}
-      />
+    <div className="flex h-full w-full overflow-hidden bg-frame text-ink">
+      {appMode === 'admin' ? (
+        <AdminSidebar
+          isOpen={isSidebarOpen}
+          isMacDesktop={isMacDesktop}
+          canManageInstance={canManageInstance}
+          activeAdminSection={activeAdminSection}
+          activeTaskCount={activeBackgroundTaskCount}
+          theme={theme}
+          onClose={() => setIsSidebarOpen(false)}
+          onBackToWorkspace={() => backToWorkspace()}
+          onSelectAdminSection={(section) => {
+            setActiveAdminSection(section);
+            if (isCompactViewport()) setIsSidebarOpen(false);
+          }}
+          onToggleTheme={toggleTheme}
+        />
+      ) : (
+        <Sidebar
+          isOpen={isSidebarOpen}
+          isMacDesktop={isMacDesktop}
+          canWrite={canWriteWorkspace}
+          activeSection={activeSection}
+          threads={threads}
+          threadTotal={threadTotal}
+          activeThreadId={activeThreadId}
+          knowledgeBaseCount={knowledgeBases.length}
+          noteCount={noteCount}
+          activeTaskCount={activeBackgroundTaskCount}
+          theme={theme}
+          themePackId={themePackId}
+          showSidebarCharm={mascotMounts.sidebarCharm}
+          isStreaming={isStreaming}
+          onClose={() => setIsSidebarOpen(false)}
+          onOpenAdmin={() => void openAdminConsole('overview')}
+          onOpenWardrobe={() => setIsWardrobeOpen(true)}
+          onOpenCommandPalette={() => {
+            setIsCommandOpen(true);
+            if (isCompactViewport()) setIsSidebarOpen(false);
+          }}
+          onSelectSection={navigateToSection}
+          onNewChat={handleNewChat}
+          onSelectThread={(id) => void handleSelectThread(id)}
+          onDeleteThread={(id) => void handleDeleteThread(id)}
+          onToggleTheme={toggleTheme}
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspaceId}
+          onSelectWorkspace={(workspaceId) => void handleSelectWorkspace(workspaceId)}
+        />
+      )}
       {isSidebarOpen && (
         <button
           type="button"
@@ -948,7 +1072,9 @@ function App() {
         />
       )}
 
-      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+      <main
+        className={`canvas-sheet relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas md:my-2 md:mr-2 md:rounded-2xl ${!isSidebarOpen ? 'md:ml-2' : ''}`}
+      >
         <HeaderBar
           isSidebarOpen={isSidebarOpen}
           isMacDesktop={isMacDesktop}
@@ -956,16 +1082,20 @@ function App() {
           canWrite={canWriteWorkspace}
           title={headerTitle}
           subtitle={headerSubtitle}
-          citationCount={activeSection === 'chat' ? activeCitations.length : 0}
-          activeTaskCount={backgroundTasks.filter((task) => task.status === 'queued' || task.status === 'running').length}
+          isQuietEmptyChat={appMode === 'workspace' && activeSection === 'chat' && messages.length === 0}
+          isAdminMode={appMode === 'admin'}
+          citationCount={appMode === 'workspace' && activeSection === 'chat' ? activeCitations.length : 0}
+          activeTaskCount={activeBackgroundTaskCount}
           isCitationOpen={isCitationDrawerOpen}
           onToggleCitation={() => setIsCitationDrawerOpen((open) => !open)}
-          onOpenTasks={() => navigateToSection('tasks')}
+          onOpenTasks={() => openAdminConsole('tasks')}
+          onOpenCommandPalette={() => setIsCommandOpen(true)}
           onOpenSidebar={() => setIsSidebarOpen(true)}
           onNewChat={handleNewChat}
         />
 
-        {activeSection === 'chat' && (
+        {/* 前台工作台视图（个人 & 全员日常使用） */}
+        {appMode === 'workspace' && activeSection === 'chat' && (
           <ChatWorkspace
             messages={messages}
             canWrite={canWriteWorkspace}
@@ -1002,10 +1132,13 @@ function App() {
             onTranscribeAudio={api.transcribeAudio}
             audioSpeechEnabled={Boolean(globalSettings.audioSpeech?.baseUrl.trim() && globalSettings.audioSpeech.model.trim() && globalSettings.audioSpeech.voice.trim())}
             onSynthesizeSpeech={api.synthesizeSpeech}
-            onOpenSettings={() => navigateToSection('settings')}
+            onOpenSettings={() => openAdminConsole(canManageInstance ? 'models' : 'appearance')}
             onOpenKnowledgeBase={(tab = 'documents') => {
               if (!navigateToSection('knowledge')) return;
               setKbInitialTab(tab);
+              if (tab !== 'documents' && selectedKnowledgeBaseId) {
+                setSelectedKbIdForManage(selectedKnowledgeBaseId);
+              }
             }}
             onOpenNotes={() => navigateToSection('notes')}
             onSaveAsNote={handleSaveAsNote}
@@ -1016,6 +1149,10 @@ function App() {
             }}
             onCloseCitationDrawer={() => setIsCitationDrawerOpen(false)}
             onDecideConfirmation={(decision) => void handleConfirmationDecision(decision)}
+            onRegenerateMessage={handleRegenerateMessage}
+            themePackId={themePackId}
+            showMascotPerch={mascotMounts.composerPerch}
+            onOpenWardrobe={() => setIsWardrobeOpen(true)}
             onSubmit={(text) => void handleSubmitMessage(text).catch((error: unknown) => {
               showActionNotice(error instanceof Error ? error.message : '发送消息失败，请稍后重试');
             })}
@@ -1029,7 +1166,7 @@ function App() {
           />
         )}
 
-        {activeSection === 'knowledge' && (
+        {appMode === 'workspace' && activeSection === 'knowledge' && (
           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开知识库…</div>}>
             <KnowledgeBaseView
               knowledgeBases={knowledgeBases}
@@ -1039,17 +1176,18 @@ function App() {
               initialTab={kbInitialTab}
               onSelectKb={setSelectedKbIdForManage}
               onRefreshKnowledgeBases={refreshKnowledgeBases}
-              onChatWithKnowledgeBase={(kbId) => {
+              onChatWithKnowledgeBase={(kbId, initialPrompt) => {
                 if (!navigateToSection('chat')) return;
                 setSelectedKnowledgeBaseId(kbId);
                 setActiveThreadId(null);
                 setMessages([]);
+                if (initialPrompt) setDraft(initialPrompt);
               }}
             />
           </Suspense>
         )}
 
-        {activeSection === 'notes' && (
+        {appMode === 'workspace' && activeSection === 'notes' && (
           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开笔记…</div>}>
             <NotesView
               key={activeWorkspaceId}
@@ -1064,15 +1202,54 @@ function App() {
           </Suspense>
         )}
 
-        {activeSection === 'harness' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开运行记录…</div>}>
+        {/* 独立管理后台视图（运维 / 管理员 / 渠道集成） */}
+        {appMode === 'admin' && activeAdminSection === 'overview' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载系统概览…</div>}>
+            <AdminOverviewView
+              workspaces={workspaces}
+              activeWorkspaceId={activeWorkspaceId}
+              knowledgeBases={knowledgeBases}
+              noteCount={noteCount}
+              backgroundTasks={backgroundTasks}
+              globalSettings={globalSettings}
+              canManageInstance={canManageInstance}
+              onNavigateAdmin={(section) => setActiveAdminSection(section)}
+            />
+          </Suspense>
+        )}
+
+        {appMode === 'admin' && activeAdminSection === 'channels' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载渠道集成…</div>}>
+            <ChannelIntegrationsView knowledgeBases={knowledgeBases} />
+          </Suspense>
+        )}
+
+        {appMode === 'admin' && activeAdminSection === 'knowledge-ops' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载知识库运维…</div>}>
+            <KnowledgeOpsView
+              knowledgeBases={knowledgeBases}
+              globalSettings={globalSettings}
+              canWrite={canWriteWorkspace}
+              onRefreshKnowledgeBases={refreshKnowledgeBases}
+              onOpenKnowledgeConfig={(kbId) => {
+                setSelectedKbIdForManage(kbId);
+                setKbInitialTab('config');
+                backToWorkspace('knowledge');
+              }}
+              onNotify={showActionNotice}
+            />
+          </Suspense>
+        )}
+
+        {appMode === 'admin' && activeAdminSection === 'harness' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开运行审计…</div>}>
             <HarnessRunsView onRunAction={(runId, action) => handleSubmitMessage(undefined, { runId, action }).catch((error: unknown) => {
               showActionNotice(error instanceof Error ? error.message : '恢复运行失败，请稍后重试');
             })} />
           </Suspense>
         )}
 
-        {activeSection === 'tasks' && (
+        {appMode === 'admin' && activeAdminSection === 'tasks' && (
           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开任务中心…</div>}>
             <TasksView
               canWrite={canWriteWorkspace}
@@ -1081,8 +1258,8 @@ function App() {
           </Suspense>
         )}
 
-        {activeSection === 'workspace' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开工作区…</div>}>
+        {appMode === 'admin' && activeAdminSection === 'workspace' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开团队与同步…</div>}>
             <WorkspaceView
               workspaces={workspaces}
               activeWorkspaceId={activeWorkspaceId}
@@ -1093,10 +1270,11 @@ function App() {
           </Suspense>
         )}
 
-        {activeSection === 'settings' && (
+        {appMode === 'admin' && (activeAdminSection === 'models' || activeAdminSection === 'storage') && (
           canManageInstance ? (
-            <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开模型设置…</div>}>
+            <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开系统设置…</div>}>
               <SettingsView
+                scope={activeAdminSection === 'storage' ? 'storage' : 'models'}
                 settings={globalSettings}
                 availableModels={availableModels}
                 canManageInstance={canManageInstance}
@@ -1114,7 +1292,7 @@ function App() {
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
                 <div className="mx-auto max-w-[680px] space-y-6">
                   <div>
-                    <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">应用更新</h1>
+                    <h1 className="text-[20px] font-semibold text-ink">应用更新</h1>
                     <p className="mt-1 text-[13.5px] text-muted">检查并安装 Knowria 桌面应用更新</p>
                   </div>
                   <DesktopUpdatePanel />
@@ -1129,6 +1307,19 @@ function App() {
               </div>
             )
           )
+        )}
+
+        {appMode === 'admin' && activeAdminSection === 'appearance' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载外观设置…</div>}>
+            <AppearanceAdminView
+              theme={theme}
+              themePackId={themePackId}
+              mascotMounts={mascotMounts}
+              onSelectThemeMode={setTheme}
+              onUpdateMascotMount={updateMascotMount}
+              onOpenWardrobe={() => setIsWardrobeOpen(true)}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -1152,6 +1343,29 @@ function App() {
           )}
         </div>
       )}
+
+      {appMode === 'workspace' &&
+        mascotMounts.cornerCompanion &&
+        !(activeSection === 'chat' && mascotMounts.composerPerch && canWriteWorkspace) && (
+          <CornerCompanionMascot
+            packId={themePackId}
+            isStreaming={isStreaming}
+            activeTaskCount={activeBackgroundTaskCount}
+            isCitationOpen={activeSection === 'chat' && isCitationDrawerOpen}
+            onOpenWardrobe={() => setIsWardrobeOpen(true)}
+          />
+        )}
+
+      <ThemeWardrobeDialog
+        visible={isWardrobeOpen}
+        theme={theme}
+        themePackId={themePackId}
+        mascotMounts={mascotMounts}
+        onClose={() => setIsWardrobeOpen(false)}
+        onSelectThemePack={setThemePackId}
+        onSelectThemeMode={setTheme}
+        onUpdateMount={updateMascotMount}
+      />
 
       <CommandPalette
         isOpen={isCommandOpen}

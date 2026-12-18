@@ -9,6 +9,8 @@ import type {
   CreateStorageMigrationRequest,
   CreateNoteRequest,
   DocumentChunk,
+  DocumentMindMapRecord,
+  DocumentMindMapStatusSummary,
   GlobalModelSettings,
   UpdateGlobalModelSettings,
   HarnessRun,
@@ -16,6 +18,11 @@ import type {
   IngestDocumentRequest,
   KnowledgeBase,
   KnowledgeDocumentPage,
+  KnowledgeGalleryImage,
+  KnowledgeGalleryPage,
+  KnowledgeMindMapRecord,
+  MindMapGenerationProgress,
+  MindMapStreamEvent,
   NoteItem,
   NoteSummaryPage,
   RemoteModelInfo,
@@ -216,6 +223,85 @@ async function streamEvents(path: string, payload: object, onEvent: (event: Chat
     buffer = blocks.pop() ?? '';
     emitBlocks(blocks);
   }
+}
+
+async function streamMindMapRequest<TRecord>(
+  path: string,
+  onProgress?: (progress: MindMapGenerationProgress) => void,
+  signal?: AbortSignal,
+): Promise<TRecord> {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+    ...(await requestHeaders()),
+  };
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+    ...(signal ? { signal } : {}),
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) authenticationExpiredHandler?.();
+    let message = `生成知识导图失败（HTTP ${response.status}）`;
+    try {
+      const err = (await response.json()) as { error?: string; message?: string };
+      message = err.error || err.message || message;
+    } catch {
+      // 忽略非 JSON 错误体
+    }
+    throw new ApiRequestError(message, response.status);
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('text/event-stream') || !response.body) {
+    const data = (await response.json()) as { mindMap: TRecord };
+    return data.mindMap;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let result: TRecord | null = null;
+
+  const processFrame = (frame: string) => {
+    const dataLines = frame
+      .split(/\r?\n/u)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean);
+    if (dataLines.length === 0) return;
+    const payload = JSON.parse(dataLines.join('\n')) as MindMapStreamEvent<TRecord>;
+    if (payload.type === 'progress') {
+      onProgress?.(payload.progress);
+    } else if (payload.type === 'done') {
+      result = payload.mindMap;
+    } else if (payload.type === 'error') {
+      throw new Error(payload.message || '生成知识导图失败');
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let separatorIndex = buffer.indexOf('\n\n');
+    while (separatorIndex !== -1) {
+      const frame = buffer.slice(0, separatorIndex);
+      buffer = buffer.slice(separatorIndex + 2);
+      processFrame(frame);
+      separatorIndex = buffer.indexOf('\n\n');
+    }
+  }
+  if (buffer.trim()) {
+    processFrame(buffer);
+  }
+
+  if (!result) {
+    throw new Error('导图流式生成未返回最终结果，请重试');
+  }
+  return result;
 }
 
 export const api = {
@@ -740,6 +826,80 @@ export const api = {
 
   listDocumentChunks: (docId: string) =>
     requestJson<DocumentChunk[]>(`/documents/${encodeURIComponent(docId)}/chunks`),
+
+  listKnowledgeBaseGallery: (kbId: string, options?: { offset?: number; limit?: number }) => {
+    const params = new URLSearchParams();
+    if (options?.offset !== undefined) params.set('offset', String(options.offset));
+    if (options?.limit !== undefined) params.set('limit', String(options.limit));
+    const query = params.toString();
+    return requestJson<KnowledgeGalleryPage>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/gallery${query ? `?${query}` : ''}`,
+    );
+  },
+
+  downloadGalleryImage: async (
+    image: Pick<KnowledgeGalleryImage, 'id' | 'kind' | 'documentId'>,
+    signal?: AbortSignal,
+  ): Promise<Blob> => {
+    const endpoint =
+      image.kind === 'extracted'
+        ? `${API_BASE}/gallery-images/${encodeURIComponent(image.id)}/source`
+        : `${API_BASE}/documents/${encodeURIComponent(image.documentId)}/source`;
+    const response = await fetch(endpoint, {
+      headers: await requestHeaders(),
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) {
+      if (response.status === 401) authenticationExpiredHandler?.();
+      throw new Error(`加载画廊图片失败（HTTP ${response.status}）`);
+    }
+    return response.blob();
+  },
+
+  getKnowledgeBaseMindMap: async (kbId: string): Promise<KnowledgeMindMapRecord | null> => {
+    const res = await requestJson<{ mindMap: KnowledgeMindMapRecord | null }>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/mindmap`,
+    );
+    return res.mindMap ?? null;
+  },
+
+  generateKnowledgeBaseMindMap: async (
+    kbId: string,
+    options?: {
+      onProgress?: (progress: MindMapGenerationProgress) => void;
+      signal?: AbortSignal;
+    },
+  ): Promise<KnowledgeMindMapRecord> =>
+    streamMindMapRequest<KnowledgeMindMapRecord>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/mindmap/generate`,
+      options?.onProgress,
+      options?.signal,
+    ),
+
+  listDocumentMindMapStatuses: (kbId: string) =>
+    requestJson<DocumentMindMapStatusSummary[]>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/document-mindmaps`,
+    ),
+
+  getDocumentMindMap: async (documentId: string): Promise<DocumentMindMapRecord | null> => {
+    const res = await requestJson<{ mindMap: DocumentMindMapRecord | null }>(
+      `/documents/${encodeURIComponent(documentId)}/mindmap`,
+    );
+    return res.mindMap ?? null;
+  },
+
+  generateDocumentMindMap: async (
+    documentId: string,
+    options?: {
+      onProgress?: (progress: MindMapGenerationProgress) => void;
+      signal?: AbortSignal;
+    },
+  ): Promise<DocumentMindMapRecord> =>
+    streamMindMapRequest<DocumentMindMapRecord>(
+      `/documents/${encodeURIComponent(documentId)}/mindmap/generate`,
+      options?.onProgress,
+      options?.signal,
+    ),
 
   reindexKnowledgeBase: (kbId: string) =>
     requestJson<BackgroundTask>(`/knowledge-bases/${encodeURIComponent(kbId)}/reindex`, {

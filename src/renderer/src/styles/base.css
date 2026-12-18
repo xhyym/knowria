@@ -7,14 +7,14 @@
   }
 
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
-      'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-    background-color: var(--bg-canvas);
+    font-family: var(--td-font-family);
+    font-size: 14px;
+    line-height: 1.6;
+    background-color: var(--bg-frame);
     color: var(--text-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   * {
@@ -35,6 +35,11 @@
     background-color: var(--border-line-strong);
     border-radius: 9999px;
   }
+
+  ::selection {
+    background: var(--brand-soft);
+    color: var(--text-ink);
+  }
 }
 
 .drag-region {
@@ -45,76 +50,88 @@
   -webkit-app-region: no-drag;
 }
 
+.canvas-sheet {
+  box-shadow: var(--canvas-shadow);
+}
+
 .composer-shadow {
   box-shadow: var(--composer-shadow);
 }
 
-/* Markdown 编辑器使用语义元素呈现富文本，同时保持保存内容为 Markdown。 */
+.popover-shadow {
+  box-shadow: var(--popover-shadow);
+}
+
+.hero-aura {
+  background-image: var(--hero-aura);
+}
+
+/* TDesign 弹窗 / 卡片细节微调，让中文桌面端更舒展柔和 */
+.t-card {
+  border-radius: 16px;
+  border-color: var(--border-line);
+  background-color: var(--bg-surface);
+}
+
+.t-dialog {
+  border-radius: 16px;
+}
+
+/* Tiptap Markdown 笔记排版 */
 .note-editor .tiptap {
-  min-height: 340px;
+  min-height: 360px;
   overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--text-ink);
 }
 
 .note-editor .tiptap > * + * {
-  margin-top: 0.75rem;
+  margin-top: 0.85rem;
 }
 
 .note-editor .tiptap h1,
 .note-editor .tiptap h2,
 .note-editor .tiptap h3 {
   color: var(--text-ink);
-  font-weight: 650;
-  line-height: 1.35;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-.note-editor .tiptap h1 {
-  font-size: 1.65rem;
-}
-
-.note-editor .tiptap h2 {
-  font-size: 1.35rem;
-}
-
-.note-editor .tiptap h3 {
-  font-size: 1.15rem;
-}
+.note-editor .tiptap h1 { font-size: 1.55rem; }
+.note-editor .tiptap h2 { font-size: 1.3rem; }
+.note-editor .tiptap h3 { font-size: 1.12rem; }
 
 .note-editor .tiptap ul,
 .note-editor .tiptap ol {
   padding-left: 1.5rem;
 }
 
-.note-editor .tiptap ul {
-  list-style: disc;
-}
-
-.note-editor .tiptap ol {
-  list-style: decimal;
-}
+.note-editor .tiptap ul { list-style: disc; }
+.note-editor .tiptap ol { list-style: decimal; }
 
 .note-editor .tiptap blockquote {
-  border-left: 3px solid var(--border-line-strong);
-  padding-left: 0.9rem;
+  border-left: 3px solid var(--brand-primary);
+  padding-left: 0.95rem;
   color: var(--text-secondary);
 }
 
 .note-editor .tiptap pre {
   overflow-x: auto;
   border: 1px solid var(--border-line);
-  border-radius: 0.65rem;
+  border-radius: 12px;
   background: var(--bg-subtle);
-  padding: 0.75rem 0.9rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.82rem;
-  line-height: 1.6;
+  padding: 0.85rem 1rem;
+  font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.65;
 }
 
 .note-editor .tiptap code {
-  border-radius: 0.25rem;
+  border-radius: 5px;
   background: var(--bg-subtle);
-  padding: 0.1rem 0.25rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 0.1rem 0.35rem;
+  font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
   font-size: 0.88em;
 }
 

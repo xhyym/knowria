@@ -1,4 +1,5 @@
-import { ListTodo, PanelLeftOpen, PanelRight, Plus } from 'lucide-react';
+import { BookOpen, ListTodo, PanelLeftOpen, PanelRight, Plus, Search } from 'lucide-react';
+import { Button, Tag, Tooltip } from 'tdesign-react';
 import { cn } from '../../lib/cn';
 
 interface HeaderBarProps {
@@ -8,11 +9,14 @@ interface HeaderBarProps {
   canWrite: boolean;
   title: string;
   subtitle?: string;
+  isQuietEmptyChat?: boolean;
+  isAdminMode?: boolean;
   citationCount?: number;
   activeTaskCount?: number;
   isCitationOpen?: boolean;
   onToggleCitation?: () => void;
   onOpenTasks?: () => void;
+  onOpenCommandPalette?: () => void;
   onOpenSidebar: () => void;
   onNewChat: () => void;
 }
@@ -24,90 +28,113 @@ export function HeaderBar({
   canWrite,
   title,
   subtitle,
+  isQuietEmptyChat = false,
+  isAdminMode = false,
   citationCount = 0,
   activeTaskCount = 0,
   isCitationOpen = false,
   onToggleCitation,
   onOpenTasks,
+  onOpenCommandPalette,
   onOpenSidebar,
   onNewChat,
 }: HeaderBarProps) {
   return (
     <header
       className={cn(
-        'drag-region flex h-12 shrink-0 items-center justify-between border-b border-line/70 px-4',
-        isMacDesktop && !isSidebarOpen && 'pl-[78px]',
+        'drag-region flex h-[52px] shrink-0 items-center justify-between bg-canvas/90 px-6 backdrop-blur-md transition-colors',
+        !isQuietEmptyChat && 'border-b border-line/80',
+        isMacDesktop && !isSidebarOpen && 'pl-[82px]',
       )}
     >
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 items-center gap-2.5">
         {!isSidebarOpen && (
-          <div className="no-drag mr-1 flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onOpenSidebar}
-              aria-label="展开侧边栏"
-              title="展开侧边栏"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink"
-            >
-              <PanelLeftOpen size={16} strokeWidth={1.75} />
-            </button>
-            {canWrite && <button
-              type="button"
-              onClick={onNewChat}
-              aria-label="新对话"
-              title="新对话"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink"
-            >
-              <Plus size={16} strokeWidth={1.9} />
-            </button>}
+          <div className="no-drag flex items-center gap-1">
+            <Tooltip content="展开侧边栏">
+              <Button
+                variant="text"
+                shape="square"
+                size="small"
+                onClick={onOpenSidebar}
+                aria-label="展开侧边栏"
+                icon={<PanelLeftOpen size={17} strokeWidth={1.75} className="text-secondary" />}
+              />
+            </Tooltip>
+            {canWrite && !isAdminMode && (
+              <Tooltip content="开启新对话">
+                <Button
+                  variant="text"
+                  shape="square"
+                  size="small"
+                  onClick={onNewChat}
+                  aria-label="新对话"
+                  icon={<Plus size={17} strokeWidth={1.9} className="text-secondary" />}
+                />
+              </Tooltip>
+            )}
           </div>
         )}
 
-        <h2 className="truncate text-[13.5px] font-medium text-ink/90">{title}</h2>
-        {subtitle && (
-          <span className="hidden truncate text-[12px] text-muted sm:inline">
-            · {subtitle}
-          </span>
+        {!isQuietEmptyChat && (
+          <h2 className="truncate text-[15px] font-medium text-ink">{title}</h2>
+        )}
+
+        {!isQuietEmptyChat && subtitle && (
+          <Tag
+            size="small"
+            variant="light"
+            icon={<BookOpen size={12} />}
+            className="hidden sm:inline-flex"
+          >
+            {subtitle}
+          </Tag>
         )}
       </div>
 
-      <div className="no-drag flex items-center gap-2 text-[12px] text-muted">
+      <div className="no-drag flex items-center gap-2">
         {activeTaskCount > 0 && onOpenTasks && (
-          <button
-            type="button"
+          <Button
+            size="small"
+            variant="outline"
             onClick={onOpenTasks}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[11.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
-            title="查看后台任务"
+            icon={<ListTodo size={13.5} />}
+            style={{ borderRadius: 8 }}
           >
-            <ListTodo size={13.5} strokeWidth={1.8} />
-            <span>任务 {activeTaskCount}</span>
-          </button>
-        )}
-        {citationCount > 0 && onToggleCitation && (
-          <button
-            type="button"
-            onClick={onToggleCitation}
-            className={cn(
-              'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors',
-              isCitationOpen
-                ? 'border-line-strong bg-subtle font-medium text-ink'
-                : 'border-line text-secondary hover:bg-hover hover:text-ink',
-            )}
-          >
-            <PanelRight size={13.5} strokeWidth={1.8} />
-            <span>引用来源 ({citationCount})</span>
-          </button>
+            后台任务 {activeTaskCount}
+          </Button>
         )}
 
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1 text-[11.5px] text-secondary">
-          <span
-            className={cn(
-              'h-1.5 w-1.5 rounded-full',
-              serverOnline ? 'bg-status' : 'bg-amber-500',
-            )}
-          />
-          {serverOnline ? '已就绪' : '服务未连接'}
-        </span>
+        {citationCount > 0 && onToggleCitation && (
+          <Button
+            size="small"
+            theme={isCitationOpen ? 'primary' : 'default'}
+            variant={isCitationOpen ? 'outline' : 'base'}
+            onClick={onToggleCitation}
+            icon={<PanelRight size={14} />}
+            style={{ borderRadius: 8 }}
+          >
+            参考来源 ({citationCount})
+          </Button>
+        )}
+
+        {!isSidebarOpen && !isAdminMode && onOpenCommandPalette && (
+          <Tooltip content="快速跳转 (⌘K)">
+            <Button
+              variant="text"
+              shape="square"
+              size="small"
+              onClick={onOpenCommandPalette}
+              aria-label="快速跳转"
+              icon={<Search size={15.5} className="text-secondary" />}
+            />
+          </Tooltip>
+        )}
+
+        {!serverOnline && (
+          <Tag theme="warning" variant="light" size="small">
+            本地服务未连接
+          </Tag>
+        )}
       </div>
     </header>
   );

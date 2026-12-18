@@ -1,13 +1,19 @@
-import { Check, Cloud, HardDrive, Loader2, Pencil, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react';
+import { Check, Cpu, Download, HardDrive, Image, Loader2, Pencil, Plus, RefreshCw, SearchCode, Trash2, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Button, Select, Switch } from 'tdesign-react';
 import { api } from '../../lib/api';
+import { cn } from '../../lib/cn';
 import type { GlobalModelSettings, RemoteModelInfo, StorageProviderConfig, UpdateGlobalModelSettings } from '../../types/workspace';
+import { ModelProviderIcon, StorageProviderIcon } from '../icons/BrandIcons';
 import { DesktopUpdatePanel } from './DesktopUpdatePanel';
+
+type SettingsTab = 'chat' | 'retrieval' | 'media' | 'storage' | 'desktop';
 
 interface SettingsViewProps {
   settings: GlobalModelSettings;
   availableModels: RemoteModelInfo[];
   canManageInstance: boolean;
+  scope?: 'all' | 'models' | 'storage';
   onSave: (next: UpdateGlobalModelSettings) => Promise<void>;
   onModelsLoaded: (models: RemoteModelInfo[]) => void;
 }
@@ -124,6 +130,7 @@ export function SettingsView({
   settings,
   availableModels,
   canManageInstance,
+  scope = 'all',
   onSave,
   onModelsLoaded,
 }: SettingsViewProps) {
@@ -326,42 +333,138 @@ export function SettingsView({
     }
   };
 
+  const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>(
+    scope === 'storage' ? 'storage' : 'chat',
+  );
+  useEffect(() => {
+    if (scope === 'storage') {
+      setActiveSettingsTab('storage');
+    } else if (scope === 'models' && (activeSettingsTab === 'storage' || activeSettingsTab === 'desktop')) {
+      setActiveSettingsTab('chat');
+    }
+  }, [scope, activeSettingsTab]);
+
+  const isDesktopApp = Boolean(window.knowriaDesktop);
+  const allTabs: Array<{ id: SettingsTab; label: string; description: string; icon: typeof Cpu }> = [
+    { id: 'chat', label: '对话模型', description: 'Chat 主模型与预设', icon: Cpu },
+    { id: 'retrieval', label: '向量与重排', description: 'Embedding 与 Reranker', icon: SearchCode },
+    { id: 'media', label: '多模态与语音', description: 'OCR、转写与朗读', icon: Image },
+    { id: 'storage', label: '文件存储', description: '本地目录与 S3 迁移', icon: HardDrive },
+    ...(isDesktopApp ? [{ id: 'desktop' as const, label: '桌面更新', description: '检查与安装新版本', icon: Download }] : []),
+  ];
+  const settingsTabs =
+    scope === 'models'
+      ? allTabs.filter((tab) => tab.id === 'chat' || tab.id === 'retrieval' || tab.id === 'media')
+      : scope === 'storage'
+        ? allTabs.filter((tab) => tab.id === 'storage')
+        : allTabs;
+
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
-      <div className="mx-auto max-w-[680px] space-y-6">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-ink">
-              模型与全局设置
+    <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', scope === 'all' && 'lg:flex-row')}>
+      {/* 仅在独立模式显示二级侧边栏；在管理后台内改为轻量顶部分段标签，避免双侧边栏 */}
+      {scope === 'all' && (
+        <aside className="shrink-0 border-b border-line bg-sidebar/35 px-4 py-3 lg:w-[228px] lg:border-r lg:border-b-0 lg:px-3.5 lg:py-6">
+          <div className="mb-3 hidden px-2.5 lg:block">
+            <h1 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+              偏好与模型设置
             </h1>
-            <p className="mt-1 text-[13.5px] text-muted">
-              配置持久化至本地 SQLite；各知识库可在「索引与维度配置」中单独覆盖 Embedding 与 Reranker
+            <p className="mt-1 text-[11.5px] leading-5 text-muted">
+              API 密钥仅保存于系统凭据库
             </p>
           </div>
+          <nav aria-label="设置分组" className="flex gap-1 overflow-x-auto lg:flex-col">
+            {settingsTabs.map(({ id, label, description, icon: Icon }) => {
+              const isActive = activeSettingsTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveSettingsTab(id)}
+                  className={cn(
+                    'flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors lg:w-full',
+                    isActive
+                      ? 'bg-active font-medium text-ink'
+                      : 'text-secondary hover:bg-hover hover:text-ink',
+                  )}
+                >
+                  <Icon size={15} strokeWidth={1.8} className="shrink-0 text-muted" />
+                  <div className="min-w-0">
+                    <div className="text-[13px] leading-tight">{label}</div>
+                    <div className="mt-0.5 hidden truncate text-[11px] font-normal text-muted lg:block">
+                      {description}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+      )}
 
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={() => void handleSave()}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {isSaving ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : savedNotice ? (
-              <>
-                <Check size={14} />
-                <span>已保存</span>
-              </>
-            ) : (
-              <span>保存配置</span>
+      {/* 右侧聚焦配置区 */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="w-full max-w-[920px] space-y-5">
+          {scope === 'models' && (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-line pb-3">
+              {settingsTabs.map(({ id, label, icon: Icon }) => {
+                const isActive = activeSettingsTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveSettingsTab(id)}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors',
+                      isActive
+                        ? 'bg-active font-medium text-ink'
+                        : 'text-secondary hover:bg-hover hover:text-ink',
+                    )}
+                  >
+                    <Icon size={14} strokeWidth={1.8} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
+            <div>
+              <h2 className="text-[20px] font-semibold text-ink">
+                {settingsTabs.find((t) => t.id === activeSettingsTab)?.label ?? '模型与全局设置'}
+              </h2>
+              <p className="mt-1 text-[13px] text-muted">
+                {activeSettingsTab === 'storage'
+                  ? '新文件写入默认存储，已有文件继续从原存储读取；支持本地目录与 S3 兼容对象存储迁移。'
+                  : '全局配置持久化至数据库；各知识库可在「索引配置」中单独覆盖 Embedding 维度与 Reranker。'}
+              </p>
+            </div>
+
+            {activeSettingsTab !== 'storage' && activeSettingsTab !== 'desktop' && (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => void handleSave()}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-[13px] font-medium text-accent-fg shadow-[0_2px_8px_rgba(0,0,0,0.12)] transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {isSaving ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : savedNotice ? (
+                  <>
+                    <Check size={14} />
+                    <span>已保存</span>
+                  </>
+                ) : (
+                  <span>保存配置</span>
+                )}
+              </button>
             )}
-          </button>
-        </div>
+          </div>
 
-        <DesktopUpdatePanel />
+          {activeSettingsTab === 'desktop' && <DesktopUpdatePanel />}
 
-        {/* 对话模型 */}
-        <section className="space-y-3.5 rounded-xl border border-line bg-surface p-5">
+          {/* 对话模型 */}
+          {activeSettingsTab === 'chat' && <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-[14px] font-medium text-ink">默认对话模型（Chat）</h2>
@@ -391,18 +494,22 @@ export function SettingsView({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">服务预设</span>
-              <select
+              <span className="flex items-center gap-1.5 text-[13px] font-medium text-secondary">
+                <ModelProviderIcon provider={chatEndpointPresetId} size={18} />
+                <span>服务预设</span>
+              </span>
+              <Select
                 value={chatEndpointPresetId}
-                onChange={(event) => applyChatEndpointPreset(event.target.value as ChatEndpointPresetId)}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-2.5 text-[13px] text-ink outline-none focus:border-ink/50"
-              >
-                <option value="custom">自定义 OpenAI 兼容服务</option>
-                {CHAT_ENDPOINT_PRESETS.map(preset => (
-                  <option key={preset.id} value={preset.id}>{preset.name}</option>
-                ))}
-              </select>
-              <span className="block text-[11px] text-muted">模板只填写服务地址。模型名和密钥请以服务商配置为准。</span>
+                onChange={(value) => applyChatEndpointPreset(String(value) as ChatEndpointPresetId)}
+                options={[
+                  { label: '自定义 OpenAI 兼容服务', value: 'custom' },
+                  ...CHAT_ENDPOINT_PRESETS.map((preset) => ({
+                    label: preset.name,
+                    value: preset.id,
+                  })),
+                ]}
+              />
+              <span className="block text-[12px] text-muted">模板只填写服务地址。模型名和密钥请以服务商配置为准。</span>
             </label>
             <label className="space-y-1.5">
               <span className="block text-[12px] text-secondary">Base URL</span>
@@ -421,28 +528,28 @@ export function SettingsView({
             </label>
 
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">默认模型</span>
+              <span className="block text-[13px] font-medium text-secondary">默认模型</span>
               {availableModels.length > 0 ? (
-                <select
+                <Select
+                  filterable
+                  creatable
                   value={form.chat.model}
-                  onChange={(event) =>
+                  onChange={(value) =>
                     setForm({
                       ...form,
-                      chat: { ...form.chat, model: event.target.value },
+                      chat: { ...form.chat, model: String(value ?? '') },
                     })
                   }
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-2.5 text-[13px] text-ink outline-none focus:border-ink/50"
-                >
-                  {!availableModels.some((m) => m.id === form.chat.model) &&
-                    form.chat.model && (
-                      <option value={form.chat.model}>{form.chat.model}</option>
-                    )}
-                  {availableModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.id}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    ...(!availableModels.some((m) => m.id === form.chat.model) && form.chat.model
+                      ? [{ label: form.chat.model, value: form.chat.model }]
+                      : []),
+                    ...availableModels.map((model) => ({
+                      label: model.id,
+                      value: model.id,
+                    })),
+                  ]}
+                />
               ) : (
                 <input
                   type="text"
@@ -476,9 +583,10 @@ export function SettingsView({
               <span className="block text-[11px] text-muted">{form.chat.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
           </div>
-        </section>
+        </section>}
 
-        <section className="space-y-3.5 rounded-xl border border-line bg-surface p-5">
+        {activeSettingsTab === 'media' && <>
+        <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="text-[14px] font-medium text-ink">图片内容理解</h2>
@@ -486,12 +594,11 @@ export function SettingsView({
                 启用后，PNG、JPEG、WebP 原图及扫描 PDF 页面会发送到此服务，提取文字和可检索描述后再建立索引。
               </p>
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-[12px] text-secondary">
-              <input
-                type="checkbox"
-                checked={imageUnderstandingEnabled}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
+            <div className="flex shrink-0 items-center gap-2 text-[13px] text-secondary">
+              <Switch
+                value={imageUnderstandingEnabled}
+                onChange={(checked) => {
+                  const enabled = Boolean(checked);
                   setImageUnderstandingEnabled(enabled);
                   if (enabled && !form.imageUnderstanding) {
                     setForm({
@@ -500,10 +607,9 @@ export function SettingsView({
                     });
                   }
                 }}
-                className="accent-ink"
               />
-              启用
-            </label>
+              <span>{imageUnderstandingEnabled ? '已启用' : '未启用'}</span>
+            </div>
           </div>
           {imageUnderstandingEnabled && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -548,12 +654,11 @@ export function SettingsView({
                 音频文件入库后，原件保存在当前文件存储中，转写文本用于检索。聊天录音会发送到此服务并插入识别文字，录音本身不会保存。
               </p>
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-[12px] text-secondary">
-              <input
-                type="checkbox"
-                checked={audioTranscriptionEnabled}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
+            <div className="flex shrink-0 items-center gap-2 text-[13px] text-secondary">
+              <Switch
+                value={audioTranscriptionEnabled}
+                onChange={(checked) => {
+                  const enabled = Boolean(checked);
                   setAudioTranscriptionEnabled(enabled);
                   if (enabled && !form.audioTranscription) {
                     setForm({
@@ -562,10 +667,9 @@ export function SettingsView({
                     });
                   }
                 }}
-                className="accent-ink"
               />
-              启用
-            </label>
+              <span>{audioTranscriptionEnabled ? '已启用' : '未启用'}</span>
+            </div>
           </div>
           {audioTranscriptionEnabled && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -624,12 +728,11 @@ export function SettingsView({
                 </p>
               </div>
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-[12px] text-secondary">
-              <input
-                type="checkbox"
-                checked={audioSpeechEnabled}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
+            <div className="flex shrink-0 items-center gap-2 text-[13px] text-secondary">
+              <Switch
+                value={audioSpeechEnabled}
+                onChange={(checked) => {
+                  const enabled = Boolean(checked);
                   setAudioSpeechEnabled(enabled);
                   if (enabled && !form.audioSpeech) {
                     setForm({
@@ -638,10 +741,9 @@ export function SettingsView({
                     });
                   }
                 }}
-                className="accent-ink"
               />
-              启用
-            </label>
+              <span>{audioSpeechEnabled ? '已启用' : '未启用'}</span>
+            </div>
           </div>
           {audioSpeechEnabled && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -697,9 +799,11 @@ export function SettingsView({
             </div>
           )}
         </section>
+        </>}
 
         {/* 全局 Embedding */}
-        <section className="space-y-3.5 rounded-xl border border-line bg-surface p-5">
+        {activeSettingsTab === 'retrieval' && <>
+        <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-5">
           <div>
             <h2 className="text-[14px] font-medium text-ink">
               全局默认 Embedding（向量化）
@@ -851,8 +955,9 @@ export function SettingsView({
             </button>
           </div>
         </section>
+        </>}
 
-        <section className="space-y-4 rounded-xl border border-line bg-surface p-5">
+        {activeSettingsTab === 'storage' && <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-[14px] font-medium text-ink">文件存储</h2>
@@ -875,8 +980,11 @@ export function SettingsView({
           <div className="divide-y divide-line rounded-lg border border-line">
             {storageProviders.map((provider) => (
               <div key={provider.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {provider.kind === 'local' ? <HardDrive size={16} className="text-secondary" /> : <Cloud size={16} className="text-secondary" />}
+                <div className="flex min-w-0 items-center gap-3">
+                  <StorageProviderIcon
+                    provider={provider.kind === 'local' ? 'local' : findStoragePreset(provider)}
+                    size={30}
+                  />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
                       <span>{provider.name}</span>
@@ -903,17 +1011,38 @@ export function SettingsView({
                 <h3 className="text-[13px] font-medium text-ink">迁移已有文件</h3>
                 <p className="mt-0.5 text-[11px] leading-5 text-muted">逐个文件复制并校验 SHA-256，完成后才切换对象引用。迁移过程可在任务中心查看。</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select value={migrationSourceId} onChange={(event) => setMigrationSourceId(event.target.value)} className="h-8 min-w-[160px] rounded-lg border border-line-strong bg-surface px-2 text-[12px] text-ink">
-                  <option value="">选择源存储</option>
-                  {storageProviders.filter((provider) => provider.enabled).map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-                </select>
-                <span className="text-[12px] text-muted">→</span>
-                <select value={migrationTargetId} onChange={(event) => setMigrationTargetId(event.target.value)} className="h-8 min-w-[160px] rounded-lg border border-line-strong bg-surface px-2 text-[12px] text-ink">
-                  <option value="">选择目标存储</option>
-                  {storageProviders.filter((provider) => provider.enabled).map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
-                </select>
-                <button type="button" disabled={storageBusy || !migrationSourceId || !migrationTargetId || migrationSourceId === migrationTargetId} onClick={() => void startStorageMigration()} className="h-8 rounded-lg bg-accent px-3 text-[12px] font-medium text-accent-fg disabled:opacity-40">开始迁移</button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="w-48">
+                  <Select
+                    size="small"
+                    placeholder="选择源存储"
+                    value={migrationSourceId || undefined}
+                    onChange={(value) => setMigrationSourceId(String(value ?? ''))}
+                    options={storageProviders
+                      .filter((provider) => provider.enabled)
+                      .map((provider) => ({ label: provider.name, value: provider.id }))}
+                  />
+                </div>
+                <span className="text-[13px] text-muted">→</span>
+                <div className="w-48">
+                  <Select
+                    size="small"
+                    placeholder="选择目标存储"
+                    value={migrationTargetId || undefined}
+                    onChange={(value) => setMigrationTargetId(String(value ?? ''))}
+                    options={storageProviders
+                      .filter((provider) => provider.enabled)
+                      .map((provider) => ({ label: provider.name, value: provider.id }))}
+                  />
+                </div>
+                <Button
+                  theme="primary"
+                  size="small"
+                  disabled={storageBusy || !migrationSourceId || !migrationTargetId || migrationSourceId === migrationTargetId}
+                  onClick={() => void startStorageMigration()}
+                >
+                  开始迁移
+                </Button>
               </div>
             </div>
           )}
@@ -937,12 +1066,16 @@ export function SettingsView({
                 ) : (
                   <>
                     <label className="space-y-1.5 sm:col-span-2">
-                      <span className="block text-[12px] text-secondary">存储服务预设</span>
-                      <select value={storagePresetId} onChange={event => applyStoragePreset(event.target.value as S3StoragePresetId)} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink">
-                        <option value="custom">自定义 S3 兼容服务</option>
-                        {S3_STORAGE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
-                      </select>
-                      {storagePreset && <span className="block text-[11px] leading-5 text-muted">{storagePreset.guidance}</span>}
+                      <span className="block text-[13px] font-medium text-secondary">存储服务预设</span>
+                      <Select
+                        value={storagePresetId}
+                        onChange={(value) => applyStoragePreset(String(value) as S3StoragePresetId)}
+                        options={[
+                          { label: '自定义 S3 兼容服务', value: 'custom' },
+                          ...S3_STORAGE_PRESETS.map((preset) => ({ label: preset.name, value: preset.id })),
+                        ]}
+                      />
+                      {storagePreset && <span className="block text-[12px] leading-5 text-muted">{storagePreset.guidance}</span>}
                     </label>
                     <label className="space-y-1.5">
                       <span className="block text-[12px] text-secondary">S3 Endpoint</span>
@@ -964,19 +1097,27 @@ export function SettingsView({
                       <span className="block text-[12px] text-secondary">Secret Access Key</span>
                       <input type="password" autoComplete="new-password" value={storageDraft.secretAccessKey ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, secretAccessKey: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
                     </label>
-                    <label className="flex items-center gap-2 text-[12px] text-secondary sm:col-span-2">
-                      <input type="checkbox" checked={storageDraft.forcePathStyle ?? true} onChange={(event) => setStorageDraft({ ...storageDraft, forcePathStyle: event.target.checked })} className="accent-ink" />
-                      使用 Path Style（部分 S3 兼容服务需要）
-                    </label>
+                    <div className="flex items-center gap-2.5 text-[13px] text-secondary sm:col-span-2">
+                      <Switch
+                        size="small"
+                        value={storageDraft.forcePathStyle ?? true}
+                        onChange={(checked) => setStorageDraft({ ...storageDraft, forcePathStyle: Boolean(checked) })}
+                      />
+                      <span>使用 Path Style（部分 S3 兼容服务需要）</span>
+                    </div>
                     <p className="text-[11px] leading-5 text-muted sm:col-span-2">
                       配置由 Knowria 服务端使用。访问密钥仅保存于服务端凭据存储，保存后不会再次显示。保存后请先检查连接，再设为默认存储。
                     </p>
                   </>
                 )}
-                <label className="flex items-center gap-2 text-[12px] text-secondary sm:col-span-2">
-                  <input type="checkbox" checked={storageDraft.enabled} onChange={(event) => setStorageDraft({ ...storageDraft, enabled: event.target.checked })} className="accent-ink" />
-                  启用此存储驱动
-                </label>
+                <div className="flex items-center gap-2.5 text-[13px] text-secondary sm:col-span-2">
+                  <Switch
+                    size="small"
+                    value={storageDraft.enabled}
+                    onChange={(checked) => setStorageDraft({ ...storageDraft, enabled: Boolean(checked) })}
+                  />
+                  <span>启用此存储驱动</span>
+                </div>
               </div>
               <div className="flex justify-end">
                 <button type="button" disabled={storageBusy} onClick={() => void saveStorageDraft()} className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] text-accent-fg disabled:opacity-50">
@@ -986,7 +1127,8 @@ export function SettingsView({
               </div>
             </div>
           )}
-        </section>
+        </section>}
+        </div>
       </div>
     </div>
   );

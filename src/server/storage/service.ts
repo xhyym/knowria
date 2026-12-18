@@ -121,6 +121,41 @@ export async function readDocumentSourceBytes(documentId: string, options: { inc
   return { bytes, contentType: object.contentType, checksum, sizeBytes: bytes.byteLength };
 }
 
+/** 将文档解析阶段自动提取的内嵌图片写入默认对象存储。 */
+export async function storeExtractedDocumentImage(input: {
+  imageId: string;
+  documentId: string;
+  knowledgeBaseId: string;
+  bytes: Uint8Array;
+  contentType: string;
+}): Promise<{ providerId: string; objectKey: string; sizeBytes: number }> {
+  const config = (await storageProviderRepository.list()).find(provider => provider.isDefault && provider.enabled);
+  if (!config) throw new Error('尚未配置默认文件存储');
+  const knowledgeBase = await knowledgeBaseRepository.findById(input.knowledgeBaseId);
+  if (!knowledgeBase) throw new Error(`保存提取图片时找不到所属知识库：${input.knowledgeBaseId}`);
+  const driver = await getStorageDriver(config.id);
+  const objectKey = `workspaces/${knowledgeBase.workspaceId}/knowledge-bases/${input.knowledgeBaseId}/documents/${input.documentId}/images/${input.imageId}`;
+  const info = await driver.put(objectKey, input.bytes, input.contentType);
+  return { providerId: config.id, objectKey, sizeBytes: info.sizeBytes };
+}
+
+/** 按存储驱动和对象键读取提取图片的原始字节。 */
+export async function readStoredObjectBytes(providerId: string, objectKey: string): Promise<Uint8Array> {
+  const driver = await getStorageDriver(providerId);
+  const stream = await driver.get(objectKey);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** 删除文档或覆盖提取图片时尽力回收对应存储对象。 */
+export async function deleteStoredObjectBestEffort(providerId: string, objectKey: string): Promise<void> {
+  try {
+    const driver = await getStorageDriver(providerId);
+    await driver.delete(objectKey);
+  } catch {
+    // 忽略对象已不存在或暂时不可达的清理异常
+  }
+}
+
 /** 复制并校验单个对象后切换数据库引用，源对象由清理队列延后删除。 */
 export interface StorageObjectMigrationCheckpoint {
   sessionId: string;

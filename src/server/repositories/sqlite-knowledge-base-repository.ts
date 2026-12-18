@@ -61,8 +61,8 @@ function selectKnowledgeBaseProjection(executor: Pick<typeof sqliteDrizzle, 'sel
     ragConfigJson: knowledgeBases.ragConfigJson,
     createdAt: knowledgeBases.createdAt,
     updatedAt: knowledgeBases.updatedAt,
-    documentCount: sql<number>`(SELECT count(*) FROM documents WHERE documents.knowledge_base_id = ${knowledgeBases.id})`,
-    chunkCount: sql<number>`(SELECT count(*) FROM document_chunks WHERE document_chunks.knowledge_base_id = ${knowledgeBases.id})`,
+    documentCount: sql<number>`(SELECT count(*) FROM documents WHERE documents.knowledge_base_id = "knowledge_bases"."id")`,
+    chunkCount: sql<number>`(SELECT count(*) FROM document_chunks WHERE document_chunks.knowledge_base_id = "knowledge_bases"."id")`,
   }).from(knowledgeBases);
 }
 

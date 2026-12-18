@@ -4,6 +4,7 @@ import type { ChangeEvent } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Markdown } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
+import { Button, Select } from 'tdesign-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { KnowledgeBase, NoteItem, NoteSummary } from '../../types/workspace';
@@ -348,9 +349,9 @@ export function NotesView({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
       {/* 左侧笔记列表 */}
-      <div className="flex w-[248px] shrink-0 flex-col border-r border-line bg-sidebar/40">
+      <div className="flex max-h-[240px] w-full shrink-0 flex-col border-b border-line bg-sidebar/40 md:max-h-none md:w-[256px] md:border-r md:border-b-0">
           <div className="flex items-center justify-between border-b border-line px-3.5 py-3">
           <span className="text-[12.5px] font-medium text-ink">全部笔记</span>
           <div className="flex items-center gap-1">
@@ -464,34 +465,39 @@ export function NotesView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={handleExportMarkdown} disabled={!activeNote} className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-[11.5px] text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"><Download size={13} /><span>导出 Markdown</span></button>
+              <Button
+                variant="outline"
+                size="small"
+                disabled={!activeNote}
+                onClick={handleExportMarkdown}
+                icon={<Download size={13.5} />}
+              >
+                导出 Markdown
+              </Button>
               {canWrite && knowledgeBases.length > 0 && (
                 <>
-                  <select
-                    value={targetKbId}
-                    onChange={(event) => setTargetKbId(event.target.value)}
-                    className="h-8 rounded-lg border border-line-strong bg-surface px-2.5 text-[12px] text-ink outline-none"
-                  >
-                    {knowledgeBases.map((kb) => (
-                      <option key={kb.id} value={kb.id}>
-                        同步至：{kb.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="w-44">
+                    <Select
+                      size="small"
+                      value={targetKbId}
+                      onChange={(value) => setTargetKbId(String(value ?? ''))}
+                      options={knowledgeBases.map((kb) => ({
+                        label: `同步至：${kb.name}`,
+                        value: kb.id,
+                      }))}
+                    />
+                  </div>
 
-                  <button
-                    type="button"
-                    disabled={isIngesting || !contentDraft.trim()}
+                  <Button
+                    variant="outline"
+                    size="small"
+                    loading={isIngesting}
+                    disabled={!contentDraft.trim()}
                     onClick={() => void handleSyncToKb()}
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-[12px] text-ink transition-colors hover:bg-hover disabled:opacity-40"
+                    icon={<BookUp size={13.5} />}
                   >
-                    {isIngesting ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : (
-                      <BookUp size={13.5} />
-                    )}
-                    <span>入库检索</span>
-                  </button>
+                    入库检索
+                  </Button>
                 </>
               )}
 

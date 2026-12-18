@@ -368,6 +368,57 @@ export const syncDeviceCursors = sqliteTable('sync_device_cursors', {
   check('sync_device_cursors_position_check', sql`${table.position} >= 0 AND ${table.deliveredPosition} >= 0`),
 ]);
 
+export const documentImages = sqliteTable('document_images', {
+  id: text('id').primaryKey(),
+  knowledgeBaseId: text('knowledge_base_id').notNull(),
+  documentId: text('document_id').notNull(),
+  imageIndex: integer('image_index').notNull(),
+  pageNumber: integer('page_number'),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  caption: text('caption'),
+  storageProviderId: text('storage_provider_id').notNull(),
+  objectKey: text('object_key').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [
+  index('idx_document_images_kb').on(table.knowledgeBaseId, table.createdAt),
+  index('idx_document_images_doc').on(table.documentId, table.imageIndex),
+  foreignKey({ columns: [table.documentId], foreignColumns: [documents.id], name: 'document_images_doc_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.knowledgeBaseId], foreignColumns: [knowledgeBases.id], name: 'document_images_kb_fk' }).onDelete('cascade'),
+]);
+
+export const knowledgeBaseMindmaps = sqliteTable('knowledge_base_mindmaps', {
+  knowledgeBaseId: text('knowledge_base_id').primaryKey(),
+  status: text('status').notNull(),
+  model: text('model').notNull(),
+  documentCount: integer('document_count').notNull().default(0),
+  summary: text('summary').notNull().default(''),
+  treeJson: text('tree_json').notNull(),
+  errorMessage: text('error_message'),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  foreignKey({ columns: [table.knowledgeBaseId], foreignColumns: [knowledgeBases.id], name: 'kb_mindmaps_kb_fk' }).onDelete('cascade'),
+]);
+
+export const documentMindmaps = sqliteTable('document_mindmaps', {
+  documentId: text('document_id').primaryKey(),
+  knowledgeBaseId: text('knowledge_base_id').notNull(),
+  status: text('status').notNull(),
+  model: text('model').notNull(),
+  chunkCount: integer('chunk_count').notNull().default(0),
+  rootTitle: text('root_title').notNull().default(''),
+  summary: text('summary').notNull().default(''),
+  treeJson: text('tree_json').notNull(),
+  errorMessage: text('error_message'),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  index('idx_document_mindmaps_kb').on(table.knowledgeBaseId, table.updatedAt),
+  foreignKey({ columns: [table.documentId], foreignColumns: [documents.id], name: 'doc_mindmaps_doc_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.knowledgeBaseId], foreignColumns: [knowledgeBases.id], name: 'doc_mindmaps_kb_fk' }).onDelete('cascade'),
+]);
+
 export const sqliteDrizzleSchema = {
   appSettings,
   users,
@@ -383,6 +434,9 @@ export const sqliteDrizzleSchema = {
   knowledgeBases,
   documents,
   documentChunks,
+  documentImages,
+  knowledgeBaseMindmaps,
+  documentMindmaps,
   chunkEmbeddings,
   chunksFts,
   storageProviders,

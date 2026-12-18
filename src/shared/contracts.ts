@@ -532,3 +532,107 @@ export interface UpdateNoteRequest {
 export interface IngestNoteRequest {
   knowledgeBaseId: string;
 }
+
+/** 知识库图片画廊条目（支持文档自动提取配图与独立上传图片）。 */
+export interface KnowledgeGalleryImage {
+  id: string;
+  kind: 'extracted' | 'document';
+  knowledgeBaseId: string;
+  documentId: string;
+  documentTitle: string;
+  documentMimeType: string;
+  documentSourceType: DocumentSourceType;
+  imageIndex: number;
+  pageNumber?: number;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  caption?: string;
+  createdAt: string;
+}
+
+/** 知识库图片画廊分页结果，支持触底式无限加载。 */
+export interface KnowledgeGalleryPage {
+  items: KnowledgeGalleryImage[];
+  total: number;
+  offset: number;
+  limit: number;
+  hasMore: boolean;
+  /** 按文档汇总的自动提取配图数量，用于在资料列表标注「含 N 张图」。 */
+  documentImageCounts: Record<string, number>;
+}
+
+/** AI 知识导图主题分支节点。 */
+export interface KnowledgeMindMapTopicNode {
+  id: string;
+  title: string;
+  summary?: string;
+  documentIds: string[];
+  children?: KnowledgeMindMapTopicNode[];
+}
+
+/** 知识库级 AI 主题导图持久化记录。 */
+export interface KnowledgeMindMapRecord {
+  knowledgeBaseId: string;
+  status: 'ready' | 'error';
+  model: string;
+  documentCount: number;
+  summary: string;
+  topics: KnowledgeMindMapTopicNode[];
+  errorMessage?: string;
+  updatedAt: string;
+}
+
+/** 单篇文档 AI 深度思维导图节点（支持多层级递归拆解与原文切片溯源）。 */
+export interface DocumentMindMapNode {
+  id: string;
+  title: string;
+  summary?: string;
+  chunkIndices?: number[];
+  children?: DocumentMindMapNode[];
+}
+
+/** 单篇文档 AI 深度思维导图持久化记录。 */
+export interface DocumentMindMapRecord {
+  documentId: string;
+  knowledgeBaseId: string;
+  status: 'ready' | 'error';
+  model: string;
+  chunkCount: number;
+  rootTitle: string;
+  summary: string;
+  nodes: DocumentMindMapNode[];
+  errorMessage?: string;
+  updatedAt: string;
+}
+
+/** 知识库内单篇文档导图缓存状态摘要（用于左侧切换栏标识已生成状态）。 */
+export interface DocumentMindMapStatusSummary {
+  documentId: string;
+  status: 'ready' | 'error';
+  chunkCount: number;
+  updatedAt: string;
+}
+
+/** 知识导图流式生成阶段。 */
+export type MindMapStreamStage = 'reading' | 'analyzing' | 'streaming' | 'saving';
+
+/** 知识导图流式生成实时进度载荷。 */
+export interface MindMapGenerationProgress {
+  stage: MindMapStreamStage;
+  progress: number;
+  message: string;
+  model?: string;
+  chunkCount?: number;
+  inputChars?: number;
+  charsGenerated?: number;
+  discoveredSummary?: string;
+  discoveredNodes?: Array<{ title: string; depth: number }>;
+}
+
+/** 知识导图流式生成 SSE 事件。 */
+export type MindMapStreamEvent<TRecord = DocumentMindMapRecord | KnowledgeMindMapRecord> =
+  | { type: 'progress'; progress: MindMapGenerationProgress }
+  | { type: 'done'; mindMap: TRecord }
+  | { type: 'error'; message: string };

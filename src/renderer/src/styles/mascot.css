@@ -1,0 +1,74 @@
+/* 玩偶挂件专属轻量微动效，隔离在独立 CSS 文件中 */
+@keyframes mascot-breathe {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-2px) scaleY(1.015);
+  }
+}
+
+@keyframes mascot-think-sway {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(2.5deg);
+  }
+}
+
+@keyframes mascot-charm-swing {
+  0%, 100% {
+    transform: rotate(-3.5deg);
+  }
+  50% {
+    transform: rotate(3.5deg);
+  }
+}
+
+@keyframes mascot-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes mascot-float-sparkle {
+  0%, 100% {
+    transform: translateY(0px) scale(0.95);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translateY(-4px) scale(1.1);
+    opacity: 1;
+  }
+}
+
+.mascot-breathe {
+  animation: mascot-breathe 3.6s ease-in-out infinite;
+}
+
+.mascot-think {
+  animation: mascot-think-sway 1.7s ease-in-out infinite;
+}
+
+.mascot-charm-pendulum {
+  transform-origin: top center;
+  animation: mascot-charm-swing 4.2s ease-in-out infinite;
+}
+
+.mascot-charm-pendulum:hover {
+  animation-duration: 1.4s;
+}
+
+.mascot-eyes-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 4.8s ease-in-out infinite;
+}
+
+.mascot-sparkle {
+  animation: mascot-float-sparkle 1.6s ease-in-out infinite;
+}

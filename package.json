@@ -39,6 +39,8 @@
     "postgres": "^3.4.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "tdesign-icons-react": "^0.6.12",
+    "tdesign-react": "^1.19.0",
     "undici": "^7.30.5",
     "yauzl": "^3.4.0"
   },

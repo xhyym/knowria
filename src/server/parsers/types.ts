@@ -1,8 +1,19 @@
+export interface ExtractedDocumentImage {
+  bytes: Uint8Array;
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  imageIndex: number;
+  pageNumber?: number;
+  width?: number;
+  height?: number;
+  caption?: string;
+}
+
 export interface ParsedContent {
   parserId: string;
   title?: string;
   content: string;
   mimeType: string;
+  extractedImages?: ExtractedDocumentImage[];
 }
 
 export interface ContentParserInput {

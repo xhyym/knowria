@@ -355,6 +355,51 @@ export const syncDeviceCursors = pgTable('sync_device_cursors', {
   check('sync_device_cursors_position_check', sql`${table.position} >= 0 AND ${table.deliveredPosition} >= 0`),
 ]);
 
+export const documentImages = pgTable('document_images', {
+  id: text('id').primaryKey(),
+  knowledgeBaseId: text('knowledge_base_id').notNull().references(() => knowledgeBases.id, { onDelete: 'cascade' }),
+  documentId: text('document_id').notNull().references(() => documents.id, { onDelete: 'cascade' }),
+  imageIndex: integer('image_index').notNull(),
+  pageNumber: integer('page_number'),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  caption: text('caption'),
+  storageProviderId: text('storage_provider_id').notNull(),
+  objectKey: text('object_key').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => [
+  index('idx_document_images_kb').on(table.knowledgeBaseId, table.createdAt.desc()),
+  index('idx_document_images_doc').on(table.documentId, table.imageIndex),
+]);
+
+export const knowledgeBaseMindmaps = pgTable('knowledge_base_mindmaps', {
+  knowledgeBaseId: text('knowledge_base_id').primaryKey().references(() => knowledgeBases.id, { onDelete: 'cascade' }),
+  status: text('status').notNull(),
+  model: text('model').notNull(),
+  documentCount: integer('document_count').notNull().default(0),
+  summary: text('summary').notNull().default(''),
+  treeJson: text('tree_json').notNull(),
+  errorMessage: text('error_message'),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const documentMindmaps = pgTable('document_mindmaps', {
+  documentId: text('document_id').primaryKey().references(() => documents.id, { onDelete: 'cascade' }),
+  knowledgeBaseId: text('knowledge_base_id').notNull().references(() => knowledgeBases.id, { onDelete: 'cascade' }),
+  status: text('status').notNull(),
+  model: text('model').notNull(),
+  chunkCount: integer('chunk_count').notNull().default(0),
+  rootTitle: text('root_title').notNull().default(''),
+  summary: text('summary').notNull().default(''),
+  treeJson: text('tree_json').notNull(),
+  errorMessage: text('error_message'),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  index('idx_document_mindmaps_kb').on(table.knowledgeBaseId, table.updatedAt.desc()),
+]);
+
 export const postgresDrizzleSchema = {
   appSettings,
   users,
@@ -364,6 +409,9 @@ export const postgresDrizzleSchema = {
   knowledgeBases,
   documents,
   documentChunks,
+  documentImages,
+  knowledgeBaseMindmaps,
+  documentMindmaps,
   chunkEmbeddings,
   storageProviders,
   storageObjects,

@@ -8,6 +8,16 @@ import { createKnowledgeBaseFromInput, listKnowledgeBaseSummaries, removeKnowled
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { listDocumentChunks, listKnowledgeBaseDocumentsPage, removeDocument } from '../application/document-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import {
+  generateDocumentMindMap,
+  generateKnowledgeBaseMindMap,
+  getDocumentMindMap,
+  getKnowledgeBaseMindMap,
+  listKnowledgeBaseDocumentMindMapStatuses,
+  listKnowledgeBaseGalleryPage,
+  readExtractedGalleryImage,
+} from '../application/knowledge-enrichment-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { readDocumentSourceBytes } from '../storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { documentRepository } from '../repositories/index.ts';
@@ -131,6 +141,90 @@ export async function handleKnowledgeRoute(request: IncomingMessage, response: S
     sendJson(response, 202, await enqueueDocumentImport({ knowledgeBaseId: kbId, title, ...(body.url ? { url: body.url } : { content }), sourceType: String(sourceType), mimeType }, context));
     return true;
   }
+  const galleryMatch = /^\/api\/knowledge-bases\/([^/]+)\/gallery$/u.exec(pathname);
+  if (galleryMatch && request.method === 'GET') {
+    await assertKnowledgeBaseAccess(context, galleryMatch[1]!);
+    const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+    const offsetParam = url.searchParams.get('offset');
+    const limitParam = url.searchParams.get('limit');
+    const offset = offsetParam !== null ? Number.parseInt(offsetParam, 10) : 0;
+    const limit = limitParam !== null ? Number.parseInt(limitParam, 10) : 24;
+    sendJson(
+      response,
+      200,
+      await listKnowledgeBaseGalleryPage(galleryMatch[1]!, {
+        offset: Number.isFinite(offset) ? offset : 0,
+        limit: Number.isFinite(limit) ? limit : 24,
+      }),
+    );
+    return true;
+  }
+  const gallerySourceMatch = /^\/api\/gallery-images\/([^/]+)\/source$/u.exec(pathname);
+  if (gallerySourceMatch && request.method === 'GET') {
+    const found = await readExtractedGalleryImage(gallerySourceMatch[1]!);
+    if (!found) { sendJson(response, 404, { error: '画廊图片不存在' }); return true; }
+    await assertKnowledgeBaseAccess(context, found.record.knowledgeBaseId);
+    response.writeHead(200, {
+      'Content-Type': found.record.mimeType,
+      'Content-Length': found.bytes.byteLength,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=3600',
+    });
+    response.end(Buffer.from(found.bytes));
+    return true;
+  }
+  const mindMapMatch = /^\/api\/knowledge-bases\/([^/]+)\/mindmap$/u.exec(pathname);
+  if (mindMapMatch && request.method === 'GET') {
+    await assertKnowledgeBaseAccess(context, mindMapMatch[1]!);
+    sendJson(response, 200, { mindMap: await getKnowledgeBaseMindMap(mindMapMatch[1]!) });
+    return true;
+  }
+  const mindMapGenerateMatch = /^\/api\/knowledge-bases\/([^/]+)\/mindmap\/generate$/u.exec(pathname);
+  if (mindMapGenerateMatch && request.method === 'POST') {
+    await assertKnowledgeBaseAccess(context, mindMapGenerateMatch[1]!, 'write');
+    const abortController = new AbortController();
+    request.on('close', () => abortController.abort());
+    const wantsStream = (request.headers.accept ?? '').includes('text/event-stream');
+    if (wantsStream) {
+      request.socket?.setNoDelay(true);
+      response.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      response.flushHeaders();
+      try {
+        const mindMap = await generateKnowledgeBaseMindMap(mindMapGenerateMatch[1]!, {
+          signal: abortController.signal,
+          onProgress: (progress) => {
+            if (!response.writableEnded) {
+              response.write(`data: ${JSON.stringify({ type: 'progress', progress })}\n\n`);
+            }
+          },
+        });
+        if (!response.writableEnded) {
+          response.write(`data: ${JSON.stringify({ type: 'done', mindMap })}\n\n`);
+        }
+      } catch (error) {
+        if (!response.writableEnded) {
+          const message = error instanceof Error ? error.message : '生成整库导图失败';
+          response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+        }
+      }
+      response.end();
+      return true;
+    }
+    const mindMap = await generateKnowledgeBaseMindMap(mindMapGenerateMatch[1]!, { signal: abortController.signal });
+    sendJson(response, 200, { mindMap });
+    return true;
+  }
+  const docMindMapStatusesMatch = /^\/api\/knowledge-bases\/([^/]+)\/document-mindmaps$/u.exec(pathname);
+  if (docMindMapStatusesMatch && request.method === 'GET') {
+    await assertKnowledgeBaseAccess(context, docMindMapStatusesMatch[1]!);
+    sendJson(response, 200, await listKnowledgeBaseDocumentMindMapStatuses(docMindMapStatusesMatch[1]!));
+    return true;
+  }
   const reindexMatch = /^\/api\/knowledge-bases\/([^/]+)\/reindex$/u.exec(pathname);
   if (reindexMatch && request.method === 'POST') { await assertKnowledgeBaseAccess(context, reindexMatch[1]!, 'write'); sendJson(response, 202, await enqueueKnowledgeBaseReindex(reindexMatch[1]!, context)); return true; }
   if (request.method === 'POST') {
@@ -193,6 +287,52 @@ export async function handleKnowledgeRoute(request: IncomingMessage, response: S
   }
   const chunksMatch = /^\/api\/documents\/([^/]+)\/chunks$/u.exec(pathname);
   if (chunksMatch && request.method === 'GET') { await assertDocumentAccess(context, chunksMatch[1]!); sendJson(response, 200, await listDocumentChunks(chunksMatch[1]!)); return true; }
+  const docMindMapMatch = /^\/api\/documents\/([^/]+)\/mindmap$/u.exec(pathname);
+  if (docMindMapMatch && request.method === 'GET') {
+    await assertDocumentAccess(context, docMindMapMatch[1]!);
+    sendJson(response, 200, { mindMap: await getDocumentMindMap(docMindMapMatch[1]!) });
+    return true;
+  }
+  const docMindMapGenerateMatch = /^\/api\/documents\/([^/]+)\/mindmap\/generate$/u.exec(pathname);
+  if (docMindMapGenerateMatch && request.method === 'POST') {
+    await assertDocumentAccess(context, docMindMapGenerateMatch[1]!, 'write');
+    const abortController = new AbortController();
+    request.on('close', () => abortController.abort());
+    const wantsStream = (request.headers.accept ?? '').includes('text/event-stream');
+    if (wantsStream) {
+      request.socket?.setNoDelay(true);
+      response.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      response.flushHeaders();
+      try {
+        const mindMap = await generateDocumentMindMap(docMindMapGenerateMatch[1]!, {
+          signal: abortController.signal,
+          onProgress: (progress) => {
+            if (!response.writableEnded) {
+              response.write(`data: ${JSON.stringify({ type: 'progress', progress })}\n\n`);
+            }
+          },
+        });
+        if (!response.writableEnded) {
+          response.write(`data: ${JSON.stringify({ type: 'done', mindMap })}\n\n`);
+        }
+      } catch (error) {
+        if (!response.writableEnded) {
+          const message = error instanceof Error ? error.message : '生成文档导图失败';
+          response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+        }
+      }
+      response.end();
+      return true;
+    }
+    const mindMap = await generateDocumentMindMap(docMindMapGenerateMatch[1]!, { signal: abortController.signal });
+    sendJson(response, 200, { mindMap });
+    return true;
+  }
   const sourceMatch = /^\/api\/documents\/([^/]+)\/source$/u.exec(pathname);
   if (sourceMatch && request.method === 'GET') {
     await assertDocumentAccess(context, sourceMatch[1]!);

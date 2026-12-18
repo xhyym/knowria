@@ -1,9 +1,13 @@
 import {
   ArrowUp,
-  Brain,
+  AtSign,
   BookOpen,
+  Brain,
   Check,
   ChevronDown,
+  Compass,
+  FileSearch,
+  MessageCircle,
   Mic,
   Paperclip,
   ShieldCheck,
@@ -13,18 +17,80 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
+import { Dropdown, Tag, Tooltip } from 'tdesign-react';
+import type { DropdownOption } from 'tdesign-react';
+import { MAX_AUDIO_TRANSCRIPTION_BYTES } from '../../../../shared/document-types';
 import { cn } from '../../lib/cn';
+import type { ThemePackId } from '../../themes/types';
 import type {
   ComposerAttachment,
-  KnowledgeBase,
   HarnessTaskMode,
+  KnowledgeBase,
   RemoteModelInfo,
 } from '../../types/workspace';
-import { MAX_AUDIO_TRANSCRIPTION_BYTES } from '../../../../shared/document-types';
+import { FileTypeIcon } from '../icons/FileTypeIcon';
+import { KnowledgeBaseIcon } from '../icons/KnowledgeBaseIcon';
+import { ComposerPerchMascot } from '../mascot/MascotMounts';
 
 const MAX_CHAT_ATTACHMENT_FILE_BYTES = 300 * 1024;
 const MAX_CHAT_ATTACHMENT_TOTAL_BYTES = 1024 * 1024;
 const MAX_CHAT_ATTACHMENT_COUNT = 8;
+
+export async function readComposerFiles(
+  fileList: FileList | File[],
+  existing: ComposerAttachment[],
+): Promise<{ loaded: ComposerAttachment[]; feedback: string | null }> {
+  const loaded: ComposerAttachment[] = [];
+  const rejected: string[] = [];
+  let acceptedBytes = existing.reduce(
+    (total, attachment) => total + (attachment.sizeBytes ?? 0),
+    0,
+  );
+  let acceptedCount = existing.length;
+
+  for (const file of Array.from(fileList)) {
+    if (file.size > MAX_CHAT_ATTACHMENT_FILE_BYTES) {
+      rejected.push(`${file.name} 超过单个 300 KB 限制`);
+      continue;
+    }
+    if (acceptedCount >= MAX_CHAT_ATTACHMENT_COUNT) {
+      rejected.push(`${file.name} 超过最多 ${MAX_CHAT_ATTACHMENT_COUNT} 个附件限制`);
+      continue;
+    }
+    if (acceptedBytes + file.size > MAX_CHAT_ATTACHMENT_TOTAL_BYTES) {
+      rejected.push(`${file.name} 会使附件总量超过 1 MiB`);
+      continue;
+    }
+    try {
+      const content = await file.text();
+      loaded.push({ name: file.name, content, sizeBytes: file.size });
+      acceptedBytes += file.size;
+      acceptedCount += 1;
+    } catch (error) {
+      rejected.push(
+        `${file.name} 读取失败${error instanceof Error ? `：${error.message}` : ''}`,
+      );
+    }
+  }
+
+  const feedback =
+    rejected.length > 0
+      ? `${rejected.slice(0, 3).join('；')}${rejected.length > 3 ? `；另有 ${rejected.length - 3} 个文件未添加` : ''}`
+      : null;
+
+  return { loaded, feedback };
+}
+
+const TASK_MODES: Array<{
+  value: HarnessTaskMode;
+  label: string;
+  description: string;
+  icon: typeof MessageCircle;
+}> = [
+  { value: 'answer', label: '问答', description: '快速直接回答并标注出处', icon: MessageCircle },
+  { value: 'research', label: '研究', description: '扩大召回并支持多轮深挖', icon: Compass },
+  { value: 'summary', label: '摘要', description: '大窗口结构化提炼重点', icon: FileSearch },
+];
 
 interface ChatComposerProps {
   value: string;
@@ -39,6 +105,7 @@ interface ChatComposerProps {
   attachments: ComposerAttachment[];
   placeholder?: string;
   autoFocus?: boolean;
+  externalFeedback?: string | null;
   onChange: (value: string) => void;
   onSelectKnowledgeBase: (kbId: string | null) => void;
   onToggleRagOnly: () => void;
@@ -50,6 +117,9 @@ interface ChatComposerProps {
   audioTranscriptionEnabled: boolean;
   onTranscribeAudio: (audio: Blob, fileName: string, signal?: AbortSignal) => Promise<string>;
   onOpenSettings: () => void;
+  themePackId?: ThemePackId;
+  showMascotPerch?: boolean;
+  onOpenWardrobe?: () => void;
   onSubmit: () => void;
   onStopStreaming: () => void;
 }
@@ -65,8 +135,9 @@ export function ChatComposer({
   availableModels,
   selectedModel,
   attachments,
-  placeholder = '输入问题，或选择下方知识库开始检索对话...',
+  placeholder = '输入问题，敲 @ 选择知识库，或拖入文档直接提问…',
   autoFocus = false,
+  externalFeedback = null,
   onChange,
   onSelectKnowledgeBase,
   onToggleRagOnly,
@@ -78,11 +149,17 @@ export function ChatComposer({
   audioTranscriptionEnabled,
   onTranscribeAudio,
   onOpenSettings,
+  themePackId = 'celadon-cat',
+  showMascotPerch = false,
+  onOpenWardrobe,
   onSubmit,
   onStopStreaming,
 }: ChatComposerProps) {
   const [openMenu, setOpenMenu] = useState<'kb' | 'model' | null>(null);
   const [modelSearch, setModelSearch] = useState('');
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -96,14 +173,32 @@ export function ChatComposer({
   const [audioFeedback, setAudioFeedback] = useState<string | null>(null);
   const [attachmentFeedback, setAttachmentFeedback] = useState<string | null>(null);
 
-  const selectedKb = knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId) ?? null;
+  const selectedKb =
+    knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId) ?? null;
+  const activeMode = TASK_MODES.find((item) => item.value === taskMode) ?? TASK_MODES[0]!;
+  const ActiveModeIcon = activeMode.icon;
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !isStreaming;
+
+  // 监测末尾 @知识库 提及输入
+  const mentionMatch = useMemo(() => {
+    if (mentionDismissed || knowledgeBases.length === 0) return null;
+    const match = /(?:^|\s)@([^\s@]{0,24})$/.exec(value);
+    if (!match) return null;
+    const query = (match[1] ?? '').trim().toLowerCase();
+    const filtered = knowledgeBases.filter((kb) =>
+      kb.name.toLowerCase().includes(query),
+    );
+    if (filtered.length === 0) return null;
+    return { tokenLength: match[1]!.length + 1, items: filtered };
+  }, [value, knowledgeBases, mentionDismissed]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionMatch?.items.length, value]);
 
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
-    if (!q) {
-      return availableModels;
-    }
+    if (!q) return availableModels;
     return availableModels.filter(
       (item) =>
         item.id.toLowerCase().includes(q) ||
@@ -113,17 +208,13 @@ export function ChatComposer({
 
   useEffect(() => {
     const textarea = textareaRef.current;
-    if (!textarea) {
-      return;
-    }
+    if (!textarea) return;
     textarea.style.height = 'auto';
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 210)}px`;
   }, [value]);
 
   useEffect(() => {
-    if (!openMenu) {
-      return;
-    }
+    if (!openMenu) return;
     const handlePointerDown = (event: MouseEvent) => {
       if (toolbarRef.current && !toolbarRef.current.contains(event.target as Node)) {
         setOpenMenu(null);
@@ -133,66 +224,74 @@ export function ChatComposer({
     return () => window.removeEventListener('mousedown', handlePointerDown);
   }, [openMenu]);
 
-  useEffect(() => () => {
-    if (recordingLimitTimerRef.current !== null) window.clearTimeout(recordingLimitTimerRef.current);
-    transcriptionAbortRef.current?.abort();
-    audioStreamRef.current?.getTracks().forEach(track => track.stop());
-    const recorder = mediaRecorderRef.current;
-    if (recorder?.state === 'recording') {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      recorder.onerror = null;
-      recorder.stop();
+  useEffect(
+    () => () => {
+      if (recordingLimitTimerRef.current !== null) {
+        window.clearTimeout(recordingLimitTimerRef.current);
+      }
+      transcriptionAbortRef.current?.abort();
+      audioStreamRef.current?.getTracks().forEach((track) => track.stop());
+      const recorder = mediaRecorderRef.current;
+      if (recorder?.state === 'recording') {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+        recorder.stop();
+      }
+      audioChunksRef.current = [];
+    },
+    [],
+  );
+
+  const applyMentionKb = (kb: KnowledgeBase) => {
+    if (mentionMatch) {
+      const nextText = value.slice(0, value.length - mentionMatch.tokenLength);
+      onChange(nextText);
     }
-    audioChunksRef.current = [];
-  }, []);
+    onSelectKnowledgeBase(kb.id);
+    setMentionDismissed(false);
+    textareaRef.current?.focus();
+  };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionMatch && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setMentionIndex((i) => (i + 1) % mentionMatch.items.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMentionIndex(
+          (i) => (i - 1 + mentionMatch.items.length) % mentionMatch.items.length,
+        );
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        const chosen = mentionMatch.items[mentionIndex] ?? mentionMatch.items[0];
+        if (chosen) applyMentionKb(chosen);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMentionDismissed(true);
+        return;
+      }
+    }
+
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      if (canSend) {
-        onSubmit();
-      }
+      if (canSend) onSubmit();
     }
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
-    if (!files || files.length === 0) {
-      return;
-    }
-    setAttachmentFeedback(null);
-    const loaded: ComposerAttachment[] = [];
-    const rejected: string[] = [];
-    let acceptedBytes = attachments.reduce((total, attachment) => total + (attachment.sizeBytes ?? 0), 0);
-    let acceptedCount = attachments.length;
-    for (const file of Array.from(files)) {
-      if (file.size > MAX_CHAT_ATTACHMENT_FILE_BYTES) {
-        rejected.push(`${file.name} 超过单个 300 KB 限制`);
-        continue;
-      }
-      if (acceptedCount >= MAX_CHAT_ATTACHMENT_COUNT) {
-        rejected.push(`${file.name} 超过最多 ${MAX_CHAT_ATTACHMENT_COUNT} 个附件限制`);
-        continue;
-      }
-      if (acceptedBytes + file.size > MAX_CHAT_ATTACHMENT_TOTAL_BYTES) {
-        rejected.push(`${file.name} 会使附件总量超过 1 MiB`);
-        continue;
-      }
-      try {
-        const content = await file.text();
-        loaded.push({ name: file.name, content, sizeBytes: file.size });
-        acceptedBytes += file.size;
-        acceptedCount += 1;
-      } catch (error) {
-        rejected.push(`${file.name} 读取失败${error instanceof Error ? `：${error.message}` : ''}`);
-      }
-    }
+    if (!files || files.length === 0) return;
+    const { loaded, feedback } = await readComposerFiles(files, attachments);
     if (loaded.length > 0) onAddAttachments(loaded);
-    if (rejected.length > 0) {
-      const firstFailures = rejected.slice(0, 3).join('；');
-      setAttachmentFeedback(`${firstFailures}${rejected.length > 3 ? `；另有 ${rejected.length - 3} 个文件未添加` : ''}`);
-    }
+    setAttachmentFeedback(feedback);
     event.target.value = '';
   };
 
@@ -214,32 +313,41 @@ export function ChatComposer({
       setAudioFeedback('当前环境不支持麦克风录音');
       return;
     }
-
     setAudioFeedback(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioStreamRef.current = stream;
-      const supportedMimeType = ['audio/webm;codecs=opus', 'audio/mp4']
-        .find(mimeType => MediaRecorder.isTypeSupported(mimeType));
-      const recorder = supportedMimeType ? new MediaRecorder(stream, { mimeType: supportedMimeType }) : new MediaRecorder(stream);
+      const supportedMimeType = ['audio/webm;codecs=opus', 'audio/mp4'].find(
+        (mimeType) => MediaRecorder.isTypeSupported(mimeType),
+      );
+      const recorder = supportedMimeType
+        ? new MediaRecorder(stream, { mimeType: supportedMimeType })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
-      recorder.ondataavailable = event => {
+      recorder.ondataavailable = (event) => {
         if (event.data.size > 0) audioChunksRef.current.push(event.data);
       };
       recorder.onerror = () => {
         setAudioFeedback('麦克风录音失败，请检查设备连接和系统权限');
         setIsRecordingAudio(false);
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         audioStreamRef.current = null;
         mediaRecorderRef.current = null;
       };
       recorder.onstop = () => {
         const mimeType = recorder.mimeType.split(';', 1)[0]?.toLowerCase() || 'audio/webm';
-        const extension = mimeType === 'audio/mp4' ? 'm4a' : mimeType === 'audio/ogg' ? 'ogg' : mimeType === 'audio/wav' || mimeType === 'audio/x-wav' ? 'wav' : 'webm';
+        const extension =
+          mimeType === 'audio/mp4'
+            ? 'm4a'
+            : mimeType === 'audio/ogg'
+              ? 'ogg'
+              : mimeType === 'audio/wav' || mimeType === 'audio/x-wav'
+                ? 'wav'
+                : 'webm';
         const audio = new Blob(audioChunksRef.current, { type: mimeType });
         audioChunksRef.current = [];
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         audioStreamRef.current = null;
         mediaRecorderRef.current = null;
         setIsRecordingAudio(false);
@@ -251,25 +359,32 @@ export function ChatComposer({
           setAudioFeedback('录音超过 24 MB 限制，请缩短录音后重试');
           return;
         }
-
         setIsTranscribingAudio(true);
         const transcriptionAbort = new AbortController();
         transcriptionAbortRef.current = transcriptionAbort;
         const timestamp = new Date().toISOString().replaceAll(':', '-');
-        void onTranscribeAudio(audio, `语音输入-${timestamp}.${extension}`, transcriptionAbort.signal)
-          .then(transcript => {
+        void onTranscribeAudio(
+          audio,
+          `语音输入-${timestamp}.${extension}`,
+          transcriptionAbort.signal,
+        )
+          .then((transcript) => {
             const normalizedTranscript = transcript.trim();
             if (!normalizedTranscript) {
               setAudioFeedback('没有识别到语音内容');
               return;
             }
             const currentValue = textareaRef.current?.value ?? value;
-            onChange(`${currentValue}${currentValue.trim() ? ' ' : ''}${normalizedTranscript}`);
+            onChange(
+              `${currentValue}${currentValue.trim() ? ' ' : ''}${normalizedTranscript}`,
+            );
             setAudioFeedback('语音已转成文字');
             textareaRef.current?.focus();
           })
-          .catch(error => {
-            if (!transcriptionAbort.signal.aborted) setAudioFeedback(error instanceof Error ? error.message : '语音转写失败');
+          .catch((error) => {
+            if (!transcriptionAbort.signal.aborted) {
+              setAudioFeedback(error instanceof Error ? error.message : '语音转写失败');
+            }
           })
           .finally(() => {
             transcriptionAbortRef.current = null;
@@ -283,9 +398,13 @@ export function ChatComposer({
         finishAudioRecording();
       }, 10 * 60 * 1000);
     } catch (error) {
-      audioStreamRef.current?.getTracks().forEach(track => track.stop());
+      audioStreamRef.current?.getTracks().forEach((track) => track.stop());
       audioStreamRef.current = null;
-      setAudioFeedback(error instanceof Error ? `无法访问麦克风：${error.message}` : '无法访问麦克风，请检查系统权限');
+      setAudioFeedback(
+        error instanceof Error
+          ? `无法访问麦克风：${error.message}`
+          : '无法访问麦克风，请检查系统权限',
+      );
     }
   };
 
@@ -300,124 +419,182 @@ export function ChatComposer({
     else void startAudioRecording();
   };
 
+  const modeDropdownOptions: DropdownOption[] = TASK_MODES.map((item) => {
+    const Icon = item.icon;
+    return {
+      value: item.value,
+      active: item.value === taskMode,
+      content: (
+        <div className="flex items-start gap-2.5 py-1">
+          <Icon size={15} className="mt-0.5 shrink-0 text-brand" />
+          <div>
+            <div className="text-[13.5px] font-medium text-ink">{item.label}</div>
+            <div className="text-[12px] text-muted">{item.description}</div>
+          </div>
+        </div>
+      ),
+    };
+  });
+
+  const hasContextBar = Boolean(selectedKb) || attachments.length > 0;
+  const feedbackToShow = externalFeedback || attachmentFeedback;
+
   return (
-    <div className="composer-shadow relative rounded-2xl border border-line-strong bg-surface transition-colors focus-within:border-ink/40">
-      {/* 附件预览条 */}
-      {attachments.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3.5 pt-3">
-          {attachments.map((file, index) => (
-            <span
-              key={`${file.name}-${index}`}
-              className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-line bg-subtle px-2.5 py-1 text-[12px] text-secondary"
-            >
-              <Paperclip size={12} className="shrink-0 text-muted" />
-              <span className="truncate">{file.name}</span>
+    <div className="composer-shadow relative rounded-[22px] border border-line-strong bg-surface transition-all focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/12">
+      {/* 玩偶输入框趴件 */}
+      {showMascotPerch && (
+        <ComposerPerchMascot
+          packId={themePackId}
+          isTyping={value.trim().length > 0}
+          isStreaming={isStreaming}
+          onOpenWardrobe={onOpenWardrobe}
+        />
+      )}
+
+      {/* @ 呼出知识库快选浮层 */}
+      {mentionMatch && (
+        <div className="popover-shadow absolute bottom-full left-4 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-1.5">
+          <div className="flex items-center justify-between px-3 py-1.5 text-[11.5px] text-muted">
+            <span>选择要关联的知识库</span>
+            <span>↑↓ 回车确认</span>
+          </div>
+          <div className="max-h-52 overflow-y-auto">
+            {mentionMatch.items.map((kb, idx) => (
+              <button
+                key={kb.id}
+                type="button"
+                onMouseEnter={() => setMentionIndex(idx)}
+                onClick={() => applyMentionKb(kb)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] transition-colors',
+                  idx === mentionIndex
+                    ? 'bg-active font-medium text-brand'
+                    : 'text-secondary hover:bg-hover hover:text-ink',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <BookOpen size={14} className="shrink-0" />
+                  <span className="truncate">{kb.name}</span>
+                </span>
+                <span className="shrink-0 text-[12px] tabular-nums text-muted">
+                  {kb.documentCount} 篇
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 顶部按需显示的上下文挂载条（知识库 + 仅资料开关 + 附件） */}
+      {hasContextBar && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-4 py-2.5">
+          {selectedKb && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-subtle/80 py-1 pr-1.5 pl-1.5 text-[12.5px] text-ink">
+              <KnowledgeBaseIcon name={selectedKb.name} id={selectedKb.id} size="sm" className="!h-5 !w-5 !rounded-full" />
+              <span className="max-w-[160px] truncate font-medium">
+                {selectedKb.name}
+              </span>
+              <span className="mx-0.5 h-3 w-px bg-line-strong" />
               <button
                 type="button"
-                onClick={() => onRemoveAttachment(index)}
-                aria-label={`移除 ${file.name}`}
-                className="text-muted transition-colors hover:text-ink"
+                onClick={onToggleRagOnly}
+                title="开启后仅依据该知识库原文作答，防幻觉"
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] transition-colors',
+                  ragOnly
+                    ? 'bg-accent font-medium text-accent-fg'
+                    : 'text-secondary hover:bg-hover hover:text-ink',
+                )}
+              >
+                <ShieldCheck size={11.5} />
+                <span>{ragOnly ? '仅依据资料' : '防幻觉'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectKnowledgeBase(null)}
+                aria-label="取消关联知识库"
+                className="flex h-5 w-5 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink"
               >
                 <X size={12} />
               </button>
-            </span>
+            </div>
+          )}
+
+          {attachments.map((file, index) => (
+            <Tag
+              key={`${file.name}-${index}`}
+              variant="light"
+              closable
+              onClose={() => onRemoveAttachment(index)}
+              icon={<FileTypeIcon title={file.name} size={16} />}
+              maxWidth={210}
+            >
+              {file.name}
+            </Tag>
           ))}
         </div>
       )}
 
-      {/* 多行输入区 */}
       {(audioFeedback || isTranscribingAudio) && (
-        <p role={audioFeedback?.includes('失败') || audioFeedback?.includes('无法') ? 'alert' : 'status'} className="px-4 pt-2 text-[11px] text-secondary">
+        <p
+          role={
+            audioFeedback?.includes('失败') || audioFeedback?.includes('无法')
+              ? 'alert'
+              : 'status'
+          }
+          className="px-4 pt-2.5 text-[12.5px] text-secondary"
+        >
           {isTranscribingAudio ? '正在转写语音…' : audioFeedback}
         </p>
       )}
-      {attachmentFeedback && <p role="alert" className="px-4 pt-2 text-[11px] text-amber-700 dark:text-amber-300">{attachmentFeedback}</p>}
+      {feedbackToShow && (
+        <p role="alert" className="px-4 pt-2.5 text-[12.5px] text-amber-600 dark:text-amber-400">
+          {feedbackToShow}
+        </p>
+      )}
+
+      {/* 舒展 15px 输入区 */}
       <textarea
         ref={textareaRef}
         rows={1}
         autoFocus={autoFocus}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          setMentionDismissed(false);
+          onChange(event.target.value);
+        }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="block max-h-[200px] min-h-[54px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[14.5px] leading-relaxed text-ink outline-none placeholder:text-muted"
+        className="block max-h-[210px] min-h-[60px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-ink outline-none placeholder:text-muted"
       />
 
-      {/* 底部工具栏 */}
+      {/* 精简两区底部工具栏 */}
       <div
         ref={toolbarRef}
-        className="flex items-center justify-between gap-2 px-2.5 pb-2.5"
+        className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={handleAudioButtonClick}
-            disabled={isStreaming}
-            aria-label={isRecordingAudio ? '停止录音并转写' : isTranscribingAudio ? '取消语音转写' : '使用语音输入'}
-            aria-pressed={isRecordingAudio}
-            title={isTranscribingAudio ? '取消语音转写' : !audioTranscriptionEnabled ? '先启用音频转写服务' : isRecordingAudio ? '停止录音并转成文字' : '录音会发送到已配置的转写服务'}
-            className={cn(
-              'flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:cursor-wait disabled:opacity-50',
-              isRecordingAudio ? 'bg-red-500/10 text-red-600' : 'text-secondary hover:bg-hover hover:text-ink',
-            )}
-          >
-            {isTranscribingAudio ? <X size={14} /> : isRecordingAudio ? <Square size={12} fill="currentColor" /> : <Mic size={15} strokeWidth={1.8} />}
-          </button>
-
-          <select
-            value={taskMode}
-            onChange={(event) => onSelectTaskMode(event.target.value as HarnessTaskMode)}
-            aria-label="Harness 任务模式"
-            title="选择 Harness 任务模式"
-            className="h-8 rounded-lg bg-transparent px-1.5 text-[12px] text-muted outline-none hover:bg-hover hover:text-ink"
-          >
-            <option value="answer">回答</option>
-            <option value="research">研究</option>
-            <option value="summary">摘要</option>
-          </select>
-
-          {/* 添加文件 */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".txt,.md,.markdown,.json,.csv,.ts,.tsx,.js,.py"
-            className="hidden"
-            onChange={(event) => void handleFileChange(event)}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            title="附加文本或 Markdown 文件，最多 8 个、合计 1 MiB，单个不超过 300 KB"
-            aria-label="附加文件"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-hover hover:text-ink"
-          >
-            <Paperclip size={15} strokeWidth={1.8} />
-          </button>
-
-          {/* 知识库选择器 */}
+        {/* 左侧仅留最核心 3 项 */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {/* @ 选择知识库 */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'kb' ? null : 'kb'))}
               className={cn(
-                'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] transition-colors',
+                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
                 selectedKb
-                  ? 'bg-subtle font-medium text-ink hover:bg-hover'
-                  : 'text-secondary hover:bg-hover hover:text-ink',
+                  ? 'border-brand/30 bg-brand-soft font-medium text-brand'
+                  : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
               )}
             >
-              <BookOpen size={13.5} strokeWidth={1.8} />
-              <span className="max-w-[140px] truncate">
-                {selectedKb ? selectedKb.name : '选择知识库'}
-              </span>
-              <ChevronDown size={13} className="text-muted" />
+              <AtSign size={14} strokeWidth={1.9} />
+              <span>{selectedKb ? '切换知识库' : '知识库'}</span>
             </button>
 
             {openMenu === 'kb' && (
-              <div className="absolute bottom-full left-0 z-30 mb-2 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
-                <div className="px-2.5 py-1.5 text-[11px] font-medium text-muted">
-                  知识库检索范围
+              <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-1.5">
+                <div className="px-3 py-1.5 text-[12px] font-medium text-muted">
+                  选择检索范围（输入 @ 也可快速唤起）
                 </div>
                 <button
                   type="button"
@@ -425,105 +602,108 @@ export function ChatComposer({
                     onSelectKnowledgeBase(null);
                     setOpenMenu(null);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[12.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
                 >
-                  <span>仅自由对话（不检索）</span>
+                  <span>自由对话（不关联知识库）</span>
                   {selectedKnowledgeBaseId === null && (
-                    <Check size={14} className="text-ink" />
+                    <Check size={14} className="text-brand" />
                   )}
                 </button>
-
-                {knowledgeBases.map((kb) => {
-                  const isSelected = selectedKnowledgeBaseId === kb.id;
-                  return (
-                    <button
-                      key={kb.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectKnowledgeBase(kb.id);
-                        setOpenMenu(null);
-                      }}
-                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
-                    >
-                      <span className="min-w-0 truncate">{kb.name}</span>
-                      <span className="flex shrink-0 items-center gap-1.5">
-                        <span className="text-[11px] tabular-nums text-muted">
-                          {kb.documentCount} 篇 ·{' '}
-                          {kb.rag.useGlobalEmbedding
-                            ? '全局'
-                            : `${kb.rag.embedding.dimensions}d`}
+                <div className="max-h-56 overflow-y-auto">
+                  {knowledgeBases.map((kb) => {
+                    const isSelected = selectedKnowledgeBaseId === kb.id;
+                    return (
+                      <button
+                        key={kb.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectKnowledgeBase(kb.id);
+                          setOpenMenu(null);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                      >
+                        <span className="min-w-0 truncate">{kb.name}</span>
+                        <span className="flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-muted">
+                          <span>{kb.documentCount} 篇</span>
+                          {isSelected && <Check size={14} className="text-brand" />}
                         </span>
-                        {isSelected && <Check size={14} className="text-ink" />}
-                      </span>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
 
-          {/* 严格仅知识库回答开关 */}
-          {selectedKb && (
-            <button
-              type="button"
-              onClick={onToggleRagOnly}
-              title="开启后将仅依据知识库原文作答，降低模型幻觉"
-              className={cn(
-                'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors',
-                ragOnly
-                  ? 'bg-accent text-accent-fg'
-                  : 'text-muted hover:bg-hover hover:text-ink',
-              )}
-            >
-              <ShieldCheck size={13.5} strokeWidth={1.8} />
-              <span>仅知识库</span>
-            </button>
-          )}
-
+          {/* 深度思考 */}
           <button
             type="button"
             onClick={onToggleThinking}
-            title="向模型发送思考模式设置，实际效果取决于所选模型是否支持"
             aria-pressed={enableThinking}
             className={cn(
-              'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] transition-colors',
+              'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
               enableThinking
-                ? 'bg-accent text-accent-fg'
-                : 'text-muted hover:bg-hover hover:text-ink',
+                ? 'border-brand/30 bg-brand-soft font-medium text-brand'
+                : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
             )}
           >
-            <Brain size={13.5} strokeWidth={1.8} />
-            <span>思考</span>
+            <Brain size={14} strokeWidth={1.85} />
+            <span>深度思考</span>
           </button>
 
-          {/* 实时模型选择器 */}
+          {/* 场景模式 */}
+          <Dropdown
+            options={modeDropdownOptions}
+            onClick={(opt) => onSelectTaskMode(opt.value as HarnessTaskMode)}
+            trigger="click"
+            placement="top-left"
+            minColumnWidth={220}
+          >
+            <button
+              type="button"
+              className={cn(
+                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+                taskMode !== 'answer'
+                  ? 'border-brand/30 bg-brand-soft font-medium text-brand'
+                  : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
+              )}
+            >
+              <ActiveModeIcon size={14} strokeWidth={1.85} />
+              <span>{activeMode.label}</span>
+              <ChevronDown size={13} className="opacity-70" />
+            </button>
+          </Dropdown>
+        </div>
+
+        {/* 右侧：模型 + 附件 + 语音 + 发送 */}
+        <div className="ml-auto flex items-center gap-1">
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
-              className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] text-muted transition-colors hover:bg-hover hover:text-ink"
+              className="flex h-8.5 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-secondary transition-colors hover:bg-hover hover:text-ink"
             >
-              <Sparkles size={13} strokeWidth={1.8} />
-              <span className="max-w-[160px] truncate">
+              <Sparkles size={13.5} className="text-brand" />
+              <span className="max-w-[138px] truncate">
                 {selectedModel || '选择模型'}
               </span>
-              <ChevronDown size={13} />
+              <ChevronDown size={12.5} className="text-muted" />
             </button>
 
             {openMenu === 'model' && (
-              <div className="absolute bottom-full left-0 z-30 mb-2 w-68 rounded-xl border border-line bg-surface p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
-                <div className="px-1.5 pb-1.5">
+              <div className="popover-shadow absolute right-0 bottom-full z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-2">
+                <div className="pb-1.5">
                   <input
                     autoFocus
                     value={modelSearch}
                     onChange={(event) => setModelSearch(event.target.value)}
-                    placeholder="筛选模型..."
-                    className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 text-[12px] text-ink outline-none focus:border-ink/40"
+                    placeholder="搜索可用模型…"
+                    className="h-8.5 w-full rounded-xl border border-line bg-canvas px-3 text-[13px] text-ink outline-none focus:border-brand"
                   />
                 </div>
                 <div className="max-h-56 overflow-y-auto">
                   {filteredModels.length === 0 ? (
-                    <div className="px-2.5 py-3 text-[12px] text-muted">
+                    <div className="px-3 py-3 text-[13px] text-muted">
                       未拉取到模型列表，请检查端点设置
                     </div>
                   ) : (
@@ -535,11 +715,11 @@ export function ChatComposer({
                           onSelectModel(model.id);
                           setOpenMenu(null);
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] text-secondary transition-colors hover:bg-hover hover:text-ink"
                       >
                         <span className="min-w-0 truncate">{model.id}</span>
                         {selectedModel === model.id && (
-                          <Check size={13.5} className="shrink-0 text-ink" />
+                          <Check size={14} className="shrink-0 text-brand" />
                         )}
                       </button>
                     ))
@@ -552,43 +732,96 @@ export function ChatComposer({
                       setOpenMenu(null);
                       onOpenSettings();
                     }}
-                    className="w-full rounded-lg px-2.5 py-1.5 text-left text-[12px] text-muted transition-colors hover:bg-hover hover:text-ink"
+                    className="w-full rounded-xl px-3 py-1.5 text-left text-[12.5px] text-brand transition-colors hover:bg-hover"
                   >
-                    管理外部 API 与端点设置...
+                    管理外部 API 与模型设置…
                   </button>
                 </div>
               </div>
             )}
           </div>
-        </div>
 
-        {/* 发送 / 停止按钮 */}
-        {isStreaming ? (
-          <button
-            type="button"
-            onClick={onStopStreaming}
-            aria-label="停止生成"
-            title="停止生成"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-opacity hover:opacity-85"
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".txt,.md,.markdown,.json,.csv,.ts,.tsx,.js,.py"
+            className="hidden"
+            onChange={(event) => void handleFileChange(event)}
+          />
+          <Tooltip content="附加文件（也支持直接拖入对话区）">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="附加文件"
+              className="flex h-8.5 w-8.5 items-center justify-center rounded-full text-secondary transition-colors hover:bg-hover hover:text-ink"
+            >
+              <Paperclip size={16} strokeWidth={1.8} />
+            </button>
+          </Tooltip>
+
+          <Tooltip
+            content={
+              isTranscribingAudio
+                ? '取消语音转写'
+                : !audioTranscriptionEnabled
+                  ? '前往配置音频转写服务'
+                  : isRecordingAudio
+                    ? '停止录音并转写'
+                    : '语音输入'
+            }
           >
-            <Square size={12} fill="currentColor" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={!canSend}
-            onClick={onSubmit}
-            aria-label="发送"
-            className={cn(
-              'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
-              canSend
-                ? 'bg-accent text-accent-fg hover:opacity-90'
-                : 'cursor-not-allowed bg-subtle text-muted',
-            )}
-          >
-            <ArrowUp size={16} strokeWidth={2.2} />
-          </button>
-        )}
+            <button
+              type="button"
+              onClick={handleAudioButtonClick}
+              disabled={isStreaming}
+              aria-label="语音输入"
+              className={cn(
+                'flex h-8.5 items-center justify-center rounded-full transition-colors disabled:opacity-50',
+                isRecordingAudio
+                  ? 'gap-1.5 bg-red-500/12 px-3 text-[12.5px] font-medium text-red-600'
+                  : 'w-8.5 text-secondary hover:bg-hover hover:text-ink',
+              )}
+            >
+              {isTranscribingAudio ? (
+                <X size={15} />
+              ) : isRecordingAudio ? (
+                <>
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                  <span>停止</span>
+                </>
+              ) : (
+                <Mic size={16} strokeWidth={1.8} />
+              )}
+            </button>
+          </Tooltip>
+
+          {isStreaming ? (
+            <button
+              type="button"
+              onClick={onStopStreaming}
+              aria-label="停止生成"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-opacity hover:opacity-90"
+            >
+              <Square size={12} fill="currentColor" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canSend}
+              onClick={onSubmit}
+              aria-label="发送"
+              className={cn(
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all',
+                canSend
+                  ? 'bg-brand text-white shadow-[0_3px_10px_rgba(13,148,136,0.28)] hover:opacity-92 active:scale-95'
+                  : 'cursor-not-allowed bg-subtle text-muted',
+              )}
+            >
+              <ArrowUp size={17} strokeWidth={2.2} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

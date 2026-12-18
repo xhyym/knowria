@@ -1,10 +1,13 @@
 @theme inline {
+  --color-frame: var(--bg-frame);
   --color-canvas: var(--bg-canvas);
   --color-sidebar: var(--bg-sidebar);
   --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
   --color-subtle: var(--bg-subtle);
   --color-hover: var(--bg-hover);
   --color-active: var(--bg-active);
+  --color-user-bubble: var(--bg-user-bubble);
   --color-ink: var(--text-ink);
   --color-secondary: var(--text-secondary);
   --color-muted: var(--text-muted);
@@ -12,43 +15,101 @@
   --color-line-strong: var(--border-line-strong);
   --color-accent: var(--bg-accent);
   --color-accent-fg: var(--text-accent-fg);
+  --color-brand: var(--brand-primary);
+  --color-brand-soft: var(--brand-soft);
   --color-status: var(--status-emerald);
 }
 
 :root {
   color-scheme: light;
+
+  /* TDesign 全局中性克制色系（去 AI 味儿，Linear / Notion 风格） */
+  --td-font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --td-brand-color: #18181b;
+  --td-brand-color-hover: #27272a;
+  --td-brand-color-focus: #e4e4e7;
+  --td-brand-color-active: #09090b;
+  --td-brand-color-light: #f4f4f5;
+  --td-brand-color-light-hover: #e4e4e7;
+  --td-radius-default: 8px;
+  --td-radius-medium: 10px;
+  --td-radius-large: 16px;
+  --td-bg-color-page: #f7f7f8;
+  --td-bg-color-container: #ffffff;
+  --td-bg-color-secondarycontainer: #f4f4f5;
+  --td-text-color-primary: #18181b;
+  --td-text-color-secondary: #52525b;
+  --td-text-color-placeholder: #8c8c96;
+  --td-border-level-1-color: #e8e8ec;
+  --td-border-level-2-color: #d4d4dc;
+
+  /* Knowria 语义变量（纯净中性浅色） */
+  --bg-frame: #f7f7f8;
+  --bg-sidebar: #f7f7f8;
   --bg-canvas: #ffffff;
-  --bg-sidebar: #f8f8f9;
   --bg-surface: #ffffff;
-  --bg-subtle: #f3f3f5;
-  --bg-hover: #ededf0;
-  --bg-active: #e7e7ec;
-  --text-ink: #0f0f11;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #f4f4f5;
+  --bg-hover: rgba(24, 24, 27, 0.045);
+  --bg-active: #ebebef;
+  --bg-user-bubble: #f4f4f6;
+  --text-ink: #18181b;
   --text-secondary: #52525b;
-  --text-muted: #8e8e98;
-  --border-line: #ececef;
-  --border-line-strong: #dcdce2;
-  --bg-accent: #111113;
+  --text-muted: #8c8c96;
+  --border-line: #e8e8ec;
+  --border-line-strong: #d4d4dc;
+  --bg-accent: #18181b;
   --text-accent-fg: #ffffff;
-  --status-emerald: #10b981;
-  --composer-shadow: 0 2px 16px rgba(15, 15, 17, 0.045), 0 1px 2px rgba(15, 15, 17, 0.03);
+  --brand-primary: #18181b;
+  --brand-soft: #f1f1f4;
+  --status-emerald: #16a34a;
+  --canvas-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(228, 228, 232, 0.85);
+  --composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.035), 0 10px 28px -10px rgba(0, 0, 0, 0.06);
+  --popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --hero-aura: none;
 }
 
+[theme-mode='dark'],
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg-canvas: #0c0c0e;
-  --bg-sidebar: #121215;
-  --bg-surface: #16161a;
-  --bg-subtle: #1c1c21;
-  --bg-hover: #222228;
-  --bg-active: #282830;
-  --text-ink: #f4f4f6;
+
+  /* TDesign 全局暗黑中性色系 */
+  --td-brand-color: #e4e4e7;
+  --td-brand-color-hover: #ffffff;
+  --td-brand-color-focus: rgba(255, 255, 255, 0.16);
+  --td-brand-color-active: #d4d4d8;
+  --td-brand-color-light: rgba(255, 255, 255, 0.08);
+  --td-bg-color-page: #111113;
+  --td-bg-color-container: #18181c;
+  --td-bg-color-secondarycontainer: #202026;
+  --td-text-color-primary: #f4f4f5;
+  --td-text-color-secondary: #a1a1aa;
+  --td-text-color-placeholder: #71717a;
+  --td-border-level-1-color: #27272e;
+  --td-border-level-2-color: #363640;
+
+  --bg-frame: #111113;
+  --bg-sidebar: #111113;
+  --bg-canvas: #16161a;
+  --bg-surface: #1c1c21;
+  --bg-elevated: #232329;
+  --bg-subtle: #1f1f25;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.095);
+  --bg-user-bubble: #24242b;
+  --text-ink: #f4f4f5;
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
-  --border-line: #232329;
-  --border-line-strong: #32323c;
-  --bg-accent: #f4f4f6;
-  --text-accent-fg: #0c0c0e;
-  --status-emerald: #34d399;
-  --composer-shadow: 0 4px 24px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --border-line: #27272e;
+  --border-line-strong: #363640;
+  --bg-accent: #f4f4f5;
+  --text-accent-fg: #111113;
+  --brand-primary: #f4f4f5;
+  --brand-soft: rgba(255, 255, 255, 0.085);
+  --status-emerald: #22c55e;
+  --canvas-shadow: 0 2px 10px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --composer-shadow: 0 4px 18px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --popover-shadow: 0 10px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --hero-aura: none;
 }

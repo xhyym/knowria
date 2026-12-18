@@ -14,6 +14,9 @@ export type {
   CreateStorageMigrationRequest,
   CreateNoteRequest,
   DocumentChunk,
+  DocumentMindMapNode,
+  DocumentMindMapRecord,
+  DocumentMindMapStatusSummary,
   DocumentSourceType,
   DocumentStatus,
   EmbeddingConfig,
@@ -30,6 +33,13 @@ export type {
   KnowledgeBaseRagConfig,
   KnowledgeDocument,
   KnowledgeDocumentPage,
+  KnowledgeGalleryImage,
+  KnowledgeGalleryPage,
+  KnowledgeMindMapRecord,
+  KnowledgeMindMapTopicNode,
+  MindMapGenerationProgress,
+  MindMapStreamEvent,
+  MindMapStreamStage,
   NoteItem,
   NoteSummary,
   NoteSummaryPage,
@@ -96,6 +106,19 @@ export interface WorkspaceInvitationRecord {
 }
 
 export type ActiveSection = 'chat' | 'knowledge' | 'notes' | 'tasks' | 'harness' | 'workspace' | 'settings';
+
+export type AppMode = 'workspace' | 'admin';
+
+export type AdminSection =
+  | 'overview'
+  | 'channels'
+  | 'workspace'
+  | 'models'
+  | 'knowledge-ops'
+  | 'storage'
+  | 'tasks'
+  | 'harness'
+  | 'appearance';
 
 export type ThemeMode = 'light' | 'dark';
 
