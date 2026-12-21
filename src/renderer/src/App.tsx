@@ -1215,6 +1215,19 @@ function WorkspaceApp() {
               onRefreshNotes={refreshNotes}
               onRefreshKnowledgeBases={refreshKnowledgeBases}
               onDirtyChange={setHasUnsavedNoteChanges}
+              onAskAiWithNote={({ title, content, linkedKnowledgeBaseId }) => {
+                setHasUnsavedNoteChanges(false);
+                if (!navigateToSection('chat')) return;
+                if (linkedKnowledgeBaseId) setSelectedKnowledgeBaseId(linkedKnowledgeBaseId);
+                setActiveThreadId(null);
+                setMessages([]);
+                const excerpt = content.trim().slice(0, 1200);
+                setDraft(
+                  excerpt
+                    ? `请结合我的笔记《${title}》回答以下问题：\n\n---\n${excerpt}\n---\n\n我想了解：`
+                    : `请围绕我的笔记《${title}》帮我梳理要点和建议：`,
+                );
+              }}
             />
           </Suspense>
         )}

@@ -1168,6 +1168,81 @@ export const api = {
       body: JSON.stringify({ knowledgeBaseId }),
     }),
 
+  streamNoteAiAssist: async (
+    payload: {
+      action: 'polish' | 'expand' | 'summarize' | 'bullets' | 'continue' | 'outline' | 'translate' | 'custom';
+      noteTitle: string;
+      noteContent: string;
+      selectedText?: string;
+      customPrompt?: string;
+      knowledgeBaseId?: string;
+    },
+    options?: {
+      onDelta?: (text: string) => void;
+      onSources?: (sources: Array<{ documentId: string; documentTitle: string; chunkIndex: number }>) => void;
+      signal?: AbortSignal;
+    },
+  ): Promise<{ content: string; sources: Array<{ documentId: string; documentTitle: string; chunkIndex: number }> }> => {
+    const response = await fetch(`${API_BASE}/notes/ai-assist`, {
+      method: 'POST',
+      headers: {
+        ...(await requestHeaders()),
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(payload),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
+    if (!response.ok) {
+      if (response.status === 401) authenticationExpiredHandler?.();
+      let message = `AI 写作助手调用失败（HTTP ${response.status}）`;
+      try {
+        const data = (await response.json()) as { error?: string; message?: string };
+        message = data.error || data.message || message;
+      } catch {
+        // 保留 HTTP 状态错误
+      }
+      throw new Error(message);
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('浏览器不支持流式响应');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let sources: Array<{ documentId: string; documentTitle: string; chunkIndex: number }> = [];
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const line = frame.split('\n').find((item) => item.startsWith('data:'));
+        if (!line) continue;
+        const jsonText = line.slice(5).trim();
+        if (!jsonText) continue;
+        const event = JSON.parse(jsonText) as
+          | { type: 'sources'; sources: Array<{ documentId: string; documentTitle: string; chunkIndex: number }> }
+          | { type: 'delta'; text: string }
+          | { type: 'done'; content: string; sources?: Array<{ documentId: string; documentTitle: string; chunkIndex: number }> }
+          | { type: 'error'; message: string };
+        if (event.type === 'sources') {
+          sources = event.sources ?? [];
+          options?.onSources?.(sources);
+        } else if (event.type === 'delta') {
+          content += event.text;
+          options?.onDelta?.(event.text);
+        } else if (event.type === 'done') {
+          content = event.content ?? content;
+          if (event.sources) sources = event.sources;
+        } else if (event.type === 'error') {
+          throw new Error(event.message || 'AI 写作助手生成失败');
+        }
+      }
+    }
+    return { content, sources };
+  },
+
   async streamChat(
     payload: ChatStreamRequest,
     onEvent: (event: ChatStreamEvent) => void,

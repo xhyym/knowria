@@ -6,6 +6,8 @@ import { listConversationPage, listConversations, readConversation, removeConver
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { createNoteFromInput, listWorkspaceNotePage, listWorkspaceNotes, readWorkspaceNote, removeNote, updateNoteFromInput } from '../application/note-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { streamNoteAiAssist, type NoteAiAction } from '../application/note-ai-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { enqueueNoteImport } from '../application/task-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { HttpInputError, objectBody, optionalString, readBody, sendJson, stringValue } from '../http.ts';
@@ -145,6 +147,57 @@ export async function handleWorkspaceRoute(request: IncomingMessage, response: S
       limit: readInteger('limit', 25, 1, 100),
       query,
     }));
+    return true;
+  }
+  if (request.method === 'POST' && pathname === '/api/notes/ai-assist') {
+    const body = objectBody(await readBody(request));
+    const allowedActions = new Set<NoteAiAction>(['polish', 'expand', 'summarize', 'bullets', 'continue', 'outline', 'translate', 'custom']);
+    const rawAction = stringValue(body.action, 'custom') as NoteAiAction;
+    const action: NoteAiAction = allowedActions.has(rawAction) ? rawAction : 'custom';
+    const abortController = new AbortController();
+    request.on('close', () => abortController.abort());
+    request.socket?.setNoDelay(true);
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    try {
+      const result = await streamNoteAiAssist(
+        {
+          action,
+          noteTitle: stringValue(body.noteTitle, '未命名笔记'),
+          noteContent: stringValue(body.noteContent),
+          selectedText: optionalString(body.selectedText),
+          customPrompt: optionalString(body.customPrompt),
+          knowledgeBaseId: optionalString(body.knowledgeBaseId),
+        },
+        context,
+        {
+          signal: abortController.signal,
+          onSources: (sources) => {
+            if (!response.writableEnded) {
+              response.write(`data: ${JSON.stringify({ type: 'sources', sources })}\n\n`);
+            }
+          },
+          onDelta: (text) => {
+            if (!response.writableEnded) {
+              response.write(`data: ${JSON.stringify({ type: 'delta', text })}\n\n`);
+            }
+          },
+        },
+      );
+      if (!response.writableEnded) {
+        response.write(`data: ${JSON.stringify({ type: 'done', content: result.content, sources: result.sources })}\n\n`);
+      }
+    } catch (error) {
+      if (!abortController.signal.aborted && !response.writableEnded) {
+        const message = error instanceof Error ? error.message : 'AI 写作助手调用失败';
+        response.write(`data: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      }
+    }
+    response.end();
     return true;
   }
   if (request.method === 'POST' && pathname === '/api/notes') {
