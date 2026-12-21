@@ -1,4 +1,14 @@
 @layer base {
+  .rounded-control { border-radius: var(--radius-control); }
+  .rounded-card { border-radius: var(--radius-card); }
+  .rounded-panel { border-radius: var(--radius-panel); }
+  .rounded-composer { border-radius: var(--radius-composer); }
+  .shadow-card { box-shadow: var(--shadow-card); }
+  .shadow-composer { box-shadow: var(--shadow-composer); }
+  .shadow-popover { box-shadow: var(--shadow-popover); }
+  .shadow-accent { box-shadow: var(--shadow-accent); }
+  .shadow-card-hover { box-shadow: var(--shadow-card-hover); }
+
   html,
   body,
   #root {
@@ -8,7 +18,7 @@
 
   body {
     font-family: var(--td-font-family);
-    font-size: 14px;
+    font-size: var(--font-size-body);
     line-height: 1.6;
     background-color: var(--bg-frame);
     color: var(--text-ink);
@@ -81,7 +91,7 @@
 .note-editor .tiptap {
   min-height: 360px;
   overflow-wrap: anywhere;
-  font-size: 15px;
+  font-size: var(--font-size-body-lg);
   line-height: 1.8;
   color: var(--text-ink);
 }
@@ -98,9 +108,9 @@
   line-height: 1.4;
 }
 
-.note-editor .tiptap h1 { font-size: 1.55rem; }
-.note-editor .tiptap h2 { font-size: 1.3rem; }
-.note-editor .tiptap h3 { font-size: 1.12rem; }
+.note-editor .tiptap h1 { font-size: var(--font-size-display-sm); }
+.note-editor .tiptap h2 { font-size: var(--font-size-heading); }
+.note-editor .tiptap h3 { font-size: var(--font-size-heading-md); }
 
 .note-editor .tiptap ul,
 .note-editor .tiptap ol {
@@ -123,7 +133,7 @@
   background: var(--bg-subtle);
   padding: 0.85rem 1rem;
   font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
+  font-size: var(--font-size-body-sm);
   line-height: 1.65;
 }
 

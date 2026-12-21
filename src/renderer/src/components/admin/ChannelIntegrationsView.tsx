@@ -92,8 +92,8 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-[20px] font-semibold text-ink">渠道集成中心</h1>
-            <p className="mt-1 text-[13.5px] text-muted">
+            <h1 className="text-heading font-semibold text-ink">渠道集成中心</h1>
+            <p className="mt-1 text-body text-muted">
               面向公司私有化部署场景：将 Knowria 知识库接入企业微信、飞书、钉钉或内部系统，员工无需离开日常办公软件即可查资料。
             </p>
           </div>
@@ -104,7 +104,7 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
 
         {/* 架构说明条 */}
         <section className="rounded-xl border border-line bg-surface p-4">
-          <div className="flex flex-wrap items-center gap-6 text-[13px] text-secondary">
+          <div className="flex flex-wrap items-center gap-6 text-body-sm text-secondary">
             <div className="flex items-center gap-2">
               <ShieldCheck size={16} className="text-ink" />
               <span>所有凭据仅存于私有化服务端加密凭据库</span>
@@ -140,8 +140,8 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
                         <McpApiIcon size={38} />
                       )}
                       <div>
-                        <h2 className="text-[15px] font-semibold text-ink">{channel.name}</h2>
-                        <div className="text-[12px] text-muted">{channel.mode}</div>
+                        <h2 className="text-body-lg font-semibold text-ink">{channel.name}</h2>
+                        <div className="text-label text-muted">{channel.mode}</div>
                       </div>
                     </div>
                   <Tag size="small" variant="outline">
@@ -149,11 +149,11 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
                   </Tag>
                 </div>
 
-                <p className="mt-3 text-[13px] leading-6 text-secondary">
+                <p className="mt-3 text-body-sm leading-6 text-secondary">
                   {channel.subtitle}
                 </p>
 
-                <ul className="mt-3 space-y-1.5 text-[12.5px] text-muted">
+                <ul className="mt-3 space-y-1.5 text-body-sm text-muted">
                   {channel.capabilities.map((cap) => (
                     <li key={cap} className="flex items-start gap-2">
                       <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-muted" />
@@ -163,12 +163,12 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
                 </ul>
 
                 <div className="mt-4 rounded-lg border border-line bg-canvas p-3">
-                  <div className="text-[11.5px] font-medium text-muted">所需接入凭据</div>
+                  <div className="text-label font-medium text-muted">所需接入凭据</div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {channel.requiredFields.map((field) => (
                       <span
                         key={field}
-                        className="rounded-md bg-subtle px-2 py-0.5 font-mono text-[11.5px] text-secondary"
+                        className="rounded-md bg-subtle px-2 py-0.5 font-mono text-label text-secondary"
                       >
                         {field}
                       </span>
@@ -178,13 +178,13 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
               </div>
 
               <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3.5">
-                <code className="min-w-0 flex-1 truncate text-[11.5px] text-muted">
+                <code className="min-w-0 flex-1 truncate text-label text-muted">
                   {channel.callbackPath}
                 </code>
                 <button
                   type="button"
                   onClick={() => void handleCopyPath(channel.id, channel.callbackPath)}
-                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-[12px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-label text-secondary transition-colors hover:bg-hover hover:text-ink"
                 >
                   {copiedId === channel.id ? <Check size={12.5} /> : <Copy size={12.5} />}
                   <span>{copiedId === channel.id ? '已复制' : '复制端点'}</span>

@@ -1,0 +1,1 @@
+ALTER TABLE "document_chunks" ADD COLUMN "enabled" integer DEFAULT 1 NOT NULL;

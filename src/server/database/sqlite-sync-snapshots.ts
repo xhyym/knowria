@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { KnowledgeBaseRagConfig } from '../../shared/contracts.ts';
 import { SyncApplicationError } from '../sync/errors.ts';
 import type { SyncJsonValue } from '../sync/types.ts';
+import { createKnowledgeBasePermissionEntityId } from '../sync/knowledge-base-permission.ts';
 
 type SqliteSyncDatabase = Pick<DatabaseSync, 'exec' | 'prepare'>;
 type SqliteSyncSnapshotReader = ReturnType<typeof createSqliteSyncSnapshotReader>;
@@ -27,8 +28,12 @@ export function readKnowledgeBaseSyncData(id: string): Record<string, SyncJsonVa
   return getConfiguredReader().knowledgeBaseSyncData(id);
 }
 
-export function readDocumentSyncData(id: string): Record<string, SyncJsonValue> | undefined {
-  return getConfiguredReader().documentSyncData(id);
+export function readKnowledgeBasePermissionSyncData(knowledgeBaseId: string, userId: string): Record<string, SyncJsonValue> | undefined {
+  return getConfiguredReader().knowledgeBasePermissionSyncData(knowledgeBaseId, userId);
+}
+
+export function readDocumentSyncData(id: string, options: { includeEnabledChunks?: boolean } = {}): Record<string, SyncJsonValue> | undefined {
+  return getConfiguredReader().documentSyncData(id, options.includeEnabledChunks);
 }
 
 export function readNoteSyncData(id: string): Record<string, SyncJsonValue> | undefined {
@@ -113,14 +118,37 @@ export function createSqliteSyncSnapshotReader(database: SqliteSyncDatabase, def
     });
   }
 
-  function documentSyncData(id: string): Record<string, SyncJsonValue> | undefined {
-    const row = database.prepare("SELECT d.id,d.workspace_id,d.knowledge_base_id,d.title,d.source_type,d.mime_type,d.size_bytes,d.created_at,d.updated_at,s.provider_id,s.object_key,s.checksum,s.content_type,s.size_bytes AS object_size_bytes,s.status AS object_status FROM documents d LEFT JOIN storage_objects s ON s.document_id=d.id WHERE d.id=?").get(id) as Record<string, unknown> | undefined;
+  function knowledgeBasePermissionSyncData(knowledgeBaseId: string, userId: string): Record<string, SyncJsonValue> | undefined {
+    const row = database.prepare('SELECT kb.workspace_id,p.knowledge_base_id,p.user_id,p.permission,p.updated_at FROM knowledge_base_permissions p JOIN knowledge_bases kb ON kb.id=p.knowledge_base_id WHERE p.knowledge_base_id=? AND p.user_id=?').get(knowledgeBaseId, userId) as Record<string, unknown> | undefined;
+    if (!row) return undefined;
+    const id = createKnowledgeBasePermissionEntityId(knowledgeBaseId, userId);
+    return toSyncData({
+      id, workspaceId: text(row, 'workspace_id'), knowledgeBaseId: text(row, 'knowledge_base_id'),
+      userId: text(row, 'user_id'), permission: text(row, 'permission'), updatedAt: text(row, 'updated_at'),
+    });
+  }
+
+  function documentSyncData(id: string, includeEnabledChunks = false): Record<string, SyncJsonValue> | undefined {
+    const row = database.prepare("SELECT d.id,d.workspace_id,d.knowledge_base_id,d.title,d.source_type,d.source_url,d.mime_type,d.size_bytes,d.summary,d.keywords_json,d.folder_path,d.tags_json,d.chunker_version,d.created_at,d.updated_at,s.provider_id,s.object_key,s.checksum,s.content_type,s.size_bytes AS object_size_bytes,s.status AS object_status FROM documents d LEFT JOIN storage_objects s ON s.document_id=d.id WHERE d.id=?").get(id) as Record<string, unknown> | undefined;
     if (!row || row.object_status !== 'ready' || !nullableText(row, 'provider_id') || !nullableText(row, 'object_key') || !/^[a-f0-9]{64}$/u.test(text(row, 'checksum'))) return undefined;
     const object = { checksum: text(row, 'checksum'), contentType: text(row, 'content_type'), sizeBytes: number(row, 'object_size_bytes') };
+    const chunkerVersion = nullableText(row, 'chunker_version') ?? null;
+    const chunks = chunkerVersion
+      ? database.prepare('SELECT content,enabled FROM document_chunks WHERE document_id=? ORDER BY chunk_index').all(id) as Array<Record<string, unknown>>
+      : [];
+    const hasDisabledChunks = chunks.some(chunk => number(chunk, 'enabled') === 0);
     return toSyncData({
       id: text(row, 'id'), workspaceId: text(row, 'workspace_id'), knowledgeBaseId: text(row, 'knowledge_base_id'),
-      title: text(row, 'title'), sourceType: text(row, 'source_type'), mimeType: text(row, 'mime_type'),
-      sizeBytes: number(row, 'size_bytes'), object, createdAt: text(row, 'created_at'), updatedAt: text(row, 'updated_at'),
+      title: text(row, 'title'), sourceType: text(row, 'source_type'), sourceUrl: nullableText(row, 'source_url'), mimeType: text(row, 'mime_type'),
+      sizeBytes: number(row, 'size_bytes'), summary: text(row, 'summary'), keywords: parseJson<string[]>(row.keywords_json, []),
+      folderPath: text(row, 'folder_path'), tags: parseJson<string[]>(row.tags_json, []), object,
+      chunkerVersion,
+      ...(chunkerVersion === 'manual-chunks-v1'
+        ? { manualChunks: chunks.map(chunk => ({ content: text(chunk, 'content'), enabled: number(chunk, 'enabled') !== 0 })) }
+        : chunkerVersion && (includeEnabledChunks || hasDisabledChunks)
+          ? { enabledChunks: chunks.map(chunk => number(chunk, 'enabled') !== 0) }
+          : {}),
+      createdAt: text(row, 'created_at'), updatedAt: text(row, 'updated_at'),
     });
   }
 
@@ -177,7 +205,7 @@ export function createSqliteSyncSnapshotReader(database: SqliteSyncDatabase, def
   }
 
   return {
-    knowledgeBaseSyncData, documentSyncData, noteSyncData, threadSyncData, messageSyncData,
+    knowledgeBaseSyncData, knowledgeBasePermissionSyncData, documentSyncData, noteSyncData, threadSyncData, messageSyncData,
     workspaceSyncData, memberSyncData, ensureSyncUser, enqueueStorageCleanup, deleteSyncedDocument,
   };
 }

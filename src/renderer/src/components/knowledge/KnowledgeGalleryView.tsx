@@ -124,7 +124,7 @@ function GalleryImageTile({
         className="flex min-h-[160px] w-full flex-col items-center justify-center bg-subtle/60 text-muted"
       >
         <ImageIcon size={24} strokeWidth={1.5} />
-        <span className="mt-1.5 text-[11.5px]">图片预览加载失败</span>
+        <span className="mt-1.5 text-label">图片预览加载失败</span>
       </div>
     );
   }
@@ -420,7 +420,7 @@ export function KnowledgeGalleryView({
 
   if (isLoading) {
     return (
-      <div className="flex items-center gap-2 py-16 text-[13px] text-muted">
+      <div className="flex items-center gap-2 py-16 text-body-sm text-muted">
         <Loader2 size={15} className="animate-spin" />
         <span>正在加载知识库图片画廊…</span>
       </div>
@@ -436,30 +436,30 @@ export function KnowledgeGalleryView({
           aria-hidden="true"
         >
           <div className="space-y-2">
-            <div className="h-12 rounded-lg border border-line bg-canvas shadow-[0_1px_2px_rgba(0,0,0,0.03)]" />
+            <div className="h-12 rounded-lg border border-line bg-canvas shadow-sm" />
             <div className="h-8 rounded-lg border border-line bg-subtle/80" />
           </div>
           <div className="space-y-2">
             <div className="h-7 rounded-lg border border-line bg-subtle/80" />
-            <div className="flex h-13 items-center justify-center rounded-lg border border-line-strong bg-canvas text-ink shadow-[0_2px_6px_rgba(0,0,0,0.04)]">
+            <div className="flex h-13 items-center justify-center rounded-lg border border-line-strong bg-canvas text-ink shadow-sm">
               <ImageIcon size={17} strokeWidth={1.7} />
             </div>
           </div>
           <div className="space-y-2">
-            <div className="h-10 rounded-lg border border-line bg-canvas shadow-[0_1px_2px_rgba(0,0,0,0.03)]" />
+            <div className="h-10 rounded-lg border border-line bg-canvas shadow-sm" />
             <div className="h-10 rounded-lg border border-line bg-subtle/80" />
           </div>
         </div>
 
-        <h3 className="text-[15.5px] font-semibold text-ink">图片画廊还是空的</h3>
-        <p className="mt-1.5 max-w-[360px] text-[12.5px] leading-5 text-muted">
+        <h3 className="text-heading-sm font-semibold text-ink">图片画廊还是空的</h3>
+        <p className="mt-1.5 max-w-[360px] text-body-sm leading-5 text-muted">
           上传含图 Word / PDF / Markdown 或直接上传图片，将自动提取并按原比例瀑布流归档。
         </p>
         {canWrite && (
           <button
             type="button"
             onClick={onUploadFiles}
-            className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-opacity hover:opacity-90"
+            className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-body-sm font-medium text-accent-fg transition-opacity hover:opacity-90"
           >
             <Upload size={14} />
             <span>上传资料</span>
@@ -495,7 +495,7 @@ export function KnowledgeGalleryView({
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-zinc-950">
             {/* 顶部悬浮工具栏 */}
             <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-zinc-950/90 px-4 text-zinc-200">
-              <div className="flex min-w-0 items-center gap-2.5 text-[12.5px]">
+              <div className="flex min-w-0 items-center gap-2.5 text-body-sm">
                 <span className="shrink-0 rounded-md bg-white/10 px-2 py-0.5 font-medium tabular-nums text-white">
                   {lightboxIndex + 1} / {Math.max(total, images.length)}
                 </span>
@@ -522,7 +522,7 @@ export function KnowledgeGalleryView({
                   type="button"
                   onClick={() => setLightboxZoom(1)}
                   title="还原适配 (0)"
-                  className="inline-flex h-8 min-w-[52px] items-center justify-center rounded-lg px-2 text-[12px] font-medium tabular-nums text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"
+                  className="inline-flex h-8 min-w-[52px] items-center justify-center rounded-lg px-2 text-label font-medium tabular-nums text-zinc-200 transition-colors hover:bg-white/10 hover:text-white"
                 >
                   {Math.round(lightboxZoom * 100)}%
                 </button>
@@ -570,19 +570,19 @@ export function KnowledgeGalleryView({
               {lightboxLoading ? (
                 <div className="flex flex-col items-center gap-2.5 text-zinc-400">
                   <Loader2 size={28} className="animate-spin" />
-                  <span className="text-[12.5px]">正在加载原图…</span>
+                  <span className="text-body-sm">正在加载原图…</span>
                 </div>
               ) : lightboxError || !lightboxUrl ? (
                 <div className="flex flex-col items-center gap-3 text-zinc-400">
                   <ImageIcon size={32} strokeWidth={1.5} />
-                  <span className="text-[13px]">原图加载失败</span>
+                  <span className="text-body-sm">原图加载失败</span>
                   <button
                     type="button"
                     onClick={() => {
                       blobCacheRef.current.delete(lightboxImage.id);
                       setLightboxReloadTick((n) => n + 1);
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-[12.5px] text-zinc-100 hover:bg-white/10"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-body-sm text-zinc-100 hover:bg-white/10"
                   >
                     <RotateCcw size={13.5} />
                     <span>重新加载</span>
@@ -642,12 +642,12 @@ export function KnowledgeGalleryView({
                 />
                 <div className="min-w-0 flex-1">
                   <div
-                    className="truncate text-[14px] font-semibold text-ink"
+                    className="truncate text-body font-semibold text-ink"
                     title={lightboxImage.documentTitle}
                   >
                     {lightboxImage.documentTitle}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-label text-muted">
                     <span>{sourceLocationLabel(lightboxImage)}</span>
                     <span>·</span>
                     <span>{formatFileSize(lightboxImage.sizeBytes)}</span>
@@ -666,28 +666,28 @@ export function KnowledgeGalleryView({
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
                 {lightboxImage.caption && (
                   <div className="rounded-xl border border-line bg-canvas p-3">
-                    <div className="text-[11.5px] font-medium text-muted">图片说明</div>
-                    <p className="mt-1 text-[12.5px] leading-relaxed text-ink">
+                    <div className="text-label font-medium text-muted">图片说明</div>
+                    <p className="mt-1 text-body-sm leading-relaxed text-ink">
                       {lightboxImage.caption}
                     </p>
                   </div>
                 )}
 
-                <div className="text-[12px] font-medium text-muted">所属文档上下文切片</div>
+                <div className="text-label font-medium text-muted">所属文档上下文切片</div>
                 {lightboxChunksLoading ? (
-                  <div className="flex items-center gap-2 py-6 text-[12.5px] text-muted">
+                  <div className="flex items-center gap-2 py-6 text-body-sm text-muted">
                     <Loader2 size={14} className="animate-spin" />
                     <span>正在加载关联切片…</span>
                   </div>
                 ) : lightboxChunks.length === 0 ? (
-                  <p className="text-[12.5px] leading-6 text-muted">暂无关联文本切片。</p>
+                  <p className="text-body-sm leading-6 text-muted">暂无关联文本切片。</p>
                 ) : (
                   lightboxChunks.map((chunk) => (
                     <div
                       key={chunk.id}
-                      className="rounded-xl border border-line bg-canvas p-3 text-[12.5px] leading-relaxed text-secondary"
+                      className="rounded-xl border border-line bg-canvas p-3 text-body-sm leading-relaxed text-secondary"
                     >
-                      <div className="mb-1 text-[11px] font-medium text-muted">
+                      <div className="mb-1 text-caption font-medium text-muted">
                         片段 #{chunk.chunkIndex + 1}
                       </div>
                       <div className="line-clamp-5 whitespace-pre-wrap break-words">
@@ -702,7 +702,7 @@ export function KnowledgeGalleryView({
                 <button
                   type="button"
                   onClick={() => void handleDownloadImage(lightboxImage)}
-                  className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 text-[12.5px] text-ink transition-colors hover:bg-hover"
+                  className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink transition-colors hover:bg-hover"
                 >
                   <Download size={13.5} />
                   <span>下载原图</span>
@@ -714,7 +714,7 @@ export function KnowledgeGalleryView({
                     setLightboxImageId(null);
                     onSelectDocument(docId);
                   }}
-                  className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[12.5px] font-medium text-accent-fg transition-opacity hover:opacity-90"
+                  className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-body-sm font-medium text-accent-fg transition-opacity hover:opacity-90"
                 >
                   <Layers size={13.5} />
                   <span>查看完整文档切片</span>
@@ -746,7 +746,7 @@ export function KnowledgeGalleryView({
               return (
                 <div
                   key={image.id}
-                  className="group flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_10px_28px_-14px_rgba(0,0,0,0.16)]"
+                  className="group flex w-full flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card-hover"
                 >
                   {/* 真实原比例图片（瀑布流不裁切） */}
                   <div
@@ -767,7 +767,7 @@ export function KnowledgeGalleryView({
                       onNaturalDimensions={handleNaturalDimensions}
                     />
 
-                    <span className="pointer-events-none absolute top-2.5 left-2.5 rounded-md bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+                    <span className="pointer-events-none absolute top-2.5 left-2.5 rounded-md bg-black/55 px-2 py-0.5 text-caption font-medium text-white backdrop-blur-sm">
                       {sourceLocationLabel(image)}
                     </span>
 
@@ -790,12 +790,12 @@ export function KnowledgeGalleryView({
                         <button
                           type="button"
                           onClick={() => onSelectDocument(image.documentId)}
-                          className="line-clamp-1 text-left text-[13px] font-medium text-ink hover:underline"
+                          className="line-clamp-1 text-left text-body-sm font-medium text-ink hover:underline"
                           title={image.documentTitle}
                         >
                           {image.documentTitle}
                         </button>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] tabular-nums text-muted">
+                        <div className="mt-0.5 flex items-center gap-1.5 text-label tabular-nums text-muted">
                           {displayW && displayH ? (
                             <>
                               <span>
@@ -813,7 +813,7 @@ export function KnowledgeGalleryView({
                       <button
                         type="button"
                         onClick={() => onSelectDocument(image.documentId)}
-                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-label text-secondary transition-colors hover:bg-hover hover:text-ink"
                       >
                         <Layers size={12.5} />
                         <span>定位原文切片</span>
@@ -838,7 +838,7 @@ export function KnowledgeGalleryView({
       {/* 触底式无限加载哨兵与状态脚标 */}
       <div ref={loadMoreSentinelRef} className="mt-5 flex items-center justify-center py-3">
         {isLoadingMore ? (
-          <div className="inline-flex items-center gap-2 text-[12.5px] text-muted">
+          <div className="inline-flex items-center gap-2 text-body-sm text-muted">
             <Loader2 size={14} className="animate-spin" />
             <span>正在加载更多图片…</span>
           </div>
@@ -846,14 +846,14 @@ export function KnowledgeGalleryView({
           <button
             type="button"
             onClick={onLoadMore}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3.5 text-[12.5px] text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3.5 text-body-sm text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
           >
             <span>
               加载更多（已显示 {images.length} / {Math.max(total, images.length)} 张）
             </span>
           </button>
         ) : (
-          <span className="text-[12px] tabular-nums text-muted/80">
+          <span className="text-label tabular-nums text-muted/80">
             已全部加载 · 共 {Math.max(total, images.length)} 张图片
           </span>
         )}

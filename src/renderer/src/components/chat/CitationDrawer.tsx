@@ -1,8 +1,9 @@
-import { BookOpen, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button, Progress, Tag } from 'tdesign-react';
 import { cn } from '../../lib/cn';
 import type { CitationItem } from '../../types/workspace';
 import { FileTypeIcon } from '../icons/FileTypeIcon';
+import { ProductIcon } from '../icons/ProductIcon';
 
 interface CitationDrawerProps {
   citations: CitationItem[];
@@ -20,8 +21,8 @@ export function CitationDrawer({
   return (
     <aside className="flex h-full w-[min(380px,90vw)] shrink-0 flex-col border-l border-line bg-sidebar/55">
       <div className="flex h-[54px] shrink-0 items-center justify-between border-b border-line px-4">
-        <div className="flex items-center gap-2 text-[14px] font-medium text-ink">
-          <BookOpen size={15.5} className="text-secondary" />
+        <div className="flex items-center gap-2 text-body font-medium text-ink">
+          <ProductIcon name="citation" size={16} className="text-secondary" />
           <span>参考来源</span>
           <Tag size="small" variant="light">
             {citations.length}
@@ -57,28 +58,28 @@ export function CitationDrawer({
                 <div className="flex min-w-0 items-center gap-2">
                   <span
                     className={cn(
-                      'inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-md px-1 text-[11.5px] font-semibold',
+                      'inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-md px-1 text-label font-semibold',
                       isActive ? 'bg-accent text-accent-fg' : 'bg-subtle text-ink',
                     )}
                   >
                     {item.index}
                   </span>
                   <FileTypeIcon title={item.documentTitle} size={22} />
-                  <span className="truncate text-[13.5px] font-medium text-ink">
+                  <span className="truncate text-body font-medium text-ink">
                     {item.documentTitle}
                   </span>
                 </div>
-                <span className="shrink-0 text-[11.5px] tabular-nums text-muted">
+                <span className="shrink-0 text-label tabular-nums text-muted">
                   片段 #{item.chunkIndex + 1}
                 </span>
               </div>
 
-              <p className="mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-secondary">
+              <p className="mt-3 whitespace-pre-wrap text-body-sm leading-relaxed text-secondary">
                 {item.content}
               </p>
 
               <div className="mt-3.5 space-y-1.5 border-t border-line pt-3">
-                <div className="flex items-center justify-between gap-2 text-[12px]">
+                <div className="flex items-center justify-between gap-2 text-label">
                   <span className="font-medium text-ink">综合相关度 {pct}%</span>
                   <div className="flex items-center gap-1.5">
                     {item.vectorScore !== undefined && (

@@ -41,10 +41,10 @@ export function SegmentedControl<T extends string>({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-[10px] font-medium transition-all',
-              size === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[12.5px]',
+              'inline-flex items-center gap-1.5 rounded-control font-medium transition-all',
+              size === 'sm' ? 'h-7 px-2.5 text-label' : 'h-8 px-3 text-body-sm',
               isActive
-                ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                ? 'bg-surface text-ink shadow-sm'
                 : 'text-muted hover:text-ink',
             )}
           >
@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
             {option.badge !== undefined && option.badge !== '' && (
               <span
                 className={cn(
-                  'rounded-md px-1.5 py-0.2 text-[10.5px] tabular-nums',
+                  'rounded-md px-1.5 py-0.2 text-micro tabular-nums',
                   isActive ? 'bg-subtle text-secondary' : 'text-muted',
                 )}
               >

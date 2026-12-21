@@ -4,7 +4,7 @@ import { requestBackgroundTaskWorker } from '../tasks.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { BackgroundTask } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { backgroundTaskRepository, knowledgeBaseRepository, noteRepository } from '../repositories/index.ts';
+import { backgroundTaskRepository, documentRepository, knowledgeBaseRepository, noteRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { RequestContext } from './access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -13,7 +13,7 @@ import { assertKnowledgeBaseAccess, authorizeWorkspaceAction } from './access-co
 import { SyncApplicationError } from '../sync/errors.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 
-export async function enqueueDocumentImport(input: { knowledgeBaseId: string; title: string; content?: string; url?: string; stagingFileId?: string; fileName?: string; documentId?: string; expectedChecksum?: string; suppressSyncChange?: boolean; sourceType: string; mimeType: string }, context: RequestContext): Promise<BackgroundTask> {
+export async function enqueueDocumentImport(input: { knowledgeBaseId: string; title: string; content?: string; url?: string; stagingFileId?: string; fileName?: string; folderPath?: string; documentId?: string; replaceExisting?: boolean; expectedChecksum?: string; suppressSyncChange?: boolean; sourceType: string; mimeType: string }, context: RequestContext): Promise<BackgroundTask> {
   if (!await knowledgeBaseRepository.findById(input.knowledgeBaseId, context.workspaceId)) throw new Error('知识库不存在');
   if (!input.url && !input.content?.trim() && !input.stagingFileId) throw new Error('文档内容不能为空');
   if (input.url && input.url.length > 2048) throw new Error('网址不能超过 2048 个字符');
@@ -22,7 +22,19 @@ export async function enqueueDocumentImport(input: { knowledgeBaseId: string; ti
   if (input.mimeType.length > 200) throw new Error('MIME 类型不能超过 200 个字符');
   if (input.stagingFileId && !/^[0-9a-f-]{36}$/iu.test(input.stagingFileId)) throw new Error('上传暂存 ID 无效');
   if (input.fileName && input.fileName.length > 200) throw new Error('文件名不能超过 200 个字符');
+  if (input.folderPath !== undefined && (input.folderPath.length > 500
+    || /[\u0000-\u001f\u007f]/u.test(input.folderPath)
+    || input.folderPath.split('/').some(segment => segment === '.' || segment === '..'))) {
+    throw new Error('导入文件夹路径无效或超过 500 个字符');
+  }
   if (input.documentId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(input.documentId)) throw new Error('文档 ID 无效');
+  if (input.replaceExisting) {
+    const validFileReplacement = input.sourceType === 'file' && Boolean(input.stagingFileId);
+    const validUrlReplacement = input.sourceType === 'url' && Boolean(input.url);
+    if (!input.documentId || (!validFileReplacement && !validUrlReplacement)) throw new Error('覆盖更新任务缺少目标文档或可重新抓取的来源');
+    const existingDocument = await documentRepository.findById(input.documentId);
+    if (!existingDocument || existingDocument.knowledgeBaseId !== input.knowledgeBaseId) throw new Error('覆盖更新目标不属于当前知识库');
+  }
   if (input.expectedChecksum && !/^[a-f0-9]{64}$/iu.test(input.expectedChecksum)) throw new Error('原始文件 SHA-256 无效');
   if (input.suppressSyncChange && (!input.documentId || !input.expectedChecksum || !input.stagingFileId)) throw new Error('同步原件任务缺少文档标识、校验值或暂存文件');
   const task = await backgroundTaskRepository.create('document-import', { ...input, workspaceId: context.workspaceId, createdBy: context.userId });
@@ -98,6 +110,41 @@ export async function retryTask(taskId: string, context: RequestContext): Promis
     : await backgroundTaskRepository.retry(taskId);
   if (task) requestBackgroundTaskWorker();
   return task;
+}
+
+/** 按文档 ID 查找同工作区的失败导入任务，供资料列表的单篇重试操作使用。 */
+export async function retryDocumentImport(documentId: string, context: RequestContext): Promise<{
+  task?: BackgroundTask;
+  blockedReason?: string;
+}> {
+  const document = await documentRepository.findById(documentId);
+  if (!document || !await knowledgeBaseRepository.findById(document.knowledgeBaseId, context.workspaceId)) {
+    return { blockedReason: '文档不存在或不属于当前工作区' };
+  }
+  authorizeWorkspaceAction(context, 'write');
+  const task = await backgroundTaskRepository.findLatestDocumentImport(documentId, context.workspaceId);
+  if (!task) return { blockedReason: '没有可重试的导入任务，请重新上传这份资料' };
+  if (task.retryable === false) return { blockedReason: task.retryBlockedReason ?? '此导入任务已超过可重试期限，请重新上传原文件' };
+  const retried = await retryTask(task.id, context);
+  if (!retried) return { blockedReason: '任务状态已变化，请刷新后重试' };
+  return { task: retried };
+}
+
+/** 用知识库内保存的来源网址创建一次覆盖更新任务，原页面失败时保留现有资料和索引。 */
+export async function refreshUrlDocument(documentId: string, context: RequestContext): Promise<BackgroundTask | undefined> {
+  const document = await documentRepository.findById(documentId);
+  if (!document || !await knowledgeBaseRepository.findById(document.knowledgeBaseId, context.workspaceId)) return undefined;
+  authorizeWorkspaceAction(context, 'write');
+  if (document.sourceType !== 'url' || !document.sourceUrl) throw new Error('这份资料没有可用的原始网页地址，无法重新抓取');
+  return enqueueDocumentImport({
+    knowledgeBaseId: document.knowledgeBaseId,
+    documentId: document.id,
+    title: document.title,
+    url: document.sourceUrl,
+    replaceExisting: true,
+    sourceType: 'url',
+    mimeType: 'text/html',
+  }, context);
 }
 
 export async function readTask(taskId: string, context: RequestContext): Promise<BackgroundTask | undefined> {

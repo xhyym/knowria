@@ -9,6 +9,10 @@ import { PdfParser } from './pdf-parser.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { DocxParser } from './docx-parser.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { XlsxParser } from './xlsx-parser.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { PptxParser } from './pptx-parser.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { ImageParser } from './image-parser.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { AudioParser } from './audio-parser.ts';
@@ -26,6 +30,8 @@ export function registerContentParser(parser: ContentParser): void {
 registerContentParser(new WebPageParser());
 registerContentParser(new PdfParser());
 registerContentParser(new DocxParser());
+registerContentParser(new XlsxParser());
+registerContentParser(new PptxParser());
 registerContentParser(new ImageParser());
 registerContentParser(new AudioParser());
 registerContentParser(new VideoParser());

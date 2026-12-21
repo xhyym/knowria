@@ -8,12 +8,15 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileSearch,
+  FileText,
+  GitCompare,
+  ListChecks,
   Loader2,
   Paperclip,
   Plus,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Square,
   Upload,
   Volume2,
@@ -82,14 +85,42 @@ interface ChatWorkspaceProps {
 }
 
 const SCENARIO_CHIPS: Array<{
+  icon: typeof FileText;
   label: string;
+  desc: string;
   prompt: string;
   mode?: HarnessTaskMode;
+  autoMountKb?: boolean;
 }> = [
-  { label: '帮我精读并总结重点', prompt: '请帮我精读当前资料，提炼出最核心的 3~5 个结论并标注来源。', mode: 'summary' },
-  { label: '从知识库里找答案', prompt: '请结合我的知识库梳理相关资料，并用通俗的语言回答。', mode: 'answer' },
-  { label: '对比几个方案优缺点', prompt: '请对比资料中提到的不同方案，列出各自的优缺点和适用场景。', mode: 'research' },
-  { label: '整理成一份行动清单', prompt: '请把这些内容拆解成一份按优先级排序、可直接执行的行动清单。', mode: 'summary' },
+  {
+    icon: FileText,
+    label: '精读总结重点',
+    desc: '提炼核心结论并自动标注原文出处',
+    prompt: '请帮我精读当前资料，提炼出最核心的 3~5 个结论并标注来源。',
+    mode: 'summary',
+  },
+  {
+    icon: FileSearch,
+    label: '知识库找答案',
+    desc: '跨文档混合检索，直达关键片段',
+    prompt: '请结合我的知识库梳理相关资料，并用通俗的语言回答。',
+    mode: 'answer',
+    autoMountKb: true,
+  },
+  {
+    icon: GitCompare,
+    label: '对比方案优缺点',
+    desc: '多维度横向拆解选型与适用场景',
+    prompt: '请对比资料中提到的不同方案，列出各自的优缺点和适用场景。',
+    mode: 'research',
+  },
+  {
+    icon: ListChecks,
+    label: '整理行动清单',
+    desc: '拆解为按优先级排序的执行步骤',
+    prompt: '请把这些内容拆解成一份按优先级排序、可直接执行的行动清单。',
+    mode: 'summary',
+  },
 ];
 
 function getTimeGreeting(): string {
@@ -159,7 +190,7 @@ function ReasoningBlock({
             setUserToggled(true);
             setExpanded((open) => !open);
           }}
-          className="flex items-center gap-1.5 text-left text-[13px] font-medium text-secondary transition-colors hover:text-ink"
+          className="flex items-center gap-1.5 text-left text-body-sm font-medium text-secondary transition-colors hover:text-ink"
         >
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           <span>{isActivelyThinking ? '正在深度思考…' : '思考过程'}</span>
@@ -172,7 +203,7 @@ function ReasoningBlock({
           <button
             type="button"
             onClick={onOpenCitations}
-            className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-medium text-brand transition-opacity hover:opacity-85"
+            className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-label font-medium text-brand transition-opacity hover:opacity-85"
           >
             <BookOpen size={11.5} />
             <span>已参考 {citationCount} 处原文</span>
@@ -181,7 +212,7 @@ function ReasoningBlock({
       </div>
 
       {expanded && (
-        <div className="max-h-60 overflow-y-auto border-t border-line/80 px-4 py-3 text-[13px] leading-relaxed whitespace-pre-wrap text-secondary">
+        <div className="max-h-60 overflow-y-auto border-t border-line/80 px-4 py-3 text-body-sm leading-relaxed whitespace-pre-wrap text-secondary">
           {reasoning}
           {isActivelyThinking && (
             <span className="ml-0.5 inline-block h-3.5 w-[2px] animate-pulse bg-brand align-middle" />
@@ -422,7 +453,7 @@ export function ChatWorkspace({
     if (chip.mode) {
       onSelectTaskMode(chip.mode);
     }
-    if (chip.label === '从知识库里找答案' && !selectedKnowledgeBaseId && knowledgeBases[0]) {
+    if (chip.autoMountKb && !selectedKnowledgeBaseId && knowledgeBases[0]) {
       onSelectKnowledgeBase(knowledgeBases[0].id);
       onDraftChange(chip.prompt);
       return;
@@ -442,10 +473,10 @@ export function ChatWorkspace({
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
             <Upload size={22} />
           </span>
-          <p className="mt-3 text-[15px] font-medium text-ink">
+          <p className="mt-3 text-body-lg font-medium text-ink">
             松开即可附加文件到本次对话
           </p>
-          <p className="mt-1 text-[13px] text-muted">
+          <p className="mt-1 text-body-sm text-muted">
             支持 Markdown / TXT / JSON / CSV 与代码文本（单文件 ≤ 300 KB）
           </p>
         </motion.div>
@@ -481,10 +512,10 @@ export function ChatWorkspace({
                 : 'mb-8 flex flex-col items-center text-center'
             }
           >
-            <h1 className="text-[28px] font-semibold text-ink sm:text-[32px]">
+            <h1 className="text-display font-semibold text-ink sm:text-display">
               {getTimeGreeting()}
             </h1>
-            <p className="mt-2 text-[14px] text-secondary">
+            <p className="mt-2 text-body text-secondary">
               直接提问，或挂载你的知识库开始阅读、溯源与创作
             </p>
           </div>
@@ -523,7 +554,7 @@ export function ChatWorkspace({
           ) : (
             <div
               role="status"
-              className="rounded-2xl border border-line bg-surface px-5 py-4 text-center text-[14px] text-muted"
+              className="rounded-2xl border border-line bg-surface px-5 py-4 text-center text-body text-muted"
             >
               当前空间为只读成员，你可以浏览已有对话、资料与笔记，无法发起新提问。
             </div>
@@ -542,15 +573,15 @@ export function ChatWorkspace({
                       onSelectKnowledgeBase(isMounted ? null : kb.id)
                     }
                     className={cn(
-                      'inline-flex items-center gap-2 rounded-full border py-1 pr-3.5 pl-1.5 text-[13px] transition-all',
+                      'inline-flex items-center gap-2 rounded-full border py-1 pr-3 pl-1.5 text-body-sm transition-colors',
                       isMounted
-                        ? 'border-ink/40 bg-active font-medium text-ink'
+                        ? 'border-line-strong bg-active font-medium text-ink'
                         : 'border-line bg-surface text-secondary hover:border-line-strong hover:text-ink',
                     )}
                   >
-                    <KnowledgeBaseIcon name={kb.name} id={kb.id} size="sm" className="!h-6 !w-6 !rounded-full" />
+                    <KnowledgeBaseIcon name={kb.name} id={kb.id} icon={kb.icon} size="sm" />
                     <span className="max-w-[150px] truncate">{kb.name}</span>
-                    <span className="text-[12px] tabular-nums text-muted">
+                    <span className="text-label tabular-nums text-muted">
                       {kb.documentCount} 篇
                     </span>
                   </button>
@@ -560,7 +591,7 @@ export function ChatWorkspace({
               <button
                 type="button"
                 onClick={() => onOpenKnowledgeBase('documents')}
-                className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-3.5 py-1.5 text-[13px] text-muted transition-colors hover:border-brand hover:text-brand"
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong bg-surface px-3 py-1 text-body-sm text-muted transition-colors hover:border-ink/40 hover:text-ink"
               >
                 <Plus size={13.5} />
                 <span>{hasAnyDocs ? '管理资料' : '导入第一份资料'}</span>
@@ -568,24 +599,34 @@ export function ChatWorkspace({
             </div>
           )}
 
-          {/* 4 个说人话的 C 端灵感胶囊 */}
+          {/* 4 张 Notion / Apple 风格极简场景快捷卡片 */}
           {canWrite && (
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-              {SCENARIO_CHIPS.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  onClick={() => handleScenarioClick(chip)}
-                  className="group inline-flex items-center gap-1.5 rounded-full bg-subtle/80 px-3.5 py-1.5 text-[13px] text-secondary transition-colors hover:bg-brand-soft hover:text-brand"
-                >
-                  <Sparkles size={12.5} className="text-brand/75" />
-                  <span>{chip.label}</span>
-                  <ArrowUpRight
-                    size={13}
-                    className="opacity-50 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                  />
-                </button>
-              ))}
+            <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {SCENARIO_CHIPS.map((chip) => {
+                const Icon = chip.icon;
+                return (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => handleScenarioClick(chip)}
+                    className="group flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-left transition-colors hover:border-line-strong hover:bg-hover/60"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-subtle text-secondary transition-colors group-hover:text-ink">
+                      <Icon size={16} strokeWidth={1.75} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-body font-medium text-ink">{chip.label}</span>
+                        <ArrowUpRight
+                          size={13.5}
+                          className="shrink-0 text-muted opacity-0 transition-all group-hover:opacity-100"
+                        />
+                      </div>
+                      <p className="mt-0.5 truncate text-label text-muted">{chip.desc}</p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </motion.div>
@@ -649,7 +690,7 @@ export function ChatWorkspace({
                           ))}
                         </div>
                       )}
-                      <div className="rounded-2xl rounded-br-sm bg-user-bubble px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap text-ink">
+                      <div className="rounded-2xl rounded-br-sm bg-user-bubble px-4 py-3 text-body-lg leading-relaxed whitespace-pre-wrap text-ink">
                         {message.content}
                       </div>
                     </div>
@@ -662,7 +703,7 @@ export function ChatWorkspace({
                   <img
                     src="/knowria-app-icon.svg"
                     alt="Knowria"
-                    className="mt-0.5 h-7.5 w-7.5 shrink-0 rounded-xl shadow-[0_2px_6px_rgba(13,148,136,0.14)]"
+                    className="mt-0.5 h-7.5 w-7.5 shrink-0 rounded-xl shadow-accent"
                   />
 
                   <div className="min-w-0 flex-1">
@@ -692,7 +733,7 @@ export function ChatWorkspace({
                               message.citations?.[0]?.index ?? 1,
                             )
                           }
-                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle/70 px-3 py-1 text-[12.5px] text-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle/70 px-3 py-1 text-body-sm text-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand"
                         >
                           <BookOpen size={13} className="text-brand" />
                           <span>已参考 {citationCount} 处原文片段</span>
@@ -711,7 +752,7 @@ export function ChatWorkspace({
                         }
                       />
                     ) : isStreamingCurrent && !message.reasoning ? (
-                      <div className="inline-flex items-center gap-2 rounded-full bg-subtle/80 px-3.5 py-1.5 text-[13.5px] text-secondary">
+                      <div className="inline-flex items-center gap-2 rounded-full bg-subtle/80 px-3.5 py-1.5 text-body text-secondary">
                         <Loader2 size={14} className="animate-spin text-brand" />
                         <span>
                           {selectedKb
@@ -731,9 +772,9 @@ export function ChatWorkspace({
                             onClick={() =>
                               onInspectCitation(message.citations ?? [], citation.index)
                             }
-                            className="inline-flex max-w-[260px] items-center gap-2 rounded-xl border border-line bg-subtle/60 px-2.5 py-1.5 text-[12.5px] text-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand"
+                            className="inline-flex max-w-[260px] items-center gap-2 rounded-xl border border-line bg-subtle/60 px-2.5 py-1.5 text-body-sm text-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand"
                           >
-                            <span className="inline-flex h-4.5 min-w-[18px] shrink-0 items-center justify-center rounded bg-brand text-[11px] font-semibold text-white">
+                            <span className="inline-flex h-4.5 min-w-[18px] shrink-0 items-center justify-center rounded bg-brand text-caption font-semibold text-white">
                               {citation.index}
                             </span>
                             <span className="truncate">{citation.documentTitle}</span>
@@ -854,7 +895,7 @@ export function ChatWorkspace({
               <button
                 type="button"
                 onClick={scrollToBottom}
-                className="popover-shadow pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-elevated px-3.5 text-[12.5px] font-medium text-secondary transition-colors hover:border-brand/40 hover:text-brand"
+                className="popover-shadow pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-elevated px-3.5 text-body-sm font-medium text-secondary transition-colors hover:border-brand/40 hover:text-brand"
               >
                 <ArrowDown size={13.5} />
                 <span>回到底部</span>
@@ -884,20 +925,20 @@ export function ChatWorkspace({
                   <div className="min-w-0 flex-1">
                     <h2
                       id="harness-confirmation-title"
-                      className="text-[14px] font-semibold text-ink"
+                      className="text-body font-semibold text-ink"
                     >
                       Knowria 请求执行写入操作
                     </h2>
-                    <p className="mt-0.5 text-[13px] text-secondary">
+                    <p className="mt-0.5 text-body-sm text-secondary">
                       请核对以下内容，批准后将写入当前工作区。
                     </p>
                   </div>
                 </div>
-                <pre className="mx-4 my-3 max-h-48 overflow-auto rounded-xl border border-amber-200/80 bg-white/85 px-3.5 py-3 font-sans text-[13px] leading-6 whitespace-pre-wrap break-words text-ink dark:border-amber-900/70 dark:bg-black/25">
+                <pre className="mx-4 my-3 max-h-48 overflow-auto rounded-xl border border-amber-200/80 bg-white/85 px-3.5 py-3 font-sans text-body-sm leading-6 whitespace-pre-wrap break-words text-ink dark:border-amber-900/70 dark:bg-black/25">
                   {pendingConfirmation.summary}
                 </pre>
                 {pendingConfirmation.error && (
-                  <p role="alert" className="mx-4 mb-3 text-[13px] text-red-600">
+                  <p role="alert" className="mx-4 mb-3 text-body-sm text-red-600">
                     {pendingConfirmation.error}
                   </p>
                 )}
@@ -958,7 +999,7 @@ export function ChatWorkspace({
             ) : (
               <div
                 role="status"
-                className="rounded-2xl border border-line bg-surface px-4 py-3 text-center text-[13.5px] text-muted"
+                className="rounded-2xl border border-line bg-surface px-4 py-3 text-center text-body text-muted"
               >
                 当前拥有只读权限，可以查看对话与参考来源，无法发送新消息。
               </div>

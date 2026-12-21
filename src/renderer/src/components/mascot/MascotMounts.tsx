@@ -63,7 +63,7 @@ export function ComposerPerchMascot({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.96 }}
             transition={{ duration: 0.18 }}
-            className="popover-shadow mb-1 max-w-[220px] rounded-2xl rounded-br-sm border border-line bg-elevated px-3 py-1.5 text-[12px] leading-snug text-ink"
+            className="popover-shadow mb-1 max-w-[220px] rounded-2xl rounded-br-sm border border-line bg-elevated px-3 py-1.5 text-label leading-snug text-ink"
           >
             {bubbleText || pack.quotes.thinking[0] || '正在认真思考…'}
           </motion.div>
@@ -121,14 +121,14 @@ export function SidebarCharmMascot({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-medium text-ink">
+            <span className="truncate text-body-sm font-medium text-ink">
               {pack.mascotName}
             </span>
-            <span className="rounded-md bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-medium text-brand">
+            <span className="rounded-md bg-brand-soft px-1.5 py-0.5 text-micro font-medium text-brand">
               挂件中
             </span>
           </div>
-          <p className="mt-0.5 truncate text-[11.5px] text-muted">
+          <p className="mt-0.5 truncate text-label text-muted">
             {pack.name} · 点击换装
           </p>
         </div>
@@ -201,7 +201,7 @@ export function CornerCompanionMascot({
             initial={{ opacity: 0, y: 6, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.95 }}
-            className="popover-shadow mb-1.5 max-w-[210px] rounded-2xl rounded-br-sm border border-line bg-elevated px-3 py-1.5 text-[12px] leading-snug text-ink"
+            className="popover-shadow mb-1.5 max-w-[210px] rounded-2xl rounded-br-sm border border-line bg-elevated px-3 py-1.5 text-label leading-snug text-ink"
           >
             {liveMessage}
           </motion.div>

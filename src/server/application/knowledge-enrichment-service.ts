@@ -145,6 +145,34 @@ export async function listKnowledgeBaseGalleryImages(knowledgeBaseId: string): P
   return items;
 }
 
+/** 返回单篇文档提取出的所有内嵌插图（按 imageIndex 升序），供文档预览器内联渲染。 */
+export async function listDocumentGalleryImages(documentId: string): Promise<KnowledgeGalleryImage[]> {
+  const [parent, extracted] = await Promise.all([
+    documentRepository.findById(documentId),
+    knowledgeEnrichmentRepository.listDocumentImagesByDocument(documentId),
+  ]);
+  if (!parent) return [];
+  return extracted
+    .map((img): KnowledgeGalleryImage => ({
+      id: img.id,
+      kind: 'extracted',
+      knowledgeBaseId: img.knowledgeBaseId,
+      documentId: img.documentId,
+      documentTitle: parent.title,
+      documentMimeType: parent.mimeType,
+      documentSourceType: parent.sourceType,
+      imageIndex: img.imageIndex,
+      ...(img.pageNumber !== undefined ? { pageNumber: img.pageNumber } : {}),
+      mimeType: img.mimeType,
+      sizeBytes: img.sizeBytes,
+      ...(img.width !== undefined ? { width: img.width } : {}),
+      ...(img.height !== undefined ? { height: img.height } : {}),
+      ...(img.caption ? { caption: img.caption } : {}),
+      createdAt: img.createdAt,
+    }))
+    .sort((a, b) => a.imageIndex - b.imageIndex);
+}
+
 /** 分页返回知识库图片画廊（默认每批 24 张），供前端触底式无限加载使用。 */
 export async function listKnowledgeBaseGalleryPage(
   knowledgeBaseId: string,

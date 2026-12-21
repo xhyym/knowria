@@ -9,6 +9,9 @@ import type {
   CreateStorageMigrationRequest,
   CreateNoteRequest,
   DocumentChunk,
+  DocumentContentSearchPage,
+  DocumentReaderResult,
+  DuplicateDocumentConflict,
   DocumentMindMapRecord,
   DocumentMindMapStatusSummary,
   GlobalModelSettings,
@@ -17,6 +20,10 @@ import type {
   HarnessRunDetail,
   IngestDocumentRequest,
   KnowledgeBase,
+  KnowledgeBasePermission,
+  KnowledgeBasePermissionRecord,
+  KnowledgeBaseShareLinkRecord,
+  KnowledgeDocumentFilters,
   KnowledgeDocumentPage,
   KnowledgeGalleryImage,
   KnowledgeGalleryPage,
@@ -32,7 +39,10 @@ import type {
   RetrieveResponse,
   StorageProviderConfig,
   StorageProviderHealth,
+  SharedKnowledgeAnswer,
+  SharedKnowledgeBaseInfo,
   UpdateKnowledgeBaseRequest,
+  UpdateDocumentOrganizationRequest,
   UpdateNoteRequest,
   WorkspaceInvitationRecord,
   WorkspaceMemberRecord,
@@ -630,6 +640,43 @@ export const api = {
 
   listKnowledgeBases: () => requestJson<KnowledgeBase[]>('/knowledge-bases'),
 
+  listKnowledgeBasePermissions: (knowledgeBaseId: string) =>
+    requestJson<KnowledgeBasePermissionRecord[]>(`/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/permissions`),
+
+  setKnowledgeBasePermission: (knowledgeBaseId: string, userId: string, permission: KnowledgeBasePermission) =>
+    requestJson<KnowledgeBasePermissionRecord>(
+      `/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/permissions/${encodeURIComponent(userId)}`,
+      { method: 'PUT', body: JSON.stringify({ permission }) },
+    ),
+
+  clearKnowledgeBasePermission: (knowledgeBaseId: string, userId: string) =>
+    requestJson<{ deleted: boolean }>(
+      `/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/permissions/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    ),
+
+  listKnowledgeBaseShareLinks: (knowledgeBaseId: string) =>
+    requestJson<KnowledgeBaseShareLinkRecord[]>(`/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/shares`),
+
+  createKnowledgeBaseShareLink: (knowledgeBaseId: string, expiresInDays = 30) =>
+    requestJson<{ link: KnowledgeBaseShareLinkRecord; token: string }>(`/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/shares`, {
+      method: 'POST', body: JSON.stringify({ expiresInDays }),
+    }),
+
+  revokeKnowledgeBaseShareLink: (knowledgeBaseId: string, shareLinkId: string) =>
+    requestJson<{ revoked: KnowledgeBaseShareLinkRecord }>(
+      `/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/shares/${encodeURIComponent(shareLinkId)}`,
+      { method: 'DELETE' },
+    ),
+
+  readSharedKnowledgeBase: (token: string) =>
+    requestJson<SharedKnowledgeBaseInfo>(`/shared/knowledge-bases/${encodeURIComponent(token)}`),
+
+  answerSharedKnowledgeQuestion: (token: string, question: string, signal?: AbortSignal) =>
+    requestJson<SharedKnowledgeAnswer>(`/shared/knowledge-bases/${encodeURIComponent(token)}/query`, {
+      method: 'POST', body: JSON.stringify({ question }), ...(signal ? { signal } : {}),
+    }),
+
   createKnowledgeBase: (payload: CreateKnowledgeBaseRequest) =>
     requestJson<KnowledgeBase>('/knowledge-bases', {
       method: 'POST',
@@ -647,16 +694,60 @@ export const api = {
       method: 'DELETE',
     }),
 
-  listDocuments: (kbId: string, input: { offset?: number; limit?: number; query?: string } = {}) => {
+  exportKnowledgeBase: async (id: string, signal?: AbortSignal): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/knowledge-bases/${encodeURIComponent(id)}/export`, {
+      headers: await requestHeaders(),
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) {
+      if (response.status === 401) authenticationExpiredHandler?.();
+      let message = `导出知识库失败（HTTP ${response.status}）`;
+      try {
+        const data = await response.json() as { error?: string; message?: string };
+        message = data.error || data.message || message;
+      } catch {
+        // 非 JSON 错误响应沿用 HTTP 状态，保留导出接口错误上下文。
+      }
+      throw new Error(message);
+    }
+    return response.blob();
+  },
+
+  listDocuments: (kbId: string, input: { offset?: number; limit?: number; query?: string } & KnowledgeDocumentFilters = {}) => {
     const params = new URLSearchParams();
     if (input.offset !== undefined) params.set('offset', String(input.offset));
     if (input.limit !== undefined) params.set('limit', String(input.limit));
     if (input.query) params.set('q', input.query);
+    if (input.category) params.set('category', input.category);
+    if (input.folderPath) params.set('folder', input.folderPath);
+    if (input.tag) params.set('tag', input.tag);
     const suffix = params.size > 0 ? `?${params.toString()}` : '';
     return requestJson<KnowledgeDocumentPage>(`/knowledge-bases/${encodeURIComponent(kbId)}/documents${suffix}`);
   },
 
-  uploadDocument: async (kbId: string, file: File): Promise<BackgroundTask> => {
+  searchDocumentContent: (kbId: string, input: { query: string; offset?: number; limit?: number } & KnowledgeDocumentFilters) => {
+    const params = new URLSearchParams({ q: input.query });
+    if (input.offset !== undefined) params.set('offset', String(input.offset));
+    if (input.limit !== undefined) params.set('limit', String(input.limit));
+    if (input.category) params.set('category', input.category);
+    if (input.folderPath) params.set('folder', input.folderPath);
+    if (input.tag) params.set('tag', input.tag);
+    return requestJson<DocumentContentSearchPage>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/documents/content-search?${params.toString()}`,
+    );
+  },
+
+  deleteDocuments: (kbId: string, ids: string[]) =>
+    requestJson<{ deletedIds: string[]; failed: Array<{ documentId: string; message: string }> }>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/documents/batch-delete`,
+      { method: 'POST', body: JSON.stringify({ ids }) },
+    ),
+
+  uploadDocument: async (
+    kbId: string,
+    file: File,
+    options?: { folderPath?: string; resolution?: { action: 'replace' | 'copy'; documentId?: string } },
+  ): Promise<{ status: 'accepted'; task: BackgroundTask } | { status: 'conflict'; conflict: DuplicateDocumentConflict }> => {
     const contentType = getDocumentMimeType(file.name, file.type);
     if (!contentType) throw new Error(`暂不支持上传此文件类型：${file.name}`);
     let response: Response;
@@ -666,6 +757,9 @@ export const api = {
         headers: {
           'Content-Type': contentType,
           'X-File-Name': encodeURIComponent(file.name),
+          ...(options?.folderPath ? { 'X-Folder-Path': encodeURIComponent(options.folderPath) } : {}),
+          ...(options?.resolution ? { 'X-Duplicate-Action': options.resolution.action } : {}),
+          ...(options?.resolution?.documentId ? { 'X-Duplicate-Document-Id': options.resolution.documentId } : {}),
           ...await requestHeaders(),
         },
         body: file,
@@ -677,7 +771,30 @@ export const api = {
       if (response.status === 401) authenticationExpiredHandler?.();
       let message = `上传文件失败 (${response.status})`;
       try {
-        const data = (await response.json()) as { error?: string; message?: string };
+        const data = (await response.json()) as {
+          code?: string;
+          documentId?: string;
+          documentTitle?: string;
+          reason?: string;
+          error?: string;
+          message?: string;
+        };
+        if (response.status === 409
+          && data.code === 'DUPLICATE_DOCUMENT'
+          && typeof data.documentId === 'string'
+          && typeof data.documentTitle === 'string'
+          && (data.reason === 'same_name' || data.reason === 'same_content')) {
+          return {
+            status: 'conflict',
+            conflict: {
+              code: 'DUPLICATE_DOCUMENT',
+              documentId: data.documentId,
+              documentTitle: data.documentTitle,
+              reason: data.reason,
+              message: data.message ?? data.error ?? '发现重复资料',
+            },
+          };
+        }
         message = data.error || data.message || message;
       } catch {
         message = `上传文件失败 (${response.status})`;
@@ -685,7 +802,7 @@ export const api = {
       throw new Error(`${file.name}：${message}`);
     }
     const result = (await response.json()) as BackgroundTask;
-    return result;
+    return { status: 'accepted', task: result };
   },
 
   transcribeAudio: async (audio: Blob, fileName: string, signal?: AbortSignal): Promise<string> => {
@@ -826,6 +943,85 @@ export const api = {
 
   listDocumentChunks: (docId: string) =>
     requestJson<DocumentChunk[]>(`/documents/${encodeURIComponent(docId)}/chunks`),
+
+  updateDocumentChunk: (docId: string, chunkId: string, payload: { content: string } | { enabled: boolean }) =>
+    requestJson<DocumentChunk[] | DocumentChunk>(`/documents/${encodeURIComponent(docId)}/chunks/${encodeURIComponent(chunkId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  addDocumentQuestionAnswerChunk: (docId: string, payload: { question: string; answer: string }) =>
+    requestJson<DocumentChunk[]>(`/documents/${encodeURIComponent(docId)}/chunks`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  readDocument: (docId: string) =>
+    requestJson<DocumentReaderResult>(`/documents/${encodeURIComponent(docId)}/content`),
+
+  listDocumentImages: async (docId: string): Promise<KnowledgeGalleryImage[]> => {
+    const res = await requestJson<{ images: KnowledgeGalleryImage[] }>(
+      `/documents/${encodeURIComponent(docId)}/images`,
+    );
+    return res.images ?? [];
+  },
+
+  getDocxPreviewHtml: (docId: string) =>
+    requestJson<{ html: string }>(`/documents/${encodeURIComponent(docId)}/docx-preview`),
+
+  getXlsxPreview: (docId: string) =>
+    requestJson<{
+      sheets: Array<{
+        name: string;
+        totalRows: number;
+        totalCols: number;
+        truncated: boolean;
+        rows: string[][];
+        merges: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
+      }>;
+    }>(`/documents/${encodeURIComponent(docId)}/xlsx-preview`),
+
+  getPptxPreview: (docId: string) =>
+    requestJson<{
+      slides: Array<{
+        slideNumber: number;
+        title: string;
+        paragraphs: Array<{ text: string; level: number }>;
+        tables: string[][][];
+        notes: string;
+        images: Array<{ mimeType: string; dataUrl: string }>;
+      }>;
+    }>(`/documents/${encodeURIComponent(docId)}/pptx-preview`),
+
+  retryDocument: (docId: string) =>
+    requestJson<BackgroundTask>(`/documents/${encodeURIComponent(docId)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  refreshUrlDocument: (docId: string) =>
+    requestJson<BackgroundTask>(`/documents/${encodeURIComponent(docId)}/refresh`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  updateDocumentOrganization: (docId: string, payload: UpdateDocumentOrganizationRequest) =>
+    requestJson<KnowledgeDocumentPage['items'][number]>(`/documents/${encodeURIComponent(docId)}/organization`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  moveDocument: (docId: string, targetKnowledgeBaseId: string) =>
+    requestJson<{ document: KnowledgeDocumentPage['items'][number]; reindexTask?: BackgroundTask; reindexWarning?: string }>(`/documents/${encodeURIComponent(docId)}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ targetKnowledgeBaseId }),
+    }),
+
+  moveDocuments: (kbId: string, ids: string[], targetKnowledgeBaseId: string) =>
+    requestJson<{ movedIds: string[]; failed: Array<{ documentId: string; message: string }>; reindexTask?: BackgroundTask; reindexWarning?: string }>(
+      `/knowledge-bases/${encodeURIComponent(kbId)}/documents/batch-move`,
+      { method: 'POST', body: JSON.stringify({ ids, targetKnowledgeBaseId }) },
+    ),
 
   listKnowledgeBaseGallery: (kbId: string, options?: { offset?: number; limit?: number }) => {
     const params = new URLSearchParams();

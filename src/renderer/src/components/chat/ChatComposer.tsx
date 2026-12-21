@@ -428,8 +428,8 @@ export function ChatComposer({
         <div className="flex items-start gap-2.5 py-1">
           <Icon size={15} className="mt-0.5 shrink-0 text-brand" />
           <div>
-            <div className="text-[13.5px] font-medium text-ink">{item.label}</div>
-            <div className="text-[12px] text-muted">{item.description}</div>
+            <div className="text-body font-medium text-ink">{item.label}</div>
+            <div className="text-label text-muted">{item.description}</div>
           </div>
         </div>
       ),
@@ -440,7 +440,7 @@ export function ChatComposer({
   const feedbackToShow = externalFeedback || attachmentFeedback;
 
   return (
-    <div className="composer-shadow relative rounded-[22px] border border-line-strong bg-surface transition-all focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/12">
+    <div className="composer-shadow relative rounded-composer border border-line-strong bg-surface transition-all focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/12">
       {/* 玩偶输入框趴件 */}
       {showMascotPerch && (
         <ComposerPerchMascot
@@ -454,7 +454,7 @@ export function ChatComposer({
       {/* @ 呼出知识库快选浮层 */}
       {mentionMatch && (
         <div className="popover-shadow absolute bottom-full left-4 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-1.5">
-          <div className="flex items-center justify-between px-3 py-1.5 text-[11.5px] text-muted">
+          <div className="flex items-center justify-between px-3 py-1.5 text-label text-muted">
             <span>选择要关联的知识库</span>
             <span>↑↓ 回车确认</span>
           </div>
@@ -466,7 +466,7 @@ export function ChatComposer({
                 onMouseEnter={() => setMentionIndex(idx)}
                 onClick={() => applyMentionKb(kb)}
                 className={cn(
-                  'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] transition-colors',
+                  'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-body transition-colors',
                   idx === mentionIndex
                     ? 'bg-active font-medium text-brand'
                     : 'text-secondary hover:bg-hover hover:text-ink',
@@ -476,7 +476,7 @@ export function ChatComposer({
                   <BookOpen size={14} className="shrink-0" />
                   <span className="truncate">{kb.name}</span>
                 </span>
-                <span className="shrink-0 text-[12px] tabular-nums text-muted">
+                <span className="shrink-0 text-label tabular-nums text-muted">
                   {kb.documentCount} 篇
                 </span>
               </button>
@@ -489,8 +489,8 @@ export function ChatComposer({
       {hasContextBar && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-4 py-2.5">
           {selectedKb && (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-subtle/80 py-1 pr-1.5 pl-1.5 text-[12.5px] text-ink">
-              <KnowledgeBaseIcon name={selectedKb.name} id={selectedKb.id} size="sm" className="!h-5 !w-5 !rounded-full" />
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-subtle/80 py-1 pr-1.5 pl-1.5 text-body-sm text-ink">
+              <KnowledgeBaseIcon name={selectedKb.name} id={selectedKb.id} icon={selectedKb.icon} size="sm" className="!h-5 !w-5 !rounded-full" />
               <span className="max-w-[160px] truncate font-medium">
                 {selectedKb.name}
               </span>
@@ -500,7 +500,7 @@ export function ChatComposer({
                 onClick={onToggleRagOnly}
                 title="开启后仅依据该知识库原文作答，防幻觉"
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] transition-colors',
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-label transition-colors',
                   ragOnly
                     ? 'bg-accent font-medium text-accent-fg'
                     : 'text-secondary hover:bg-hover hover:text-ink',
@@ -542,13 +542,13 @@ export function ChatComposer({
               ? 'alert'
               : 'status'
           }
-          className="px-4 pt-2.5 text-[12.5px] text-secondary"
+          className="px-4 pt-2.5 text-body-sm text-secondary"
         >
           {isTranscribingAudio ? '正在转写语音…' : audioFeedback}
         </p>
       )}
       {feedbackToShow && (
-        <p role="alert" className="px-4 pt-2.5 text-[12.5px] text-amber-600 dark:text-amber-400">
+        <p role="alert" className="px-4 pt-2.5 text-body-sm text-amber-600 dark:text-amber-400">
           {feedbackToShow}
         </p>
       )}
@@ -565,7 +565,7 @@ export function ChatComposer({
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="block max-h-[210px] min-h-[60px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-ink outline-none placeholder:text-muted"
+        className="block max-h-[210px] min-h-[60px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-body-lg leading-relaxed text-ink outline-none placeholder:text-muted"
       />
 
       {/* 精简两区底部工具栏 */}
@@ -581,7 +581,7 @@ export function ChatComposer({
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'kb' ? null : 'kb'))}
               className={cn(
-                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-body-sm transition-colors',
                 selectedKb
                   ? 'border-brand/30 bg-brand-soft font-medium text-brand'
                   : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
@@ -593,7 +593,7 @@ export function ChatComposer({
 
             {openMenu === 'kb' && (
               <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-1.5">
-                <div className="px-3 py-1.5 text-[12px] font-medium text-muted">
+                <div className="px-3 py-1.5 text-label font-medium text-muted">
                   选择检索范围（输入 @ 也可快速唤起）
                 </div>
                 <button
@@ -602,7 +602,7 @@ export function ChatComposer({
                     onSelectKnowledgeBase(null);
                     setOpenMenu(null);
                   }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
                 >
                   <span>自由对话（不关联知识库）</span>
                   {selectedKnowledgeBaseId === null && (
@@ -620,10 +620,10 @@ export function ChatComposer({
                           onSelectKnowledgeBase(kb.id);
                           setOpenMenu(null);
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
                       >
                         <span className="min-w-0 truncate">{kb.name}</span>
-                        <span className="flex shrink-0 items-center gap-1.5 text-[12px] tabular-nums text-muted">
+                        <span className="flex shrink-0 items-center gap-1.5 text-label tabular-nums text-muted">
                           <span>{kb.documentCount} 篇</span>
                           {isSelected && <Check size={14} className="text-brand" />}
                         </span>
@@ -641,7 +641,7 @@ export function ChatComposer({
             onClick={onToggleThinking}
             aria-pressed={enableThinking}
             className={cn(
-              'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+              'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-body-sm transition-colors',
               enableThinking
                 ? 'border-brand/30 bg-brand-soft font-medium text-brand'
                 : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
@@ -662,7 +662,7 @@ export function ChatComposer({
             <button
               type="button"
               className={cn(
-                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-body-sm transition-colors',
                 taskMode !== 'answer'
                   ? 'border-brand/30 bg-brand-soft font-medium text-brand'
                   : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
@@ -681,7 +681,7 @@ export function ChatComposer({
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
-              className="flex h-8.5 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+              className="flex h-8.5 items-center gap-1.5 rounded-full px-2.5 text-body-sm text-secondary transition-colors hover:bg-hover hover:text-ink"
             >
               <Sparkles size={13.5} className="text-brand" />
               <span className="max-w-[138px] truncate">
@@ -698,12 +698,12 @@ export function ChatComposer({
                     value={modelSearch}
                     onChange={(event) => setModelSearch(event.target.value)}
                     placeholder="搜索可用模型…"
-                    className="h-8.5 w-full rounded-xl border border-line bg-canvas px-3 text-[13px] text-ink outline-none focus:border-brand"
+                    className="h-8.5 w-full rounded-xl border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                   />
                 </div>
                 <div className="max-h-56 overflow-y-auto">
                   {filteredModels.length === 0 ? (
-                    <div className="px-3 py-3 text-[13px] text-muted">
+                    <div className="px-3 py-3 text-body-sm text-muted">
                       未拉取到模型列表，请检查端点设置
                     </div>
                   ) : (
@@ -715,7 +715,7 @@ export function ChatComposer({
                           onSelectModel(model.id);
                           setOpenMenu(null);
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-body-sm text-secondary transition-colors hover:bg-hover hover:text-ink"
                       >
                         <span className="min-w-0 truncate">{model.id}</span>
                         {selectedModel === model.id && (
@@ -732,7 +732,7 @@ export function ChatComposer({
                       setOpenMenu(null);
                       onOpenSettings();
                     }}
-                    className="w-full rounded-xl px-3 py-1.5 text-left text-[12.5px] text-brand transition-colors hover:bg-hover"
+                    className="w-full rounded-xl px-3 py-1.5 text-left text-body-sm text-brand transition-colors hover:bg-hover"
                   >
                     管理外部 API 与模型设置…
                   </button>
@@ -779,7 +779,7 @@ export function ChatComposer({
               className={cn(
                 'flex h-8.5 items-center justify-center rounded-full transition-colors disabled:opacity-50',
                 isRecordingAudio
-                  ? 'gap-1.5 bg-red-500/12 px-3 text-[12.5px] font-medium text-red-600'
+                  ? 'gap-1.5 bg-red-500/12 px-3 text-body-sm font-medium text-red-600'
                   : 'w-8.5 text-secondary hover:bg-hover hover:text-ink',
               )}
             >
@@ -814,7 +814,7 @@ export function ChatComposer({
               className={cn(
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all',
                 canSend
-                  ? 'bg-brand text-white shadow-[0_3px_10px_rgba(13,148,136,0.28)] hover:opacity-92 active:scale-95'
+                  ? 'bg-brand text-white shadow-accent hover:opacity-92 active:scale-95'
                   : 'cursor-not-allowed bg-subtle text-muted',
               )}
             >

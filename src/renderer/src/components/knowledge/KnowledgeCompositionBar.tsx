@@ -1,9 +1,9 @@
 import { cn } from '../../lib/cn';
-import type { KnowledgeDocument } from '../../types/workspace';
+import type { KnowledgeDocument, KnowledgeDocumentCategory } from '../../types/workspace';
 
-export type KnowledgeCategoryFilter = 'all' | 'document' | 'image' | 'media' | 'web_note';
+export type KnowledgeCategoryFilter = 'all' | KnowledgeDocumentCategory;
 
-export function classifyDocumentCategory(doc: KnowledgeDocument): Exclude<KnowledgeCategoryFilter, 'all'> {
+export function classifyDocumentCategory(doc: KnowledgeDocument): KnowledgeDocumentCategory {
   if (doc.sourceType === 'url' || doc.sourceType === 'note') return 'web_note';
   const mime = doc.mimeType.toLowerCase();
   if (mime.startsWith('image/')) return 'image';
@@ -80,7 +80,7 @@ export function KnowledgeCompositionBar({
           type="button"
           onClick={() => onChangeFilter('all')}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[12px] transition-colors',
+            'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-label transition-colors',
             activeFilter === 'all'
               ? 'bg-active font-medium text-ink'
               : 'text-muted hover:bg-hover hover:text-ink',
@@ -100,7 +100,7 @@ export function KnowledgeCompositionBar({
               disabled={count === 0 && !isSelected}
               onClick={() => onChangeFilter(isSelected ? 'all' : seg.id)}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[12px] transition-colors disabled:opacity-40',
+                'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-label transition-colors disabled:opacity-40',
                 isSelected
                   ? 'bg-active font-medium text-ink'
                   : 'text-secondary hover:bg-hover hover:text-ink',

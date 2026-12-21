@@ -3,14 +3,15 @@ import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import type { PostgresDrizzleDatabase } from '../database/postgres-drizzle.ts';
 import { documents, storageCleanupTasks, storageObjects } from '../database/schema/postgres.ts';
 import type { StorageObjectRecord } from './storage-object-types.ts';
+import { readPostgresDocumentSyncData } from './postgres-document-repository.ts';
 import type {
+  DocumentSourceReplacement,
   StorageObjectMigrationTarget,
   StorageObjectRepository,
   StorageObjectUpdate,
 } from './storage-object-repository.ts';
 import { appendPostgresSyncChange } from './postgres-sync-change.ts';
 
-type PostgresTransaction = Parameters<Parameters<PostgresDrizzleDatabase['transaction']>[0]>[0];
 type StorageObjectRow = typeof storageObjects.$inferSelect;
 
 function mapStorageObject(row: StorageObjectRow): StorageObjectRecord {
@@ -25,42 +26,6 @@ function mapStorageObject(row: StorageObjectRow): StorageObjectRecord {
     checksum: row.checksum,
     status: row.status as StorageObjectRecord['status'],
     ...(row.lastError ? { lastError: row.lastError } : {}),
-  };
-}
-
-async function readDocumentSyncData(transaction: PostgresTransaction, documentId: string): Promise<Record<string, string | number | { checksum: string; contentType: string; sizeBytes: number }>> {
-  const [row] = await transaction.select({
-    id: documents.id,
-    workspaceId: documents.workspaceId,
-    knowledgeBaseId: documents.knowledgeBaseId,
-    title: documents.title,
-    sourceType: documents.sourceType,
-    mimeType: documents.mimeType,
-    sizeBytes: documents.sizeBytes,
-    createdAt: documents.createdAt,
-    updatedAt: documents.updatedAt,
-    providerId: storageObjects.providerId,
-    objectKey: storageObjects.objectKey,
-    objectChecksum: storageObjects.checksum,
-    objectContentType: storageObjects.contentType,
-    objectSizeBytes: storageObjects.sizeBytes,
-    objectStatus: storageObjects.status,
-  }).from(documents).leftJoin(storageObjects, eq(storageObjects.documentId, documents.id))
-    .where(eq(documents.id, documentId)).limit(1);
-  if (!row || row.objectStatus !== 'ready' || !row.providerId || !row.objectKey || !/^[a-f0-9]{64}$/u.test(row.objectChecksum ?? '')) {
-    throw new Error(`文档尚无可同步的已校验存储对象：${documentId}`);
-  }
-  return {
-    id: row.id,
-    workspaceId: row.workspaceId,
-    knowledgeBaseId: row.knowledgeBaseId,
-    title: row.title,
-    sourceType: row.sourceType,
-    mimeType: row.mimeType,
-    sizeBytes: row.sizeBytes,
-    object: { checksum: row.objectChecksum!, contentType: row.objectContentType!, sizeBytes: row.objectSizeBytes! },
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
   };
 }
 
@@ -88,6 +53,17 @@ export class PostgresStorageObjectRepository implements StorageObjectRepository 
       return row ? mapStorageObject(row) : undefined;
     } catch (error) {
       throw new Error(`读取 PostgreSQL 存储对象失败：${documentId}`, { cause: error });
+    }
+  }
+
+  async findByChecksum(knowledgeBaseId: string, checksum: string): Promise<StorageObjectRecord | undefined> {
+    try {
+      const [row] = await this.database.select().from(storageObjects).where(and(
+        eq(storageObjects.knowledgeBaseId, knowledgeBaseId), eq(storageObjects.checksum, checksum), eq(storageObjects.status, 'ready'),
+      )).limit(1);
+      return row ? mapStorageObject(row) : undefined;
+    } catch (error) {
+      throw new Error(`按摘要读取 PostgreSQL 重复文档失败：${knowledgeBaseId}`, { cause: error });
     }
   }
 
@@ -145,7 +121,7 @@ export class PostgresStorageObjectRepository implements StorageObjectRepository 
             entityId: documentId,
             operation: 'upsert',
             updatedAt: timestamp,
-            data: await readDocumentSyncData(transaction, documentId),
+            data: await readPostgresDocumentSyncData(transaction, documentId),
           });
         }
       });
@@ -180,7 +156,7 @@ export class PostgresStorageObjectRepository implements StorageObjectRepository 
           entityId: current.documentId,
           operation: 'upsert',
           updatedAt: timestamp,
-          data: await readDocumentSyncData(transaction, current.documentId),
+          data: await readPostgresDocumentSyncData(transaction, current.documentId),
         });
         if (current.providerId !== target.providerId || current.objectKey !== target.objectKey) {
           await transaction.insert(storageCleanupTasks).values({
@@ -191,6 +167,82 @@ export class PostgresStorageObjectRepository implements StorageObjectRepository 
       });
     } catch (error) {
       throw new Error(`切换 PostgreSQL 存储对象位置失败：${id}`, { cause: error });
+    }
+  }
+
+  async replaceDocumentSource(input: DocumentSourceReplacement): Promise<void> {
+    try {
+      await this.database.transaction(async transaction => {
+        const [document] = await transaction.select({ workspaceId: documents.workspaceId, knowledgeBaseId: documents.knowledgeBaseId })
+          .from(documents).where(eq(documents.id, input.documentId)).for('update');
+        if (!document || document.knowledgeBaseId !== input.knowledgeBaseId) {
+          throw new Error(`待替换文档不存在或不属于目标知识库：${input.documentId}/${input.knowledgeBaseId}`);
+        }
+        const [current] = await transaction.select().from(storageObjects)
+          .where(eq(storageObjects.documentId, input.documentId)).for('update');
+        if (current && current.id !== input.storageObjectId) throw new Error(`文档原件引用已变化：${input.documentId}`);
+        const timestamp = new Date().toISOString();
+        await transaction.update(documents).set({
+          title: input.title,
+          sourceType: input.sourceType,
+          sourceUrl: input.sourceUrl ?? null,
+          mimeType: input.contentType,
+          rawContent: '',
+          parsedContent: input.parsedContent,
+          sizeBytes: input.sizeBytes,
+          chunkCount: 0,
+          status: 'processing',
+          errorMessage: null,
+          embeddingModel: null,
+          embeddingDimensions: null,
+          parserVersion: input.parserVersion,
+          summary: input.summary,
+          keywordsJson: JSON.stringify(input.keywords),
+          ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }),
+          chunkerVersion: null,
+          storageObjectId: input.storageObjectId,
+          updatedAt: timestamp,
+        }).where(eq(documents.id, input.documentId));
+        const objectValues = {
+          documentId: input.documentId,
+          knowledgeBaseId: input.knowledgeBaseId,
+          providerId: input.providerId,
+          objectKey: input.objectKey,
+          sizeBytes: input.sizeBytes,
+          contentType: input.contentType,
+          checksum: input.checksum,
+          status: 'ready',
+          lastError: null,
+          updatedAt: timestamp,
+        } as const;
+        if (current) {
+          await transaction.update(storageObjects).set(objectValues).where(eq(storageObjects.id, current.id));
+        } else {
+          await transaction.insert(storageObjects).values({
+            id: input.storageObjectId,
+            ...objectValues,
+            createdAt: timestamp,
+          });
+        }
+        if (current && (current.providerId !== input.providerId || current.objectKey !== input.objectKey)) {
+          await transaction.insert(storageCleanupTasks).values({
+            id: randomUUID(), providerId: current.providerId, objectKey: current.objectKey,
+            attempts: 0, nextAttemptAt: timestamp, createdAt: timestamp,
+          });
+        }
+        if (input.recordSyncChange !== false) {
+          await appendPostgresSyncChange(transaction, {
+            workspaceId: document.workspaceId,
+            entityType: 'document',
+            entityId: input.documentId,
+            operation: 'upsert',
+            updatedAt: timestamp,
+            data: await readPostgresDocumentSyncData(transaction, input.documentId),
+          });
+        }
+      });
+    } catch (error) {
+      throw new Error(`原子替换 PostgreSQL 文档正文和原件引用失败：${input.documentId}`, { cause: error });
     }
   }
 

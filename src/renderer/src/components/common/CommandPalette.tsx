@@ -318,17 +318,17 @@ export function CommandPalette({
               }
             }}
             placeholder="搜索知识库、对话、笔记或快捷操作..."
-            className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-muted"
+            className="w-full bg-transparent text-body text-ink outline-none placeholder:text-muted"
           />
-          <kbd className="rounded border border-line px-1.5 py-0.5 text-[11px] text-muted">
+          <kbd className="rounded border border-line px-1.5 py-0.5 text-caption text-muted">
             ESC
           </kbd>
         </div>
 
         <div id="command-palette-results" role="listbox" aria-label="快速跳转结果" className="max-h-[360px] overflow-y-auto p-2">
-          {threadSearchError && <p role="status" className="px-2 py-1.5 text-[12px] text-amber-700 dark:text-amber-300">{threadSearchError}</p>}
+          {threadSearchError && <p role="status" className="px-2 py-1.5 text-label text-amber-700 dark:text-amber-300">{threadSearchError}</p>}
           {items.length === 0 ? (
-            <div className="py-10 text-center text-[13px] text-muted">
+            <div className="py-10 text-center text-body-sm text-muted">
               {isSearchingThreads ? '正在搜索…' : threadSearchError ? '暂时无法搜索对话' : '没有匹配的项目'}
             </div>
           ) : (
@@ -344,11 +344,11 @@ export function CommandPalette({
                   aria-selected={activeIndex === index}
                   onMouseEnter={() => setSelectedIndex(index)}
                   onClick={item.onRun}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] transition-colors ${activeIndex === index ? 'bg-hover text-ink' : 'text-secondary hover:bg-hover hover:text-ink'}`}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-body transition-colors ${activeIndex === index ? 'bg-hover text-ink' : 'text-secondary hover:bg-hover hover:text-ink'}`}
                 >
                   <Icon size={15} strokeWidth={1.8} className="shrink-0 text-muted" />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  <span className="shrink-0 text-[11px] text-muted">
+                  <span className="shrink-0 text-caption text-muted">
                     {item.hint || item.group}
                   </span>
                 </button>

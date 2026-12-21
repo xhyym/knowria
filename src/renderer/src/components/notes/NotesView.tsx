@@ -7,6 +7,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Button, Select } from 'tdesign-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
+import { confirmAction } from '../ui/ConfirmDialogHost';
 import type { KnowledgeBase, NoteItem, NoteSummary } from '../../types/workspace';
 import type { Editor } from '@tiptap/react';
 
@@ -176,9 +177,14 @@ export function NotesView({
 
   useEffect(() => setNotePage(0), [noteSearch]);
 
-  const confirmDiscardChanges = (action: string): boolean => {
+  const confirmDiscardChanges = async (action: string): Promise<boolean> => {
     if (!isDirty) return true;
-    return window.confirm(`当前笔记有未保存的修改，${action}后会丢弃这些修改。继续吗？`);
+    return confirmAction({
+      title: `放弃未保存的修改？`,
+      description: `当前笔记有未保存的修改，${action}后会丢弃这些修改。`,
+      confirmText: '继续',
+      danger: false,
+    });
   };
 
   useEffect(() => {
@@ -223,7 +229,7 @@ export function NotesView({
   };
 
   const handleCreateNote = async () => {
-    if (!canWrite || !confirmDiscardChanges('新建笔记')) return;
+    if (!canWrite || !(await confirmDiscardChanges('新建笔记'))) return;
     try {
       const created = await api.createNote({
         title: '未命名笔记',
@@ -257,8 +263,14 @@ export function NotesView({
   };
 
   const handleOpenMarkdownPicker = (): void => {
-    if (!canWrite || !confirmDiscardChanges('导入 Markdown')) return;
-    markdownFileInputRef.current?.click();
+    if (!canWrite) return;
+    if (!isDirty) {
+      markdownFileInputRef.current?.click();
+      return;
+    }
+    void confirmDiscardChanges('导入 Markdown').then((confirmed) => {
+      if (confirmed) markdownFileInputRef.current?.click();
+    });
   };
 
   const handleExportMarkdown = (): void => {
@@ -298,10 +310,16 @@ export function NotesView({
 
   const handleDelete = async (noteId: string) => {
     if (!canWrite) return;
-    const confirmationMessage = noteId === activeNote?.id && isDirty
-      ? '当前笔记有未保存的修改，删除后无法恢复。确定删除吗？'
-      : '删除后无法恢复，确定删除这篇笔记吗？';
-    if (!window.confirm(confirmationMessage)) return;
+    const isDirtyCurrent = noteId === activeNote?.id && isDirty;
+    const confirmed = await confirmAction({
+      title: '删除这篇笔记？',
+      description: isDirtyCurrent
+        ? '当前笔记有未保存的修改，删除后无法恢复。'
+        : '删除后该笔记无法恢复。',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.deleteNote(noteId);
       await refreshNoteData();
@@ -342,8 +360,8 @@ export function NotesView({
     }
   };
 
-  const handleSelectNote = (noteId: string | null): void => {
-    if (noteId === activeNote?.id || !confirmDiscardChanges('切换笔记')) return;
+  const handleSelectNote = async (noteId: string | null): Promise<void> => {
+    if (noteId === activeNote?.id || !(await confirmDiscardChanges('切换笔记'))) return;
     setOpenedNoteId(noteId);
     onSelectNote(noteId);
   };
@@ -353,7 +371,7 @@ export function NotesView({
       {/* 左侧笔记列表 */}
       <div className="flex max-h-[240px] w-full shrink-0 flex-col border-b border-line bg-sidebar/40 md:max-h-none md:w-[256px] md:border-r md:border-b-0">
           <div className="flex items-center justify-between border-b border-line px-3.5 py-3">
-          <span className="text-[12.5px] font-medium text-ink">全部笔记</span>
+          <span className="text-body-sm font-medium text-ink">全部笔记</span>
           <div className="flex items-center gap-1">
             {canWrite && <>
               <input ref={markdownFileInputRef} type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" className="hidden" onChange={(event) => void handleImportMarkdown(event)} />
@@ -361,7 +379,7 @@ export function NotesView({
               <button
               type="button"
               onClick={() => void handleCreateNote()}
-              className="flex h-7 items-center gap-1 rounded-md border border-line-strong bg-surface px-2 text-[12px] text-ink transition-colors hover:bg-hover"
+              className="flex h-7 items-center gap-1 rounded-md border border-line-strong bg-surface px-2 text-label text-ink transition-colors hover:bg-hover"
               >
               <Plus size={13} />
               <span>新建</span>
@@ -379,22 +397,22 @@ export function NotesView({
               onChange={(event) => setNoteSearch(event.target.value)}
               placeholder="搜索笔记标题和正文"
               aria-label="搜索笔记标题和正文"
-              className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-2 text-[11.5px] text-ink outline-none transition-colors focus:border-line-strong"
+              className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-2 text-label text-ink outline-none transition-colors focus:border-line-strong"
             />
           </label>
         )}
 
         <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
           {isLoadingNotes ? (
-            <div role="status" className="flex items-center justify-center gap-2 px-3 py-8 text-[12px] text-muted"><Loader2 size={13} className="animate-spin" />正在读取笔记列表</div>
+            <div role="status" className="flex items-center justify-center gap-2 px-3 py-8 text-label text-muted"><Loader2 size={13} className="animate-spin" />正在读取笔记列表</div>
           ) : notesError ? (
-            <div role="alert" className="px-3 py-8 text-center text-[11.5px] leading-5 text-red-700"><p>{notesError}</p><button type="button" onClick={() => setNotePageRefresh(value => value + 1)} className="mt-2 rounded-md px-2 py-1 font-medium hover:bg-red-500/10">重试</button></div>
+            <div role="alert" className="px-3 py-8 text-center text-label leading-5 text-red-700"><p>{notesError}</p><button type="button" onClick={() => setNotePageRefresh(value => value + 1)} className="mt-2 rounded-md px-2 py-1 font-medium hover:bg-red-500/10">重试</button></div>
           ) : noteTotal === 0 && !noteSearch.trim() ? (
-            <div className="px-3 py-8 text-center text-[12px] text-muted">
+            <div className="px-3 py-8 text-center text-label text-muted">
               暂无笔记，可新建或在对话中一键「存为笔记」
             </div>
           ) : noteSummaries.length === 0 ? (
-            <div className="px-3 py-8 text-center text-[12px] text-muted">
+            <div className="px-3 py-8 text-center text-label text-muted">
               <p>没有找到匹配的笔记</p>
               <button type="button" onClick={() => setNoteSearch('')} className="mt-2 rounded-md px-2 py-1 text-secondary transition-colors hover:bg-hover hover:text-ink">清除搜索</button>
             </div>
@@ -413,16 +431,16 @@ export function NotesView({
                 >
                   <button
                     type="button"
-                    onClick={() => handleSelectNote(note.id)}
+                    onClick={() => void handleSelectNote(note.id)}
                     className="min-w-0 flex-1 text-left"
                   >
                     <div className="flex items-center gap-1.5">
                       <FileText size={13.5} className="shrink-0 text-muted" />
-                      <span className="truncate text-[13px] font-medium">
+                      <span className="truncate text-body-sm font-medium">
                         {note.title || '未命名笔记'}
                       </span>
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11.5px] text-muted">
+                    <p className="mt-1 line-clamp-2 text-label text-muted">
                       {note.contentPreview || '空白笔记'}
                     </p>
                   </button>
@@ -441,7 +459,7 @@ export function NotesView({
         </div>
         {noteTotal > 0 && (
           <nav aria-label="笔记分页" className="flex items-center justify-between border-t border-line px-3 py-2">
-            <span className="text-[10.5px] tabular-nums text-muted">{noteTotal} 篇 · {notePage + 1}/{notePageCount}</span>
+            <span className="text-micro tabular-nums text-muted">{noteTotal} 篇 · {notePage + 1}/{notePageCount}</span>
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => setNotePage(page => Math.max(0, page - 1))} disabled={notePage === 0} aria-label="上一页笔记" className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"><ChevronLeft size={14} /></button>
               <button type="button" onClick={() => setNotePage(page => Math.min(notePageCount - 1, page + 1))} disabled={notePage >= notePageCount - 1} aria-label="下一页笔记" className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"><ChevronRight size={14} /></button>
@@ -455,9 +473,9 @@ export function NotesView({
         <div className="flex min-w-0 flex-1 flex-col bg-canvas">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-6 py-2.5">
             <div className="flex items-center gap-2">
-              {isDirty && canWrite && <span className="text-[11.5px] text-amber-700 dark:text-amber-300">有未保存的修改</span>}
+              {isDirty && canWrite && <span className="text-label text-amber-700 dark:text-amber-300">有未保存的修改</span>}
               {toast && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-subtle px-2.5 py-1 text-[12px] text-ink">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-subtle px-2.5 py-1 text-label text-ink">
                   <Check size={13} className="text-status" />
                   {toast}
                 </span>
@@ -505,7 +523,7 @@ export function NotesView({
                 type="button"
                 disabled={isSaving}
                 onClick={() => void handleSave()}
-                className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[12.5px] font-medium text-accent-fg disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-body-sm font-medium text-accent-fg disabled:opacity-50"
               >
                 {isSaving && <Loader2 size={13} className="animate-spin" />}
                 <span>保存</span>
@@ -520,28 +538,28 @@ export function NotesView({
                 onChange={(event) => setTitleDraft(event.target.value)}
                 placeholder="输入笔记标题..."
                 readOnly={!canWrite}
-                className="w-full bg-transparent text-[24px] font-semibold tracking-[-0.02em] text-ink outline-none placeholder:text-muted"
+                className="w-full bg-transparent text-display-sm font-semibold tracking-[-0.02em] text-ink outline-none placeholder:text-muted"
               />
-              <div className="note-editor mt-5 min-h-[420px] flex-1 rounded-xl border border-line bg-surface px-4 py-3 text-[14px] leading-7 text-ink/90">
+              <div className="note-editor mt-5 min-h-[420px] flex-1 rounded-xl border border-line bg-surface px-4 py-3 text-body leading-7 text-ink/90">
                 {canWrite && <NoteFormattingToolbar editor={editor} />}
                 <div className="my-2 h-px bg-line" />
                 <EditorContent editor={editor} />
-                {!contentDraft.trim() && <p className="pointer-events-none mt-3 text-[13px] text-muted">{canWrite ? '开始记录想法，或整理 Markdown 知识笔记…' : '这篇笔记暂无正文'}</p>}
+                {!contentDraft.trim() && <p className="pointer-events-none mt-3 text-body-sm text-muted">{canWrite ? '开始记录想法，或整理 Markdown 知识笔记…' : '这篇笔记暂无正文'}</p>}
               </div>
             </div>
           </div>
         </div>
       ) : isLoadingActiveNote ? (
-        <div role="status" className="flex flex-1 items-center justify-center gap-2 bg-canvas text-[13px] text-muted"><Loader2 size={15} className="animate-spin" />正在读取笔记正文</div>
+        <div role="status" className="flex flex-1 items-center justify-center gap-2 bg-canvas text-body-sm text-muted"><Loader2 size={15} className="animate-spin" />正在读取笔记正文</div>
       ) : activeNoteError ? (
-        <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-2 bg-canvas px-6 text-center"><p className="text-[13px] text-red-700">{activeNoteError}</p><button type="button" onClick={() => { setLoadedNote(null); setNotePageRefresh(value => value + 1); }} className="rounded-md px-3 py-1.5 text-[12px] text-secondary hover:bg-hover">重新读取</button></div>
+        <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-2 bg-canvas px-6 text-center"><p className="text-body-sm text-red-700">{activeNoteError}</p><button type="button" onClick={() => { setLoadedNote(null); setNotePageRefresh(value => value + 1); }} className="rounded-md px-3 py-1.5 text-label text-secondary hover:bg-hover">重新读取</button></div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-canvas">
-          <p className="text-[14px] text-muted">还没有选中的笔记</p>
+          <p className="text-body text-muted">还没有选中的笔记</p>
           {canWrite && <button
             type="button"
             onClick={() => void handleCreateNote()}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg"
+            className="flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-body-sm font-medium text-accent-fg"
           >
             <Plus size={14} />
             <span>新建第一篇笔记</span>

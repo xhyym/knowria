@@ -483,14 +483,14 @@ function MindMapBuildingCanvas({
             </svg>
           </div>
 
-          <div className="flex min-w-0 items-center gap-2 text-[12.5px]">
+          <div className="flex min-w-0 items-center gap-2 text-body-sm">
             <span className="truncate font-medium text-ink">{statusLine}</span>
             {liveProgress?.model && (
-              <span className="hidden rounded bg-subtle px-1.5 py-0.5 font-mono text-[10.5px] text-muted md:inline">
+              <span className="hidden rounded bg-subtle px-1.5 py-0.5 font-mono text-micro text-muted md:inline">
                 {liveProgress.model}
               </span>
             )}
-            <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">
+            <span className="shrink-0 font-mono text-caption tabular-nums text-muted">
               {elapsedSec}s
             </span>
           </div>
@@ -498,7 +498,7 @@ function MindMapBuildingCanvas({
 
         {/* 右侧：无边框极简步骤链 + 百分比 + 取消 */}
         <div className="flex shrink-0 items-center gap-3">
-          <div className="hidden items-center gap-1.5 text-[11.5px] xl:flex">
+          <div className="hidden items-center gap-1.5 text-label xl:flex">
             {stages.map((stage, idx) => {
               const done = idx < activeStageIndex;
               const current = idx === activeStageIndex;
@@ -539,7 +539,7 @@ function MindMapBuildingCanvas({
             })}
           </div>
 
-          <span className="font-mono text-[11.5px] font-medium tabular-nums text-secondary">
+          <span className="font-mono text-label font-medium tabular-nums text-secondary">
             {clampedPercent}%
           </span>
 
@@ -547,7 +547,7 @@ function MindMapBuildingCanvas({
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex h-6.5 items-center gap-1 rounded-md px-2 text-[11.5px] text-muted transition-colors hover:bg-hover hover:text-ink"
+              className="inline-flex h-6.5 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <X size={12.5} />
               <span>取消</span>
@@ -585,7 +585,7 @@ function MindMapBuildingCanvas({
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mx-auto mb-5 flex w-full max-w-[1040px] items-center gap-2 rounded-xl border border-line bg-surface/90 px-3.5 py-2 text-[12px] shadow-xs backdrop-blur-sm"
+            className="mx-auto mb-5 flex w-full max-w-[1040px] items-center gap-2 rounded-xl border border-line bg-surface/90 px-3.5 py-2 text-label shadow-xs backdrop-blur-sm"
           >
             <Sparkles size={13} className="shrink-0 text-secondary" />
             <span className="shrink-0 font-medium text-muted">核心脉络</span>
@@ -599,10 +599,10 @@ function MindMapBuildingCanvas({
             <div className="flex w-full shrink-0 items-center gap-3 rounded-2xl border border-line-strong bg-surface px-4 py-3.5 shadow-sm lg:w-[252px]">
               {iconNode}
               <div className="min-w-0 flex-1">
-                <div className="line-clamp-2 text-[13.5px] font-semibold text-ink" title={title}>
+                <div className="line-clamp-2 text-body font-semibold text-ink" title={title}>
                   {title}
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
+                <div className="mt-1 flex items-center gap-1.5 text-caption tabular-nums text-muted">
                   <Loader2 size={11} className="animate-spin text-secondary" />
                   <span>
                     已提炼 {liveBranches.length} 模块 · {totalDiscoveredCount} 节点
@@ -658,8 +658,8 @@ function MindMapBuildingCanvas({
                   >
                     <div className="flex items-center gap-2">
                       <span className={cn('h-2 w-2 shrink-0 rounded-full', palette.dot)} />
-                      <span className="text-[13px] font-semibold text-ink">{branch.title}</span>
-                      <span className="ml-auto font-mono text-[10.5px] tabular-nums text-muted">
+                      <span className="text-body-sm font-semibold text-ink">{branch.title}</span>
+                      <span className="ml-auto font-mono text-micro tabular-nums text-muted">
                         #{idx + 1}
                       </span>
                     </div>
@@ -672,7 +672,7 @@ function MindMapBuildingCanvas({
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             transition={{ duration: 0.18 }}
-                            className="inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11.5px] text-secondary"
+                            className="inline-flex items-center rounded-lg border border-line bg-canvas px-2.5 py-1 text-label text-secondary"
                           >
                             {sub}
                           </motion.span>
@@ -684,7 +684,7 @@ function MindMapBuildingCanvas({
               })}
 
               {/* 仍在流式输出时的轻量状态提示 */}
-              <div className="flex items-center gap-2 px-1 py-1 text-[11.5px] text-muted">
+              <div className="flex items-center gap-2 px-1 py-1 text-label text-muted">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink/60" />
                 <span>
                   {liveProgress?.stage === 'saving'
@@ -750,10 +750,10 @@ function MindMapBuildingCanvas({
             <div className="absolute top-[168px] left-5 flex h-[76px] w-[232px] items-center gap-3 rounded-2xl border border-ink/25 bg-surface px-3.5 shadow-sm">
               {iconNode}
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-semibold text-ink" title={title}>
+                <div className="truncate text-body-sm font-semibold text-ink" title={title}>
                   {title}
                 </div>
-                <div className="mt-0.5 truncate text-[11px] text-muted">
+                <div className="mt-0.5 truncate text-caption text-muted">
                   {liveProgress?.inputChars
                     ? `已载入 ${liveProgress.inputChars} 字符，等待首字…`
                     : subtitle}
@@ -1052,8 +1052,8 @@ export function KnowledgeMindMapView({
               </div>
             </div>
           </div>
-          <h3 className="text-[15.5px] font-semibold text-ink">还没有可拆解的资料</h3>
-          <p className="mt-1.5 max-w-[360px] text-[12.5px] leading-5 text-muted">
+          <h3 className="text-heading-sm font-semibold text-ink">还没有可拆解的资料</h3>
+          <p className="mt-1.5 max-w-[360px] text-body-sm leading-5 text-muted">
             上传并完成索引后，即可为每篇文档生成深度思维导图，并可查看整库主题概览。
           </p>
         </div>
@@ -1068,7 +1068,7 @@ export function KnowledgeMindMapView({
             mode="kb"
             title={knowledgeBase.name}
             subtitle={`正在归纳 ${readyDocs.length} 篇资料的主题脉络…`}
-            iconNode={<KnowledgeBaseIcon name={knowledgeBase.name} id={knowledgeBase.id} size="md" />}
+            iconNode={<KnowledgeBaseIcon name={knowledgeBase.name} id={knowledgeBase.id} icon={knowledgeBase.icon} size="md" />}
             liveProgress={kbGenerationProgress}
             onCancel={onCancelKbMindMap}
           />
@@ -1077,7 +1077,7 @@ export function KnowledgeMindMapView({
 
       if (isLoadingKbMindMap) {
         return (
-          <div className="flex flex-1 items-center justify-center gap-2 text-[13px] text-muted">
+          <div className="flex flex-1 items-center justify-center gap-2 text-body-sm text-muted">
             <Loader2 size={15} className="animate-spin" />
             <span>正在读取整库概览导图…</span>
           </div>
@@ -1107,15 +1107,15 @@ export function KnowledgeMindMapView({
               </div>
             </div>
 
-            <h3 className="text-[15.5px] font-semibold text-ink">整库主题概览导图</h3>
-            <p className="mt-1.5 max-w-[400px] text-[12.5px] leading-5 text-muted">
+            <h3 className="text-heading-sm font-semibold text-ink">整库主题概览导图</h3>
+            <p className="mt-1.5 max-w-[400px] text-body-sm leading-5 text-muted">
               跨文档归纳「{knowledgeBase.name}」的 {readyDocs.length} 份资料主题脉络；点击左侧具体文档则可查看单篇文档的深度章节拆解。
             </p>
 
             {kbGenerationError && (
               <div
                 role="alert"
-                className="mt-4 inline-flex max-w-[460px] items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3.5 py-2 text-left text-[12px] text-red-700 dark:text-red-300"
+                className="mt-4 inline-flex max-w-[460px] items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3.5 py-2 text-left text-label text-red-700 dark:text-red-300"
               >
                 <AlertCircle size={14} className="shrink-0" />
                 <span>{kbGenerationError}</span>
@@ -1126,7 +1126,7 @@ export function KnowledgeMindMapView({
               <button
                 type="button"
                 onClick={onGenerateKbMindMap}
-                className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-opacity hover:opacity-90"
+                className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-body-sm font-medium text-accent-fg transition-opacity hover:opacity-90"
               >
                 <Sparkles size={14} />
                 <span>生成整库概览导图</span>
@@ -1150,18 +1150,18 @@ export function KnowledgeMindMapView({
               >
                 {sidebarOpen ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
               </button>
-              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+              <span className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-ink">
                 <Sparkles size={13.5} />
                 <span>整库概览</span>
               </span>
-              <span className="max-w-[420px] truncate text-[12px] text-secondary" title={kbMindMap.summary}>
+              <span className="max-w-[420px] truncate text-label text-secondary" title={kbMindMap.summary}>
                 {kbMindMap.summary}
               </span>
-              <span className="rounded-md bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-muted">
+              <span className="rounded-md bg-subtle px-1.5 py-0.5 font-mono text-caption text-muted">
                 {kbMindMap.model}
               </span>
               {isKbStale && (
-                <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-caption font-medium text-amber-700 dark:text-amber-300">
                   资料有更新，可重新生成
                 </span>
               )}
@@ -1172,7 +1172,7 @@ export function KnowledgeMindMapView({
                 type="button"
                 onClick={handleOpenExportDialog}
                 title="导出完整思维导图为 PNG / JPG 图片"
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-[12px] text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-label text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
               >
                 <Download size={12.5} />
                 <span>导出图片</span>
@@ -1181,7 +1181,7 @@ export function KnowledgeMindMapView({
                 <button
                   type="button"
                   onClick={onGenerateKbMindMap}
-                  className="mr-1 inline-flex h-7 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-hover"
+                  className="mr-1 inline-flex h-7 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-label font-medium text-ink transition-colors hover:bg-hover"
                 >
                   <RefreshCw size={12.5} />
                   <span>重新生成</span>
@@ -1195,7 +1195,7 @@ export function KnowledgeMindMapView({
               >
                 <Minus size={13} />
               </button>
-              <span className="min-w-[42px] text-center font-mono text-[11.5px] tabular-nums text-secondary">
+              <span className="min-w-[42px] text-center font-mono text-label tabular-nums text-secondary">
                 {Math.round(zoom * 100)}%
               </span>
               <button
@@ -1213,7 +1213,7 @@ export function KnowledgeMindMapView({
                   setPan({ x: 0, y: 0 });
                 }}
                 title="复位视图"
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-[11.5px] text-secondary hover:bg-hover hover:text-ink"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-label text-secondary hover:bg-hover hover:text-ink"
               >
                 <Maximize2 size={12} />
                 <span>复位</span>
@@ -1224,7 +1224,7 @@ export function KnowledgeMindMapView({
           {kbGenerationError && (
             <div
               role="alert"
-              className="border-b border-red-500/20 bg-red-500/[0.06] px-4 py-2 text-[12px] text-red-700 dark:text-red-300"
+              className="border-b border-red-500/20 bg-red-500/[0.06] px-4 py-2 text-label text-red-700 dark:text-red-300"
             >
               上次重新生成失败：{kbGenerationError}（当前仍展示已缓存导图）
             </div>
@@ -1290,10 +1290,10 @@ export function KnowledgeMindMapView({
                 style={{ left: ROOT_X, top: kbLayout.rootY, width: ROOT_W, height: ROOT_H }}
                 className="absolute flex items-center gap-3 rounded-2xl border border-line-strong bg-surface px-4 shadow-sm"
               >
-                <KnowledgeBaseIcon name={knowledgeBase.name} id={knowledgeBase.id} size="md" />
+                <KnowledgeBaseIcon name={knowledgeBase.name} id={knowledgeBase.id} icon={knowledgeBase.icon} size="md" />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14px] font-semibold text-ink">{knowledgeBase.name}</div>
-                  <div className="mt-0.5 text-[11.5px] tabular-nums text-muted">
+                  <div className="truncate text-body font-semibold text-ink">{knowledgeBase.name}</div>
+                  <div className="mt-0.5 text-label tabular-nums text-muted">
                     {kbMindMap.topics.length} 个主题 · {readyDocs.length} 篇资料
                   </div>
                 </div>
@@ -1321,10 +1321,10 @@ export function KnowledgeMindMapView({
                         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                       >
                         <span className={cn('h-2 w-2 shrink-0 rounded-full', branch.palette.dot)} />
-                        <span className="truncate text-[13px] font-semibold text-ink">
+                        <span className="truncate text-body-sm font-semibold text-ink">
                           {branch.topic.title}
                         </span>
-                        <span className="shrink-0 rounded-full bg-subtle px-1.5 py-0.5 text-[10.5px] tabular-nums text-secondary">
+                        <span className="shrink-0 rounded-full bg-subtle px-1.5 py-0.5 text-micro tabular-nums text-secondary">
                           {branch.leaves.length}
                         </span>
                         {branch.collapsed ? (
@@ -1342,14 +1342,14 @@ export function KnowledgeMindMapView({
                           )
                         }
                         title="围绕此主题向 AI 提问"
-                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted opacity-0 transition-all group-hover:opacity-100 hover:bg-canvas hover:text-ink"
+                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-caption text-muted opacity-0 transition-all group-hover:opacity-100 hover:bg-canvas hover:text-ink"
                       >
                         <MessageSquare size={11.5} />
                         <span>问问</span>
                       </button>
                     </div>
                     {branch.topic.summary && (
-                      <div className="mt-0.5 line-clamp-1 text-[11px] text-muted">
+                      <div className="mt-0.5 line-clamp-1 text-caption text-muted">
                         {branch.topic.summary}
                       </div>
                     )}
@@ -1381,10 +1381,10 @@ export function KnowledgeMindMapView({
                             size={20}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-[12px] font-medium text-ink">
+                            <div className="truncate text-label font-medium text-ink">
                               {leaf.doc.title}
                             </div>
-                            <div className="truncate text-[10.5px] text-muted">
+                            <div className="truncate text-micro text-muted">
                               {leaf.subtopicTitle ? `${leaf.subtopicTitle} · ` : ''}
                               {leaf.doc.chunkCount} 切片
                             </div>
@@ -1414,7 +1414,7 @@ export function KnowledgeMindMapView({
     if (!activeDoc) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
-          <p className="text-[13.5px] font-medium text-ink">请从左侧选择一篇文档查看思维导图</p>
+          <p className="text-body font-medium text-ink">请从左侧选择一篇文档查看思维导图</p>
         </div>
       );
     }
@@ -1428,8 +1428,8 @@ export function KnowledgeMindMapView({
             title={activeDoc.title}
             size={36}
           />
-          <h3 className="mt-3 text-[15px] font-semibold text-ink">{activeDoc.title}</h3>
-          <p className="mt-1.5 text-[12.5px] text-muted">
+          <h3 className="mt-3 text-body-lg font-semibold text-ink">{activeDoc.title}</h3>
+          <p className="mt-1.5 text-body-sm text-muted">
             {activeDoc.status === 'error'
               ? '该文档解析失败，无法生成知识导图。'
               : '该文档正在索引中，完成后将自动支持生成导图。'}
@@ -1460,7 +1460,7 @@ export function KnowledgeMindMapView({
 
     if (isLoadingActiveDoc) {
       return (
-        <div className="flex flex-1 items-center justify-center gap-2 text-[13px] text-muted">
+        <div className="flex flex-1 items-center justify-center gap-2 text-body-sm text-muted">
           <Loader2 size={15} className="animate-spin" />
           <span>正在加载《{activeDoc.title}》的知识导图…</span>
         </div>
@@ -1476,15 +1476,15 @@ export function KnowledgeMindMapView({
             title={activeDoc.title}
             size={38}
           />
-          <h3 className="mt-3.5 text-[15.5px] font-semibold text-ink">{activeDoc.title}</h3>
-          <p className="mt-1.5 max-w-[380px] text-[12.5px] leading-5 text-muted">
+          <h3 className="mt-3.5 text-heading-sm font-semibold text-ink">{activeDoc.title}</h3>
+          <p className="mt-1.5 max-w-[380px] text-body-sm leading-5 text-muted">
             将整篇文档拆解为多层级知识脉络，支持点击节点直接溯源原文切片与追问。
           </p>
 
           {activeDocError && (
             <div
               role="alert"
-              className="mt-4 inline-flex max-w-[460px] items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3.5 py-2 text-left text-[12px] text-red-700 dark:text-red-300"
+              className="mt-4 inline-flex max-w-[460px] items-center gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.06] px-3.5 py-2 text-left text-label text-red-700 dark:text-red-300"
             >
               <AlertCircle size={14} className="shrink-0" />
               <span>{activeDocError}</span>
@@ -1495,7 +1495,7 @@ export function KnowledgeMindMapView({
             <button
               type="button"
               onClick={() => onGenerateDocMindMap(activeDoc.id)}
-              className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-opacity hover:opacity-90"
+              className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-body-sm font-medium text-accent-fg transition-opacity hover:opacity-90"
             >
               <Sparkles size={14} />
               <span>{activeDocError ? '重试生成导图' : '生成文档知识导图'}</span>
@@ -1527,17 +1527,17 @@ export function KnowledgeMindMapView({
               title={activeDoc.title}
               size={20}
             />
-            <span className="max-w-[220px] truncate text-[13px] font-semibold text-ink" title={activeDoc.title}>
+            <span className="max-w-[220px] truncate text-body-sm font-semibold text-ink" title={activeDoc.title}>
               {activeDocMindMap.rootTitle || activeDoc.title}
             </span>
-            <span className="hidden max-w-[360px] truncate text-[12px] text-secondary xl:inline" title={activeDocMindMap.summary}>
+            <span className="hidden max-w-[360px] truncate text-label text-secondary xl:inline" title={activeDocMindMap.summary}>
               {activeDocMindMap.summary}
             </span>
-            <span className="rounded-md bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-muted">
+            <span className="rounded-md bg-subtle px-1.5 py-0.5 font-mono text-caption text-muted">
               {activeDocMindMap.model}
             </span>
             {isDocStale && (
-              <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+              <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-caption font-medium text-amber-700 dark:text-amber-300">
                 文档已更新
               </span>
             )}
@@ -1548,7 +1548,7 @@ export function KnowledgeMindMapView({
               type="button"
               onClick={handleOpenExportDialog}
               title="导出完整思维导图为 PNG / JPG 图片"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-[12px] text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-label text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
             >
               <Download size={12.5} />
               <span>导出图片</span>
@@ -1557,7 +1557,7 @@ export function KnowledgeMindMapView({
             <button
               type="button"
               onClick={() => onSelectDoc(activeDoc.id)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-[12px] text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2.5 text-label text-secondary transition-colors hover:border-line-strong hover:bg-hover hover:text-ink"
             >
               <Layers size={12.5} />
               <span>原文切片</span>
@@ -1566,7 +1566,7 @@ export function KnowledgeMindMapView({
             <button
               type="button"
               onClick={toggleCollapseAll}
-              className="hidden h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-[11.5px] text-secondary transition-colors hover:bg-hover hover:text-ink sm:inline-flex"
+              className="hidden h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-label text-secondary transition-colors hover:bg-hover hover:text-ink sm:inline-flex"
             >
               <span>{hasCollapsed ? '全部展开' : '收起细节'}</span>
             </button>
@@ -1575,7 +1575,7 @@ export function KnowledgeMindMapView({
               <button
                 type="button"
                 onClick={() => onGenerateDocMindMap(activeDoc.id)}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-[12px] font-medium text-ink transition-colors hover:bg-hover"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-label font-medium text-ink transition-colors hover:bg-hover"
               >
                 <RefreshCw size={12.5} />
                 <span>重新生成</span>
@@ -1590,7 +1590,7 @@ export function KnowledgeMindMapView({
             >
               <Minus size={13} />
             </button>
-            <span className="min-w-[42px] text-center font-mono text-[11.5px] tabular-nums text-secondary">
+            <span className="min-w-[42px] text-center font-mono text-label tabular-nums text-secondary">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -1608,7 +1608,7 @@ export function KnowledgeMindMapView({
                 setPan({ x: 0, y: 0 });
               }}
               title="复位视图"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-[11.5px] text-secondary hover:bg-hover hover:text-ink"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-label text-secondary hover:bg-hover hover:text-ink"
             >
               <Maximize2 size={12} />
               <span>复位</span>
@@ -1619,7 +1619,7 @@ export function KnowledgeMindMapView({
         {activeDocError && (
           <div
             role="alert"
-            className="border-b border-red-500/20 bg-red-500/[0.06] px-4 py-2 text-[12px] text-red-700 dark:text-red-300"
+            className="border-b border-red-500/20 bg-red-500/[0.06] px-4 py-2 text-label text-red-700 dark:text-red-300"
           >
             上次重新生成失败：{activeDocError}（当前仍展示已缓存导图）
           </div>
@@ -1687,10 +1687,10 @@ export function KnowledgeMindMapView({
                   className="mt-0.5"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="line-clamp-2 text-[13.5px] leading-snug font-semibold text-ink">
+                  <div className="line-clamp-2 text-body leading-snug font-semibold text-ink">
                     {activeDocMindMap.rootTitle || activeDoc.title}
                   </div>
-                  <div className="mt-1 text-[11px] tabular-nums text-muted">
+                  <div className="mt-1 text-caption tabular-nums text-muted">
                     {activeDocMindMap.nodes.length} 大模块 · {activeDoc.chunkCount} 切片
                   </div>
                 </div>
@@ -1745,10 +1745,10 @@ export function KnowledgeMindMapView({
                         className={cn(
                           'leading-snug text-ink',
                           item.depth === 0
-                            ? 'text-[13px] font-semibold'
+                            ? 'text-body-sm font-semibold'
                             : item.depth === 1
-                              ? 'text-[12.5px] font-medium'
-                              : 'text-[12px] text-secondary group-hover/node:text-ink',
+                              ? 'text-body-sm font-medium'
+                              : 'text-label text-secondary group-hover/node:text-ink',
                         )}
                       >
                         {item.node.title}
@@ -1761,7 +1761,7 @@ export function KnowledgeMindMapView({
                           type="button"
                           onClick={() => onSelectDoc(activeDoc.id, firstChunk ? firstChunk - 1 : undefined)}
                           title={`溯源原文切片 ${chunkLabel}`}
-                          className="rounded px-1 py-0.5 font-mono text-[10px] text-muted transition-colors hover:bg-subtle hover:text-ink"
+                          className="rounded px-1 py-0.5 font-mono text-micro text-muted transition-colors hover:bg-subtle hover:text-ink"
                         >
                           {chunkLabel}
                         </button>
@@ -1782,7 +1782,7 @@ export function KnowledgeMindMapView({
                   </div>
 
                   {item.node.summary && (
-                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-muted">
+                    <p className="mt-0.5 line-clamp-2 text-caption leading-4 text-muted">
                       {item.node.summary}
                     </p>
                   )}
@@ -1799,7 +1799,7 @@ export function KnowledgeMindMapView({
                       }
                       title={item.collapsed ? `展开 ${item.descendantCount} 个子节点` : '折叠子节点'}
                       className={cn(
-                        'absolute top-1/2 -right-3 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-canvas px-1 text-[10px] font-medium text-secondary shadow-xs transition-colors hover:border-ink/40 hover:text-ink',
+                        'absolute top-1/2 -right-3 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-full border border-line-strong bg-canvas px-1 text-micro font-medium text-secondary shadow-xs transition-colors hover:border-ink/40 hover:text-ink',
                       )}
                     >
                       {item.collapsed ? (
@@ -1831,21 +1831,21 @@ export function KnowledgeMindMapView({
               className={cn(
                 'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors',
                 isKbMode
-                  ? 'bg-active text-ink shadow-[inset_0_0_0_1px_var(--border-line-strong)]'
+                  ? 'bg-active text-ink shadow-inset-selected'
                   : 'text-secondary hover:bg-hover hover:text-ink',
               )}
             >
-              <KnowledgeBaseIcon name={knowledgeBase.name} id={knowledgeBase.id} size="sm" />
+              <KnowledgeBaseIcon name={knowledgeBase.name} id={knowledgeBase.id} icon={knowledgeBase.icon} size="sm" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-[13px] font-semibold text-ink">整库概览</span>
+                  <span className="truncate text-body-sm font-semibold text-ink">整库概览</span>
                   {isGeneratingKbMindMap ? (
                     <Loader2 size={12.5} className="shrink-0 animate-spin text-secondary" />
                   ) : kbMindMap ? (
                     <CheckCircle2 size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
                   ) : null}
                 </div>
-                <div className="mt-0.5 truncate text-[11px] text-muted">
+                <div className="mt-0.5 truncate text-caption text-muted">
                   跨文档主题脉络 · {readyDocs.length} 篇
                 </div>
               </div>
@@ -1854,7 +1854,7 @@ export function KnowledgeMindMapView({
 
           {/* 单篇文档列表头 + 搜索 */}
           <div className="space-y-2 px-3 pt-3 pb-2">
-            <div className="flex items-center justify-between text-[11.5px] font-medium text-muted">
+            <div className="flex items-center justify-between text-label font-medium text-muted">
               <span>单篇文档导图</span>
               <span className="tabular-nums">{documents.length}</span>
             </div>
@@ -1869,7 +1869,7 @@ export function KnowledgeMindMapView({
                   value={sidebarSearch}
                   onChange={(event) => setSidebarSearch(event.target.value)}
                   placeholder="筛选文档…"
-                  className="h-7.5 w-full rounded-lg border border-line bg-canvas pr-2.5 pl-7.5 text-[12px] text-ink outline-none focus:border-line-strong"
+                  className="h-7.5 w-full rounded-lg border border-line bg-canvas pr-2.5 pl-7.5 text-label text-ink outline-none focus:border-line-strong"
                 />
               </label>
             )}
@@ -1878,7 +1878,7 @@ export function KnowledgeMindMapView({
           {/* 文档列表 */}
           <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3">
             {filteredSidebarDocs.length === 0 ? (
-              <div className="px-2 py-8 text-center text-[12px] text-muted">
+              <div className="px-2 py-8 text-center text-label text-muted">
                 {documents.length === 0 ? '暂无资料' : '未找到匹配文档'}
               </div>
             ) : (
@@ -1897,7 +1897,7 @@ export function KnowledgeMindMapView({
                     className={cn(
                       'group flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left transition-colors',
                       isSelected
-                        ? 'bg-active text-ink shadow-[inset_0_0_0_1px_var(--border-line-strong)]'
+                        ? 'bg-active text-ink shadow-inset-selected'
                         : 'text-secondary hover:bg-hover hover:text-ink',
                     )}
                   >
@@ -1908,10 +1908,10 @@ export function KnowledgeMindMapView({
                       size={20}
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12.5px] font-medium text-ink" title={doc.title}>
+                      <div className="truncate text-body-sm font-medium text-ink" title={doc.title}>
                         {doc.title}
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-muted">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-micro text-muted">
                         <span className="tabular-nums">{doc.chunkCount} 切片</span>
                         {doc.status !== 'ready' ? (
                           <span>· {doc.status === 'error' ? '解析失败' : '索引中'}</span>
@@ -1951,7 +1951,7 @@ export function KnowledgeMindMapView({
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 text-[12px] text-secondary hover:bg-hover hover:text-ink"
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 text-label text-secondary hover:bg-hover hover:text-ink"
             >
               <PanelLeftOpen size={13.5} />
               <span>展开文档列表</span>
@@ -1980,7 +1980,7 @@ export function KnowledgeMindMapView({
         <div className="space-y-4 py-1">
           {/* 图片格式选择 */}
           <div className="space-y-1.5">
-            <div className="text-[12.5px] font-medium text-ink">导出格式</div>
+            <div className="text-body-sm font-medium text-ink">导出格式</div>
             <div className="grid grid-cols-2 gap-2.5">
               {(
                 [
@@ -2001,8 +2001,8 @@ export function KnowledgeMindMapView({
                         : 'border-line bg-canvas text-secondary hover:border-line-strong hover:bg-hover/50',
                     )}
                   >
-                    <span className="text-[13px] font-semibold text-ink">{item.label}</span>
-                    <span className="mt-0.5 text-[11px] text-muted">{item.desc}</span>
+                    <span className="text-body-sm font-semibold text-ink">{item.label}</span>
+                    <span className="mt-0.5 text-caption text-muted">{item.desc}</span>
                   </button>
                 );
               })}
@@ -2019,9 +2019,9 @@ export function KnowledgeMindMapView({
                   onChange={(event) => setExportEnableWatermark(event.target.checked)}
                   className="h-4 w-4 rounded border-line-strong accent-ink"
                 />
-                <span className="text-[13px] font-medium text-ink">添加水印</span>
+                <span className="text-body-sm font-medium text-ink">添加水印</span>
               </div>
-              <span className="text-[11px] text-muted">斜向浅色平铺 + 右下角角标</span>
+              <span className="text-caption text-muted">斜向浅色平铺 + 右下角角标</span>
             </label>
 
             {exportEnableWatermark && (
@@ -2032,20 +2032,20 @@ export function KnowledgeMindMapView({
                   onChange={(event) => setExportWatermarkText(event.target.value)}
                   maxLength={60}
                   placeholder={`默认：${knowledgeBase.name}`}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/60"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/60"
                 />
               </div>
             )}
           </div>
 
-          <p className="text-[11.5px] leading-5 text-muted">
+          <p className="text-label leading-5 text-muted">
             无论当前画布是否缩放、拖拽或折叠节点，都会自动展开全部层级并导出整张高清思维导图（2× 分辨率）。
           </p>
 
           {exportError && (
             <div
               role="alert"
-              className="rounded-lg border border-red-500/25 bg-red-500/[0.06] px-3 py-2 text-[12px] text-red-700 dark:text-red-300"
+              className="rounded-lg border border-red-500/25 bg-red-500/[0.06] px-3 py-2 text-label text-red-700 dark:text-red-300"
             >
               {exportError}
             </div>

@@ -15,6 +15,41 @@
       "when": 1797469487200,
       "tag": "0001_unique_swordsman",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797735981569,
+      "tag": "0002_chemical_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797742546869,
+      "tag": "0003_melodic_giant_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797743595449,
+      "tag": "0004_perfect_ricochet",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797744139801,
+      "tag": "0005_magenta_felicia_hardy",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797747330739,
+      "tag": "0006_neat_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

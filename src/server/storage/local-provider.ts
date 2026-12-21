@@ -45,7 +45,8 @@ export class LocalFilesystemProvider implements StorageProvider {
           throw new AggregateError([error, cleanupError], `写入本地对象失败且清理暂存文件也失败：${basename(targetPath)}`);
         }
       }
-      throw new Error(`写入本地存储对象失败：${basename(targetPath)}`, { cause: error });
+      const detail = error instanceof Error && error.message ? `（${error.message}）` : '';
+      throw new Error(`写入本地存储对象失败：${basename(targetPath)}${detail}`, { cause: error });
     }
     return { sizeBytes: content.byteLength, contentType, checksum: createHash('sha256').update(content).digest('hex') };
   }

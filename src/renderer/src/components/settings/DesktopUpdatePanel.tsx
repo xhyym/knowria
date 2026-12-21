@@ -59,8 +59,8 @@ export function DesktopUpdatePanel() {
     <section className="space-y-3 rounded-xl border border-line bg-surface p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-[14px] font-medium text-ink">桌面应用更新</h2>
-          <p className="mt-0.5 text-[12px] text-muted">
+          <h2 className="text-body font-medium text-ink">桌面应用更新</h2>
+          <p className="mt-0.5 text-label text-muted">
             当前版本 {state?.currentVersion ?? desktop.version}
             {state?.version ? ` · 可用版本 ${state.version}` : ''}
           </p>
@@ -70,7 +70,7 @@ export function DesktopUpdatePanel() {
             type="button"
             disabled={isWorking}
             onClick={() => void runUpdateAction(button.action)}
-            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 text-label font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {isWorking ? <Loader2 size={13} className="animate-spin" /> : <button.icon size={13} />}
             <span>{button.label}</span>
@@ -78,21 +78,21 @@ export function DesktopUpdatePanel() {
         )}
       </div>
 
-      <p role="status" className="text-[12px] text-secondary">
+      <p role="status" className="text-label text-secondary">
         {feedback ?? state?.message ?? '正在读取更新状态'}
       </p>
 
       {status === 'downloading' && state?.percent !== undefined && (
         <div className="space-y-1.5" aria-label="更新下载进度">
           <progress value={Math.max(0, Math.min(100, state.percent))} max={100} className="h-1.5 w-full overflow-hidden rounded-full accent-accent" />
-          <p className="text-[11px] text-muted">
+          <p className="text-caption text-muted">
             {state.percent.toFixed(0)}% · {formatBytes(state.transferredBytes ?? 0)} / {formatBytes(state.totalBytes ?? 0)}
           </p>
         </div>
       )}
 
       {status === 'downloaded' && (
-        <div className="flex items-center gap-1.5 text-[11px] text-secondary">
+        <div className="flex items-center gap-1.5 text-caption text-secondary">
           <Check size={13} />
           <span>安装前会关闭并重新打开 Knowria</span>
         </div>

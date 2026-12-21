@@ -164,12 +164,42 @@ export const knowledgeBases = sqliteTable('knowledge_bases', {
   updatedAt: text('updated_at').notNull(),
 }, table => [index('idx_knowledge_bases_workspace_created').on(table.workspaceId, table.createdAt)]);
 
+export const knowledgeBasePermissions = sqliteTable('knowledge_base_permissions', {
+  knowledgeBaseId: text('knowledge_base_id').notNull(),
+  userId: text('user_id').notNull(),
+  permission: text('permission').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  primaryKey({ name: 'knowledge_base_permissions_pk', columns: [table.knowledgeBaseId, table.userId] }),
+  index('idx_knowledge_base_permissions_user').on(table.userId, table.knowledgeBaseId),
+  foreignKey({ columns: [table.knowledgeBaseId], foreignColumns: [knowledgeBases.id], name: 'knowledge_base_permissions_kb_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.userId], foreignColumns: [users.id], name: 'knowledge_base_permissions_user_fk' }).onDelete('cascade'),
+  check('knowledge_base_permissions_permission_check', sql`${table.permission} IN ('viewer', 'editor', 'blocked')`),
+]);
+
+export const knowledgeBaseShareLinks = sqliteTable('knowledge_base_share_links', {
+  id: text('id').primaryKey(),
+  knowledgeBaseId: text('knowledge_base_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+  lastUsedAt: text('last_used_at'),
+}, table => [
+  unique('knowledge_base_share_links_token_hash_unique').on(table.tokenHash),
+  index('idx_knowledge_base_share_links_kb').on(table.knowledgeBaseId, desc(table.createdAt)),
+  foreignKey({ columns: [table.knowledgeBaseId], foreignColumns: [knowledgeBases.id], name: 'knowledge_base_share_links_kb_fk' }).onDelete('cascade'),
+  foreignKey({ columns: [table.createdBy], foreignColumns: [users.id], name: 'knowledge_base_share_links_created_by_fk' }),
+]);
+
 export const documents = sqliteTable('documents', {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id').notNull(),
   knowledgeBaseId: text('knowledge_base_id').notNull(),
   title: text('title').notNull(),
   sourceType: text('source_type').notNull(),
+  sourceUrl: text('source_url'),
   mimeType: text('mime_type').notNull(),
   rawContent: text('raw_content').notNull(),
   parsedContent: text('parsed_content').notNull(),
@@ -181,6 +211,10 @@ export const documents = sqliteTable('documents', {
   embeddingDimensions: integer('embedding_dimensions'),
   parserVersion: text('parser_version'),
   chunkerVersion: text('chunker_version'),
+  summary: text('summary').notNull().default(''),
+  keywordsJson: text('keywords_json').notNull().default('[]'),
+  folderPath: text('folder_path').notNull().default(''),
+  tagsJson: text('tags_json').notNull().default('[]'),
   storageObjectId: text('storage_object_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -196,6 +230,7 @@ export const documentChunks = sqliteTable('document_chunks', {
   chunkIndex: integer('chunk_index').notNull(),
   content: text('content').notNull(),
   tokenEstimate: integer('token_estimate').notNull(),
+  enabled: integer('enabled').notNull().default(1),
   createdAt: text('created_at').notNull(),
 }, table => [
   index('idx_chunks_kb').on(table.knowledgeBaseId),
@@ -432,6 +467,8 @@ export const sqliteDrizzleSchema = {
   harnessRunEvents,
   harnessToolApprovals,
   knowledgeBases,
+  knowledgeBasePermissions,
+  knowledgeBaseShareLinks,
   documents,
   documentChunks,
   documentImages,

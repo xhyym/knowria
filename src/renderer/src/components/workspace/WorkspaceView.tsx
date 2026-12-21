@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertTriangle, Check, Clipboard, Crown, Link2, Plus, RefreshCw, Shield, UserMinus, UsersRound } from 'lucide-react';
+import { confirmAction } from '../ui/ConfirmDialogHost';
 import { api } from '../../lib/api';
 import { SYNC_COMPLETED_EVENT } from '../../lib/sync-client';
 import type { SyncConflict, SyncJsonValue, WorkspaceInvitationRecord, WorkspaceMemberRecord, WorkspaceRecord, WorkspaceRole } from '../../types/workspace';
@@ -186,7 +187,12 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
 
   const handleRemoveMember = async (member: WorkspaceMemberRecord): Promise<void> => {
     if (!currentWorkspace || busyMemberId || member.isCurrentUser) return;
-    const confirmed = window.confirm(`要将“${member.displayName}”移出此工作区吗？`);
+    const confirmed = await confirmAction({
+      title: `移出成员「${member.displayName}」？`,
+      description: '移出后该成员将失去当前工作区的访问权限。',
+      confirmText: '确认移出',
+      danger: true,
+    });
     if (!confirmed) return;
     setBusyMemberId(member.userId);
     setErrorMessage(null);
@@ -231,7 +237,13 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
 
   const handleRevokeInvitation = async (invitation: WorkspaceInvitationRecord): Promise<void> => {
     if (!currentWorkspace || busyInvitationId) return;
-    if (!window.confirm('撤销后，此邀请链接将不能再加入工作区。')) return;
+    const confirmed = await confirmAction({
+      title: '撤销这条邀请链接？',
+      description: '撤销后，此邀请链接将无法继续用于加入工作区。',
+      confirmText: '确认撤销',
+      danger: true,
+    });
+    if (!confirmed) return;
     setBusyInvitationId(invitation.id);
     setErrorMessage(null);
     try {
@@ -270,27 +282,27 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
       <div className="w-full">
         <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Knowria 空间</p>
-            <h1 className="mt-1.5 text-[25px] font-semibold tracking-[-0.035em] text-ink">团队与空间</h1>
-            <p className="mt-2 max-w-[620px] text-[13px] leading-6 text-secondary">个人内容保存在个人空间。团队空间让成员共享知识库、笔记和对话，并按角色控制操作权限。</p>
+            <p className="text-caption font-semibold uppercase tracking-[0.14em] text-muted">Knowria 空间</p>
+            <h1 className="mt-1.5 text-display-sm font-semibold tracking-[-0.035em] text-ink">团队与空间</h1>
+            <p className="mt-2 max-w-[620px] text-body-sm leading-6 text-secondary">个人内容保存在个人空间。团队空间让成员共享知识库、笔记和对话，并按角色控制操作权限。</p>
           </div>
           {currentWorkspace && (
-            <div className="rounded-full border border-line bg-surface px-3 py-1.5 text-[11px] text-secondary">
+            <div className="rounded-full border border-line bg-surface px-3 py-1.5 text-caption text-secondary">
               当前空间 <span className="ml-1 font-medium text-ink">{currentWorkspace.name}</span>
             </div>
           )}
         </header>
 
-        {notice && <div role="status" className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-4 py-3 text-[13px] text-emerald-700"><Check size={15} />{notice}</div>}
-        {errorMessage && <div role="alert" className="mb-5 flex items-start justify-between gap-4 rounded-xl border border-red-500/20 bg-red-500/[0.06] px-4 py-3 text-[12.5px] leading-5 text-red-600"><span>{errorMessage}</span><button type="button" onClick={() => setErrorMessage(null)} className="shrink-0 font-medium">关闭</button></div>}
+        {notice && <div role="status" className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-4 py-3 text-body-sm text-emerald-700"><Check size={15} />{notice}</div>}
+        {errorMessage && <div role="alert" className="mb-5 flex items-start justify-between gap-4 rounded-xl border border-red-500/20 bg-red-500/[0.06] px-4 py-3 text-body-sm leading-5 text-red-600"><span>{errorMessage}</span><button type="button" onClick={() => setErrorMessage(null)} className="shrink-0 font-medium">关闭</button></div>}
 
         <section className="mb-6">
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <h2 className="text-[14px] font-semibold text-ink">你加入的空间</h2>
-              <p className="mt-1 text-[11.5px] text-muted">空间之间相互隔离，切换后只会显示该空间的数据。</p>
+              <h2 className="text-body font-semibold text-ink">你加入的空间</h2>
+              <p className="mt-1 text-label text-muted">空间之间相互隔离，切换后只会显示该空间的数据。</p>
             </div>
-            <span className="text-[11px] tabular-nums text-muted">{workspaces.length} 个空间</span>
+            <span className="text-caption tabular-nums text-muted">{workspaces.length} 个空间</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {workspaces.map((workspace) => {
@@ -308,11 +320,11 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
                         {workspace.kind === 'team' ? <UsersRound size={15} /> : <Crown size={15} />}
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[12.5px] font-medium text-ink">{workspace.name}</span>
-                        <span className="mt-0.5 block text-[10.5px] text-muted">{workspace.kind === 'team' ? '团队空间' : '个人空间'}</span>
+                        <span className="block truncate text-body-sm font-medium text-ink">{workspace.name}</span>
+                        <span className="mt-0.5 block text-micro text-muted">{workspace.kind === 'team' ? '团队空间' : '个人空间'}</span>
                       </span>
                     </span>
-                    <span className="shrink-0 rounded-full bg-canvas px-2 py-1 text-[10px] text-secondary">{workspace.role ? ROLE_LABELS[workspace.role] : '成员'}</span>
+                    <span className="shrink-0 rounded-full bg-canvas px-2 py-1 text-micro text-secondary">{workspace.role ? ROLE_LABELS[workspace.role] : '成员'}</span>
                   </div>
                 </button>
               );
@@ -325,11 +337,11 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
             <div className="flex items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-subtle text-ink"><Plus size={17} /></span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-[14px] font-semibold text-ink">创建团队空间</h2>
-                <p className="mt-1 text-[12px] leading-5 text-secondary">为项目或团队建立独立空间。创建后你会成为该空间的所有者。</p>
+                <h2 className="text-body font-semibold text-ink">创建团队空间</h2>
+                <p className="mt-1 text-label leading-5 text-secondary">为项目或团队建立独立空间。创建后你会成为该空间的所有者。</p>
                 <form onSubmit={(event) => void handleCreateWorkspace(event)} className="mt-3 flex flex-col gap-2 sm:flex-row">
-                  <input value={teamName} onChange={(event) => setTeamName(event.target.value)} maxLength={100} placeholder="例如：产品研究组" aria-label="团队空间名称" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 text-[12.5px] text-ink outline-none placeholder:text-muted focus:border-line-strong" />
-                  <button type="submit" disabled={!teamName.trim() || isCreating} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-accent px-3.5 text-[12px] font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">{isCreating ? '正在创建…' : '创建团队'}</button>
+                  <input value={teamName} onChange={(event) => setTeamName(event.target.value)} maxLength={100} placeholder="例如：产品研究组" aria-label="团队空间名称" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none placeholder:text-muted focus:border-line-strong" />
+                  <button type="submit" disabled={!teamName.trim() || isCreating} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-accent px-3.5 text-label font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">{isCreating ? '正在创建…' : '创建团队'}</button>
                 </form>
               </div>
             </div>
@@ -350,16 +362,16 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
                 <div className="flex items-center gap-2.5">
                   <UsersRound size={16} className="text-muted" />
                   <div>
-                    <h2 className="text-[13.5px] font-semibold text-ink">成员</h2>
-                    <p className="mt-0.5 text-[11px] text-muted">{members.length} 位成员 · {currentWorkspace.name}</p>
+                    <h2 className="text-body font-semibold text-ink">成员</h2>
+                    <p className="mt-0.5 text-caption text-muted">{members.length} 位成员 · {currentWorkspace.name}</p>
                   </div>
                 </div>
                 <button type="button" onClick={() => void refreshTeamData()} disabled={isLoading} aria-label="刷新团队数据" title="刷新" className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"><RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} /></button>
               </div>
               {isLoading && members.length === 0 ? (
-                <div className="px-5 py-8 text-center text-[12px] text-muted">正在读取成员信息…</div>
+                <div className="px-5 py-8 text-center text-label text-muted">正在读取成员信息…</div>
               ) : members.length === 0 ? (
-                <div className="px-5 py-8 text-center text-[12px] text-muted">当前空间还没有成员。</div>
+                <div className="px-5 py-8 text-center text-label text-muted">当前空间还没有成员。</div>
               ) : (
                 <div className="divide-y divide-line">
                   {members.map((member) => {
@@ -369,17 +381,17 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
                     const canRemove = canEditMember && (currentRole === 'owner' || (member.role !== 'owner' && member.role !== 'admin')) && !(member.role === 'owner' && ownerCount <= 1);
                     return (
                       <div key={member.userId} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-subtle text-[12px] font-semibold text-secondary">{member.displayName.trim().slice(0, 1).toUpperCase() || '用'}</span>
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-subtle text-label font-semibold text-secondary">{member.displayName.trim().slice(0, 1).toUpperCase() || '用'}</span>
                         <div className="min-w-[130px] flex-1">
-                          <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">{member.displayName}{member.isCurrentUser && <span className="rounded bg-subtle px-1.5 py-0.5 text-[9.5px] font-normal text-muted">你</span>}</div>
-                          <div className="mt-0.5 truncate text-[10.5px] text-muted" title={member.userId}>{member.userId}</div>
+                          <div className="flex items-center gap-1.5 text-body-sm font-medium text-ink">{member.displayName}{member.isCurrentUser && <span className="rounded bg-subtle px-1.5 py-0.5 text-micro font-normal text-muted">你</span>}</div>
+                          <div className="mt-0.5 truncate text-micro text-muted" title={member.userId}>{member.userId}</div>
                         </div>
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10.5px] ${member.role === 'owner' ? 'bg-amber-500/10 text-amber-700' : 'bg-subtle text-secondary'}`}>
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-micro ${member.role === 'owner' ? 'bg-amber-500/10 text-amber-700' : 'bg-subtle text-secondary'}`}>
                           {member.role === 'owner' ? <Crown size={11} /> : member.role === 'admin' ? <Shield size={11} /> : null}
                           {ROLE_LABELS[member.role]}
                         </span>
                         {canEditMember && (
-                          <select aria-label={`修改 ${member.displayName} 的角色`} value={member.role} disabled={busyMemberId === member.userId} onChange={(event) => void handleChangeRole(member, event.target.value as WorkspaceRole)} className="h-8 rounded-lg border border-line bg-canvas px-2 text-[11px] text-secondary outline-none focus:border-line-strong disabled:opacity-50">
+                          <select aria-label={`修改 ${member.displayName} 的角色`} value={member.role} disabled={busyMemberId === member.userId} onChange={(event) => void handleChangeRole(member, event.target.value as WorkspaceRole)} className="h-8 rounded-lg border border-line bg-canvas px-2 text-caption text-secondary outline-none focus:border-line-strong disabled:opacity-50">
                             {roleOptions.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
                           </select>
                         )}
@@ -389,50 +401,50 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
                   })}
                 </div>
               )}
-              <div className="border-t border-line bg-subtle/50 px-4 py-3 text-[10.5px] leading-5 text-muted sm:px-5">所有者可以管理全部成员。管理员可以管理普通成员和只读成员。只读成员只能查看空间内容。</div>
+              <div className="border-t border-line bg-subtle/50 px-4 py-3 text-micro leading-5 text-muted sm:px-5">所有者可以管理全部成员。管理员可以管理普通成员和只读成员。只读成员只能查看空间内容。</div>
             </section>
 
             {canManageMembers && (
               <section className="mb-7 rounded-2xl border border-line bg-surface">
                 <div className="border-b border-line px-4 py-3.5 sm:px-5">
-                  <div className="flex items-center gap-2"><Link2 size={15} className="text-muted" /><h2 className="text-[13.5px] font-semibold text-ink">邀请成员</h2></div>
-                  <p className="mt-1 text-[11px] text-muted">创建一次性邀请链接。链接使用后即失效，请通过可信渠道分享。</p>
+                  <div className="flex items-center gap-2"><Link2 size={15} className="text-muted" /><h2 className="text-body font-semibold text-ink">邀请成员</h2></div>
+                  <p className="mt-1 text-caption text-muted">创建一次性邀请链接。链接使用后即失效，请通过可信渠道分享。</p>
                 </div>
                 <div className="p-4 sm:p-5">
                   <form onSubmit={(event) => void handleCreateInvitation(event)} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                    <label className="flex-1 text-[10.5px] font-medium text-muted">加入后的角色
-                      <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as WorkspaceRole)} className="mt-1 block h-9 w-full rounded-lg border border-line bg-canvas px-2.5 text-[12px] text-ink outline-none focus:border-line-strong">
+                    <label className="flex-1 text-micro font-medium text-muted">加入后的角色
+                      <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as WorkspaceRole)} className="mt-1 block h-9 w-full rounded-lg border border-line bg-canvas px-2.5 text-label text-ink outline-none focus:border-line-strong">
                         {(currentRole === 'owner' ? ['owner', 'admin', 'member', 'viewer'] as WorkspaceRole[] : ['member', 'viewer'] as WorkspaceRole[]).map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
                       </select>
                     </label>
-                    <label className="w-full text-[10.5px] font-medium text-muted sm:w-[150px]">有效期
-                      <select value={inviteExpiry} onChange={(event) => setInviteExpiry(Number(event.target.value))} className="mt-1 block h-9 w-full rounded-lg border border-line bg-canvas px-2.5 text-[12px] text-ink outline-none focus:border-line-strong">
+                    <label className="w-full text-micro font-medium text-muted sm:w-[150px]">有效期
+                      <select value={inviteExpiry} onChange={(event) => setInviteExpiry(Number(event.target.value))} className="mt-1 block h-9 w-full rounded-lg border border-line bg-canvas px-2.5 text-label text-ink outline-none focus:border-line-strong">
                         <option value={1}>1 天</option><option value={7}>7 天</option><option value={14}>14 天</option><option value={30}>30 天</option>
                       </select>
                     </label>
-                    <button type="submit" className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-accent px-3.5 text-[12px] font-medium text-accent-fg transition-opacity hover:opacity-90"><Plus size={14} />生成邀请链接</button>
+                    <button type="submit" className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-accent px-3.5 text-label font-medium text-accent-fg transition-opacity hover:opacity-90"><Plus size={14} />生成邀请链接</button>
                   </form>
 
                   {inviteUrl && (
                     <div className="mt-3 rounded-xl border border-line bg-subtle/70 p-3">
-                      <p className="mb-2 text-[11px] font-medium text-ink">邀请已创建。请现在复制并保存链接。</p>
+                      <p className="mb-2 text-caption font-medium text-ink">邀请已创建。请现在复制并保存链接。</p>
                       <div className="flex flex-col gap-2 sm:flex-row">
-                        <input readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} aria-label="新建的邀请链接" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-2.5 font-mono text-[10.5px] text-secondary outline-none" />
-                        <button type="button" onClick={() => void handleCopyInvitation()} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-[11.5px] font-medium text-ink hover:bg-hover">{inviteCopied ? <Check size={13} /> : <Clipboard size={13} />}{inviteCopied ? '已复制' : '复制链接'}</button>
+                        <input readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} aria-label="新建的邀请链接" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-2.5 font-mono text-micro text-secondary outline-none" />
+                        <button type="button" onClick={() => void handleCopyInvitation()} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-label font-medium text-ink hover:bg-hover">{inviteCopied ? <Check size={13} /> : <Clipboard size={13} />}{inviteCopied ? '已复制' : '复制链接'}</button>
                       </div>
                     </div>
                   )}
 
                   <div className="mt-5 border-t border-line pt-4">
-                    <div className="mb-2 text-[11px] font-medium text-secondary">邀请记录</div>
-                    {invitations.length === 0 ? <p className="rounded-lg bg-subtle/60 px-3 py-4 text-center text-[11px] text-muted">还没有邀请记录。</p> : (
+                    <div className="mb-2 text-caption font-medium text-secondary">邀请记录</div>
+                    {invitations.length === 0 ? <p className="rounded-lg bg-subtle/60 px-3 py-4 text-center text-caption text-muted">还没有邀请记录。</p> : (
                       <div className="divide-y divide-line rounded-xl border border-line">
                         {invitations.map((invitation) => (
                           <div key={invitation.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-                            <span className="min-w-[88px] text-[11.5px] font-medium text-ink">{ROLE_LABELS[invitation.role]}</span>
-                            <span className="flex-1 text-[10.5px] text-muted">创建于 {formatDate(invitation.createdAt)} · 到期 {formatDate(invitation.expiresAt)}</span>
-                            <span className={`rounded-full px-2 py-1 text-[10px] ${invitation.status === 'pending' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-subtle text-muted'}`}>{INVITATION_STATUS_LABELS[invitation.status]}</span>
-                            {invitation.status === 'pending' && <button type="button" onClick={() => void handleRevokeInvitation(invitation)} disabled={busyInvitationId === invitation.id} className="rounded-md px-2 py-1 text-[10.5px] font-medium text-secondary hover:bg-hover hover:text-ink disabled:opacity-40">撤销</button>}
+                            <span className="min-w-[88px] text-label font-medium text-ink">{ROLE_LABELS[invitation.role]}</span>
+                            <span className="flex-1 text-micro text-muted">创建于 {formatDate(invitation.createdAt)} · 到期 {formatDate(invitation.expiresAt)}</span>
+                            <span className={`rounded-full px-2 py-1 text-micro ${invitation.status === 'pending' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-subtle text-muted'}`}>{INVITATION_STATUS_LABELS[invitation.status]}</span>
+                            {invitation.status === 'pending' && <button type="button" onClick={() => void handleRevokeInvitation(invitation)} disabled={busyInvitationId === invitation.id} className="rounded-md px-2 py-1 text-micro font-medium text-secondary hover:bg-hover hover:text-ink disabled:opacity-40">撤销</button>}
                           </div>
                         ))}
                       </div>
@@ -447,15 +459,15 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
             <div className="flex items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-subtle text-secondary"><Crown size={16} /></span>
               <div>
-                <h2 className="text-[14px] font-semibold text-ink">你的个人空间</h2>
-                <p className="mt-1 max-w-[560px] text-[12px] leading-5 text-secondary">个人知识库、对话和笔记只对你开放。创建团队空间后，可以单独邀请成员共享团队内容。</p>
-                {teamWorkspaces.length > 0 && <p className="mt-3 text-[11px] text-muted">你还加入了 {teamWorkspaces.length} 个团队空间，可从上方切换并管理成员。</p>}
-                {!canCreateWorkspace && <p className="mt-3 inline-flex items-center gap-1.5 text-[11px] text-muted"><Shield size={12} />当前角色无权创建空间。</p>}
+                <h2 className="text-body font-semibold text-ink">你的个人空间</h2>
+                <p className="mt-1 max-w-[560px] text-label leading-5 text-secondary">个人知识库、对话和笔记只对你开放。创建团队空间后，可以单独邀请成员共享团队内容。</p>
+                {teamWorkspaces.length > 0 && <p className="mt-3 text-caption text-muted">你还加入了 {teamWorkspaces.length} 个团队空间，可从上方切换并管理成员。</p>}
+                {!canCreateWorkspace && <p className="mt-3 inline-flex items-center gap-1.5 text-caption text-muted"><Shield size={12} />当前角色无权创建空间。</p>}
               </div>
             </div>
           </section>
         ) : (
-          <section className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-[12px] text-muted">暂时没有可访问的工作区。请刷新后重试。</section>
+          <section className="rounded-2xl border border-line bg-surface px-5 py-8 text-center text-label text-muted">暂时没有可访问的工作区。请刷新后重试。</section>
         )}
 
         <section className="mt-7 rounded-2xl border border-line bg-surface">
@@ -463,20 +475,20 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
             <div className="flex items-center gap-2.5">
               <AlertTriangle size={16} className="text-muted" />
               <div>
-                <h2 className="text-[13.5px] font-semibold text-ink">同步冲突</h2>
-                <p className="mt-0.5 text-[11px] text-muted">当前工作区内的并发编辑记录，解决结果会追加新的变更</p>
+                <h2 className="text-body font-semibold text-ink">同步冲突</h2>
+                <p className="mt-0.5 text-caption text-muted">当前工作区内的并发编辑记录，解决结果会追加新的变更</p>
               </div>
             </div>
             <button type="button" onClick={() => void loadSyncConflicts()} disabled={syncLoading} aria-label="刷新同步冲突" className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"><RefreshCw size={14} className={syncLoading ? 'animate-spin' : ''} /></button>
           </div>
-          {syncNotice && <p role="status" className="border-b border-line px-4 py-2.5 text-[11.5px] text-secondary sm:px-5">{syncNotice}</p>}
+          {syncNotice && <p role="status" className="border-b border-line px-4 py-2.5 text-label text-secondary sm:px-5">{syncNotice}</p>}
           {syncConflicts.length === 0 ? (
-            <p className="px-5 py-7 text-center text-[11.5px] text-muted">{syncLoading ? '正在读取冲突记录…' : '当前没有同步冲突'}</p>
+            <p className="px-5 py-7 text-center text-label text-muted">{syncLoading ? '正在读取冲突记录…' : '当前没有同步冲突'}</p>
           ) : (
             <div className="divide-y divide-line">
               {syncConflicts.map((conflict) => (
                 <article key={conflict.conflictId} className="space-y-3 px-4 py-4 sm:px-5">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-caption">
                     <span className="rounded-full bg-amber-500/10 px-2 py-1 text-amber-700">{conflict.entityType}</span>
                     <code className="min-w-0 flex-1 truncate text-muted">{conflict.entityId}</code>
                     <span className="text-muted">{formatDate(conflict.detectedAt)}</span>
@@ -485,19 +497,19 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
                   <div className="grid gap-3 lg:grid-cols-2">
                     {([['本地版本', conflict.local], ['远端版本', conflict.remote]] as const).map(([label, change]) => (
                       <div key={label} className="min-w-0 rounded-xl border border-line bg-canvas p-3">
-                        <div className="mb-2 flex items-center justify-between text-[10.5px] text-muted"><span>{label} · 修订 {change.revision.revision}</span><span>{change.operation === 'delete' ? '删除' : '更新'}</span></div>
-                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words text-[10.5px] leading-5 text-secondary">{change.data ? Object.entries(change.data).map(([key, value]) => `${key}: ${formatSyncValue(value)}`).join('\n') : '（无数据，表示删除标记）'}</pre>
+                        <div className="mb-2 flex items-center justify-between text-micro text-muted"><span>{label} · 修订 {change.revision.revision}</span><span>{change.operation === 'delete' ? '删除' : '更新'}</span></div>
+                        <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words text-micro leading-5 text-secondary">{change.data ? Object.entries(change.data).map(([key, value]) => `${key}: ${formatSyncValue(value)}`).join('\n') : '（无数据，表示删除标记）'}</pre>
                       </div>
                     ))}
                   </div>
                   {!conflict.resolvedAt && currentRole !== 'viewer' && (
                     <div className="space-y-2 rounded-xl border border-dashed border-line-strong p-3">
-                      <label className="block text-[10.5px] font-medium text-secondary">合并后的实体 JSON</label>
-                      <textarea value={mergedDrafts[conflict.conflictId] ?? '{}'} onChange={(event) => setMergedDrafts(current => ({ ...current, [conflict.conflictId]: event.target.value }))} rows={5} spellCheck={false} className="w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[10.5px] leading-5 text-ink outline-none focus:border-line-strong" />
+                      <label className="block text-micro font-medium text-secondary">合并后的实体 JSON</label>
+                      <textarea value={mergedDrafts[conflict.conflictId] ?? '{}'} onChange={(event) => setMergedDrafts(current => ({ ...current, [conflict.conflictId]: event.target.value }))} rows={5} spellCheck={false} className="w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-micro leading-5 text-ink outline-none focus:border-line-strong" />
                       <div className="flex flex-wrap justify-end gap-2">
-                        <button type="button" disabled={busyConflictId === conflict.conflictId} onClick={() => void handleResolveSyncConflict(conflict.conflictId, 'local')} className="rounded-lg border border-line-strong px-3 py-1.5 text-[10.5px] font-medium text-secondary hover:bg-hover disabled:opacity-40">保留本地</button>
-                        <button type="button" disabled={busyConflictId === conflict.conflictId} onClick={() => void handleResolveSyncConflict(conflict.conflictId, 'remote')} className="rounded-lg border border-line-strong px-3 py-1.5 text-[10.5px] font-medium text-secondary hover:bg-hover disabled:opacity-40">采用远端</button>
-                        <button type="button" disabled={busyConflictId === conflict.conflictId} onClick={() => void handleResolveSyncConflict(conflict.conflictId, 'merged')} className="rounded-lg bg-accent px-3 py-1.5 text-[10.5px] font-medium text-accent-fg hover:opacity-90 disabled:opacity-40">{busyConflictId === conflict.conflictId ? '处理中…' : '保存合并'}</button>
+                        <button type="button" disabled={busyConflictId === conflict.conflictId} onClick={() => void handleResolveSyncConflict(conflict.conflictId, 'local')} className="rounded-lg border border-line-strong px-3 py-1.5 text-micro font-medium text-secondary hover:bg-hover disabled:opacity-40">保留本地</button>
+                        <button type="button" disabled={busyConflictId === conflict.conflictId} onClick={() => void handleResolveSyncConflict(conflict.conflictId, 'remote')} className="rounded-lg border border-line-strong px-3 py-1.5 text-micro font-medium text-secondary hover:bg-hover disabled:opacity-40">采用远端</button>
+                        <button type="button" disabled={busyConflictId === conflict.conflictId} onClick={() => void handleResolveSyncConflict(conflict.conflictId, 'merged')} className="rounded-lg bg-accent px-3 py-1.5 text-micro font-medium text-accent-fg hover:opacity-90 disabled:opacity-40">{busyConflictId === conflict.conflictId ? '处理中…' : '保存合并'}</button>
                       </div>
                     </div>
                   )}

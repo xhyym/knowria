@@ -98,8 +98,8 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="flex shrink-0 items-center justify-between border-b border-line px-6 py-5 sm:px-8">
         <div>
-          <h1 className="text-[20px] font-semibold text-ink">运行记录</h1>
-          <p className="mt-1 text-[13.5px] text-secondary">
+          <h1 className="text-heading font-semibold text-ink">运行记录</h1>
+          <p className="mt-1 text-body text-secondary">
             查看每次对话的模型路由、检索轨迹、工具调用和检查点恢复状态。
           </p>
         </div>
@@ -125,8 +125,8 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
           {runs.length === 0 && !isLoading ? (
             <div className="flex h-full min-h-36 flex-col items-center justify-center px-5 text-center">
               <Activity size={24} className="text-muted" />
-              <p className="mt-2.5 text-[14px] font-medium text-ink">还没有运行记录</p>
-              <p className="mt-1 text-[12.5px] text-muted">
+              <p className="mt-2.5 text-body font-medium text-ink">还没有运行记录</p>
+              <p className="mt-1 text-body-sm text-muted">
                 发起一轮对话后，完整执行轨迹会展示在这里。
               </p>
             </div>
@@ -145,11 +145,11 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
               >
                 <div className="flex items-center gap-2">
                   <RunStatusIcon status={run.status} />
-                  <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-ink">
+                  <span className="min-w-0 flex-1 truncate text-body font-medium text-ink">
                     {run.query || '未命名运行'}
                   </span>
                 </div>
-                <div className="mt-1.5 flex items-center justify-between gap-2 pl-6 text-[12px] text-muted">
+                <div className="mt-1.5 flex items-center justify-between gap-2 pl-6 text-label text-muted">
                   <span className="truncate">{run.currentStep}</span>
                   <time className="shrink-0">{formatDate(run.updatedAt)}</time>
                 </div>
@@ -160,7 +160,7 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
 
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 py-5">
           {!detail ? (
-            <div className="flex h-full min-h-40 items-center justify-center text-[13.5px] text-muted">
+            <div className="flex h-full min-h-40 items-center justify-center text-body text-muted">
               {isLoading ? '正在读取运行记录…' : '选择一条运行记录查看详情'}
             </div>
           ) : (
@@ -175,12 +175,12 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
                     <Tag size="small" variant="light" theme="primary">
                       {taskModeLabel(detail.run.taskMode)}
                     </Tag>
-                    <span className="text-[12.5px] text-muted">{detail.run.currentStep}</span>
+                    <span className="text-body-sm text-muted">{detail.run.currentStep}</span>
                   </div>
-                  <h2 className="mt-2.5 break-words text-[18px] font-semibold leading-snug text-ink">
+                  <h2 className="mt-2.5 break-words text-heading-md font-semibold leading-snug text-ink">
                     {detail.run.query}
                   </h2>
-                  <p className="mt-1 text-[12.5px] text-muted">
+                  <p className="mt-1 text-body-sm text-muted">
                     开始于 {new Date(detail.run.createdAt).toLocaleString('zh-CN')}
                   </p>
                 </div>
@@ -221,20 +221,20 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
               {['failed', 'cancelled'].includes(detail.run.status) &&
                 !detail.actions.canResume &&
                 !detail.actions.canRetry && (
-                  <p className="mt-3 rounded-xl border border-line bg-subtle px-4 py-3 text-[13px] leading-relaxed text-secondary">
+                  <p className="mt-3 rounded-xl border border-line bg-subtle px-4 py-3 text-body-sm leading-relaxed text-secondary">
                     此运行没有安全的自动恢复入口。若轨迹中出现已开始的写入，请先检查工作区，再新发起一轮对话。
                   </p>
                 )}
 
               <div className="mt-6">
-                <h3 className="mb-3 text-[13.5px] font-semibold text-ink">
+                <h3 className="mb-3 text-body font-semibold text-ink">
                   执行过程{' '}
                   <span className="font-normal text-muted">
                     ({detail.events.length} 个事件)
                   </span>
                 </h3>
                 {detail.events.length === 0 ? (
-                  <p className="rounded-xl border border-line px-4 py-6 text-center text-[13px] text-muted">
+                  <p className="rounded-xl border border-line px-4 py-6 text-center text-body-sm text-muted">
                     暂时没有可展示的事件。
                   </p>
                 ) : (
@@ -377,19 +377,19 @@ function EventRow({ item, isLast }: { item: HarnessRunEvent; isLast: boolean }) 
       <div className="mb-2 min-w-0 flex-1 rounded-xl border border-line bg-surface px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p
-            className={`text-[13.5px] font-medium ${
+            className={`text-body font-medium ${
               description.isError ? 'text-red-600' : 'text-ink'
             }`}
           >
             {description.title}
           </p>
-          <time className="inline-flex items-center gap-1 text-[12px] text-muted">
+          <time className="inline-flex items-center gap-1 text-label text-muted">
             <Clock3 size={11.5} />
             {formatDate(item.createdAt)}
           </time>
         </div>
         {description.detail && (
-          <p className="mt-1 break-words text-[12.5px] leading-5 text-secondary">
+          <p className="mt-1 break-words text-body-sm leading-5 text-secondary">
             {description.detail}
           </p>
         )}

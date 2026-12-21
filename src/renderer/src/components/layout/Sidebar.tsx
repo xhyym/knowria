@@ -141,7 +141,7 @@ export function Sidebar({
     ...workspaces.map((workspace) => ({
       content: (
         <div className="flex items-center justify-between gap-3 py-0.5">
-          <span className="max-w-[140px] truncate text-[13.5px]">{workspace.name}</span>
+          <span className="max-w-[140px] truncate text-body">{workspace.name}</span>
           <Tag size="small" variant="light">
             {workspace.kind === 'team' ? '团队' : '个人'}
           </Tag>
@@ -152,7 +152,7 @@ export function Sidebar({
     })),
     {
       content: (
-        <div className="flex items-center gap-2 text-[13px] text-secondary">
+        <div className="flex items-center gap-2 text-body-sm text-secondary">
           <UsersRound size={14} />
           <span>管理团队与工作区…</span>
         </div>
@@ -174,7 +174,7 @@ export function Sidebar({
   };
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
+    <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col border-r border-line bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
       {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
 
       {/* 顶栏：工作区切换 + 收起 */}
@@ -199,9 +199,9 @@ export function Sidebar({
               <img
                 src="/knowria-app-icon.svg"
                 alt="Knowria"
-                className="h-6 w-6 shrink-0 rounded-[7px]"
+                className="h-6 w-6 shrink-0 rounded-control"
               />
-              <span className="truncate text-[14.5px] font-semibold text-ink">
+              <span className="truncate text-body-lg font-semibold text-ink">
                 {activeWorkspace ? activeWorkspace.name : 'Knowria'}
               </span>
               {activeWorkspace?.kind === 'team' && (
@@ -217,9 +217,9 @@ export function Sidebar({
             <img
               src="/knowria-app-icon.svg"
               alt="Knowria"
-              className="h-6 w-6 rounded-[7px]"
+              className="h-6 w-6 rounded-control"
             />
-            <span className="text-[14.5px] font-semibold text-ink">Knowria</span>
+            <span className="text-body-lg font-semibold text-ink">Knowria</span>
           </div>
         )}
 
@@ -242,13 +242,13 @@ export function Sidebar({
           <button
             type="button"
             onClick={onNewChat}
-            className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-[13.5px] font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-hover"
+            className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3 text-body font-medium text-ink shadow-sm transition-colors hover:bg-hover"
           >
-            <Plus size={15} strokeWidth={2} />
+            <Plus size={15} strokeWidth={1.9} />
             <span>开启新对话</span>
           </button>
         ) : (
-          <div className="flex h-9 flex-1 items-center justify-center rounded-xl bg-subtle text-[13px] text-muted">
+          <div className="flex h-9 flex-1 items-center justify-center rounded-lg bg-subtle text-body-sm text-muted">
             只读模式
           </div>
         )}
@@ -258,26 +258,26 @@ export function Sidebar({
             type="button"
             onClick={onOpenCommandPalette}
             aria-label="快速跳转"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-secondary transition-colors hover:bg-hover hover:text-ink"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-secondary shadow-sm transition-colors hover:bg-hover hover:text-ink"
           >
-            <Search size={15} strokeWidth={1.8} />
+            <Search size={15} strokeWidth={1.75} />
           </button>
         </Tooltip>
       </div>
 
-      {/* 前台三大核心导航 */}
+      {/* 前台三大核心导航（统一 Lucide 1.75 线条规范） */}
       <nav aria-label="核心工作区" className="space-y-0.5 px-3">
         <button
           type="button"
           onClick={() => onSelectSection('chat')}
           className={cn(
-            'flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
+            'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
             activeSection === 'chat'
               ? 'bg-active font-medium text-ink'
               : 'text-secondary hover:bg-hover hover:text-ink',
           )}
         >
-          <MessageSquare size={16} strokeWidth={1.8} />
+          <MessageSquare size={16} strokeWidth={1.75} />
           <span>智能对话</span>
         </button>
 
@@ -285,16 +285,16 @@ export function Sidebar({
           type="button"
           onClick={() => onSelectSection('knowledge')}
           className={cn(
-            'flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
+            'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
             activeSection === 'knowledge'
               ? 'bg-active font-medium text-ink'
               : 'text-secondary hover:bg-hover hover:text-ink',
           )}
         >
-          <BookOpen size={16} strokeWidth={1.8} />
+          <BookOpen size={16} strokeWidth={1.75} />
           <span>知识库</span>
           {knowledgeBaseCount > 0 && (
-            <span className="ml-auto text-[12px] tabular-nums text-muted">
+            <span className="ml-auto text-label tabular-nums text-muted">
               {knowledgeBaseCount}
             </span>
           )}
@@ -304,16 +304,16 @@ export function Sidebar({
           type="button"
           onClick={() => onSelectSection('notes')}
           className={cn(
-            'flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
+            'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
             activeSection === 'notes'
               ? 'bg-active font-medium text-ink'
               : 'text-secondary hover:bg-hover hover:text-ink',
           )}
         >
-          <FileText size={16} strokeWidth={1.8} />
+          <FileText size={16} strokeWidth={1.75} />
           <span>笔记</span>
           {noteCount > 0 && (
-            <span className="ml-auto text-[12px] tabular-nums text-muted">
+            <span className="ml-auto rounded-full bg-subtle px-2 py-0.5 text-label tabular-nums text-secondary">
               {noteCount}
             </span>
           )}
@@ -322,23 +322,23 @@ export function Sidebar({
 
       {/* 最近对话列表（按日期分组） */}
       <div className="mt-5 flex min-h-0 flex-1 flex-col px-3">
-        <div className="flex items-center justify-between px-3 pb-2 text-[12px] font-medium text-muted">
+        <div className="flex items-center justify-between px-3 pb-2 text-label font-medium text-muted">
           <span>最近对话</span>
           {threadTotal > 0 && (
-            <span className="tabular-nums text-[12px] text-muted">{threadTotal}</span>
+            <span className="tabular-nums text-label text-muted">{threadTotal}</span>
           )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
           {threads.length === 0 ? (
-            <p className="px-3 py-2 text-[13px] text-muted">
+            <p className="px-3 py-2 text-body-sm text-muted">
               发送提问后，历史对话会保存在这里
             </p>
           ) : (
             <div className="space-y-3">
               {threadGroups.map((group) => (
                 <div key={group.label}>
-                  <div className="px-3 pb-1 text-[11.5px] font-medium text-muted/85">
+                  <div className="px-3 pb-1 text-label font-medium text-muted/85">
                     {group.label}
                   </div>
                   <div className="space-y-0.5">
@@ -349,7 +349,7 @@ export function Sidebar({
                         <div
                           key={thread.id}
                           className={cn(
-                            'group flex h-9 items-center rounded-xl px-3 text-[13.5px] transition-colors',
+                            'group flex h-9 items-center rounded-xl px-3 text-body transition-colors',
                             isSelected
                               ? 'bg-active font-medium text-ink'
                               : 'text-secondary hover:bg-hover hover:text-ink',
@@ -388,7 +388,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenCommandPalette}
-              className="mt-2 w-full rounded-xl px-3 py-2 text-left text-[12.5px] text-muted transition-colors hover:bg-hover hover:text-ink"
+              className="mt-2 w-full rounded-xl px-3 py-2 text-left text-body-sm text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               搜索全部 {threadTotal} 条对话 ({shortcutModifier}K)
             </button>
@@ -411,12 +411,12 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="flex h-9 flex-1 items-center gap-2 rounded-xl px-2.5 text-[13.5px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+            className="flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
           >
-            <SlidersHorizontal size={15.5} strokeWidth={1.8} />
+            <SlidersHorizontal size={15.5} strokeWidth={1.75} />
             <span className="truncate">管理后台</span>
             {activeTaskCount > 0 && (
-              <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-[11px] tabular-nums text-secondary">
+              <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption tabular-nums text-secondary">
                 {activeTaskCount}
               </span>
             )}

@@ -4,7 +4,7 @@ import { appendConfiguredSyncChangeInTransaction } from '../database/sqlite-sync
 import { readDocumentSyncData } from '../database/sqlite-sync-snapshots.ts';
 import { sqliteDrizzle } from '../database/sqlite-drizzle.ts';
 import { documents, storageCleanupTasks, storageObjects } from '../database/schema/sqlite.ts';
-import type { StorageObjectMigrationTarget, StorageObjectRepository, StorageObjectUpdate } from './storage-object-repository.ts';
+import type { DocumentSourceReplacement, StorageObjectMigrationTarget, StorageObjectRepository, StorageObjectUpdate } from './storage-object-repository.ts';
 import type { StorageObjectRecord } from './storage-object-types.ts';
 
 type StorageObjectRow = typeof storageObjects.$inferSelect;
@@ -46,6 +46,17 @@ export class SqliteStorageObjectRepository implements StorageObjectRepository {
       return row ? mapStorageObject(row) : undefined;
     } catch (error) {
       throw new Error(`读取 SQLite 文档存储对象失败：${documentId}`, { cause: error });
+    }
+  }
+
+  async findByChecksum(knowledgeBaseId: string, checksum: string): Promise<StorageObjectRecord | undefined> {
+    try {
+      const [row] = await sqliteDrizzle.select().from(storageObjects).where(and(
+        eq(storageObjects.knowledgeBaseId, knowledgeBaseId), eq(storageObjects.checksum, checksum), eq(storageObjects.status, 'ready'),
+      )).limit(1);
+      return row ? mapStorageObject(row) : undefined;
+    } catch (error) {
+      throw new Error(`按摘要读取 SQLite 重复文档失败：${knowledgeBaseId}`, { cause: error });
     }
   }
 
@@ -146,6 +157,87 @@ export class SqliteStorageObjectRepository implements StorageObjectRepository {
       });
     } catch (error) {
       throw new Error(`切换 SQLite 存储对象位置失败：${id}`, { cause: error });
+    }
+  }
+
+  async replaceDocumentSource(input: DocumentSourceReplacement): Promise<void> {
+    const timestamp = new Date().toISOString();
+    try {
+      await sqliteDrizzle.transaction(async transaction => {
+        const [document] = await transaction.select({ workspaceId: documents.workspaceId, knowledgeBaseId: documents.knowledgeBaseId })
+          .from(documents).where(eq(documents.id, input.documentId)).limit(1);
+        if (!document || document.knowledgeBaseId !== input.knowledgeBaseId) {
+          throw new Error(`待替换文档不存在或不属于目标知识库：${input.documentId}/${input.knowledgeBaseId}`);
+        }
+        const [current] = await transaction.select().from(storageObjects)
+          .where(eq(storageObjects.documentId, input.documentId)).limit(1);
+        if (current && current.id !== input.storageObjectId) throw new Error(`文档原件引用已变化：${input.documentId}`);
+        await transaction.update(documents).set({
+          title: input.title,
+          sourceType: input.sourceType,
+          sourceUrl: input.sourceUrl ?? null,
+          mimeType: input.contentType,
+          rawContent: '',
+          parsedContent: input.parsedContent,
+          sizeBytes: input.sizeBytes,
+          chunkCount: 0,
+          status: 'processing',
+          errorMessage: null,
+          embeddingModel: null,
+          embeddingDimensions: null,
+          parserVersion: input.parserVersion,
+          summary: input.summary,
+          keywordsJson: JSON.stringify(input.keywords),
+          ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }),
+          chunkerVersion: null,
+          storageObjectId: input.storageObjectId,
+          updatedAt: timestamp,
+        }).where(eq(documents.id, input.documentId));
+        const objectValues = {
+          documentId: input.documentId,
+          knowledgeBaseId: input.knowledgeBaseId,
+          providerId: input.providerId,
+          objectKey: input.objectKey,
+          sizeBytes: input.sizeBytes,
+          contentType: input.contentType,
+          checksum: input.checksum,
+          status: 'ready',
+          lastError: null,
+          updatedAt: timestamp,
+        } as const;
+        if (current) {
+          await transaction.update(storageObjects).set(objectValues).where(eq(storageObjects.id, current.id));
+        } else {
+          await transaction.insert(storageObjects).values({
+            id: input.storageObjectId,
+            ...objectValues,
+            createdAt: timestamp,
+          });
+        }
+        if (current && (current.providerId !== input.providerId || current.objectKey !== input.objectKey)) {
+          await transaction.insert(storageCleanupTasks).values({
+            id: randomUUID(),
+            providerId: current.providerId,
+            objectKey: current.objectKey,
+            attempts: 0,
+            nextAttemptAt: timestamp,
+            createdAt: timestamp,
+          });
+        }
+        if (input.recordSyncChange !== false) {
+          const data = readDocumentSyncData(input.documentId);
+          if (data) appendConfiguredSyncChangeInTransaction({
+            workspaceId: document.workspaceId,
+            entityType: 'document',
+            entityId: input.documentId,
+            operation: 'upsert',
+            data,
+            updatedAt: timestamp,
+          });
+        }
+      });
+    } catch (error) {
+      throw new Error(`原子替换 SQLite 文档正文和原件引用失败：${input.documentId}`, { cause: error });
     }
   }
 

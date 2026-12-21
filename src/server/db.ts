@@ -54,8 +54,12 @@ CREATE TABLE IF NOT EXISTS workspace_invitations (id TEXT PRIMARY KEY, workspace
 CREATE INDEX IF NOT EXISTS idx_workspace_invitations_workspace ON workspace_invitations(workspace_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS knowledge_bases (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_by TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, rag_config_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_knowledge_bases_workspace_created ON knowledge_bases(workspace_id,created_at);
-CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, knowledge_base_id TEXT NOT NULL, title TEXT NOT NULL, source_type TEXT NOT NULL, mime_type TEXT NOT NULL, raw_content TEXT NOT NULL, parsed_content TEXT NOT NULL DEFAULT '', size_bytes INTEGER NOT NULL, chunk_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, error_message TEXT, embedding_model TEXT, embedding_dimensions INTEGER, parser_version TEXT, chunker_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE);
-CREATE TABLE IF NOT EXISTS document_chunks (id TEXT PRIMARY KEY, document_id TEXT NOT NULL, knowledge_base_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, token_estimate INTEGER NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE, FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS knowledge_base_permissions (knowledge_base_id TEXT NOT NULL, user_id TEXT NOT NULL, permission TEXT NOT NULL CHECK(permission IN ('viewer','editor','blocked')), updated_at TEXT NOT NULL, PRIMARY KEY(knowledge_base_id,user_id), FOREIGN KEY(knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_knowledge_base_permissions_user ON knowledge_base_permissions(user_id,knowledge_base_id);
+CREATE TABLE IF NOT EXISTS knowledge_base_share_links (id TEXT PRIMARY KEY, knowledge_base_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_by TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, revoked_at TEXT, last_used_at TEXT, FOREIGN KEY(knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE, FOREIGN KEY(created_by) REFERENCES users(id));
+CREATE INDEX IF NOT EXISTS idx_knowledge_base_share_links_kb ON knowledge_base_share_links(knowledge_base_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, knowledge_base_id TEXT NOT NULL, title TEXT NOT NULL, source_type TEXT NOT NULL, source_url TEXT, mime_type TEXT NOT NULL, raw_content TEXT NOT NULL, parsed_content TEXT NOT NULL DEFAULT '', size_bytes INTEGER NOT NULL, chunk_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, error_message TEXT, embedding_model TEXT, embedding_dimensions INTEGER, parser_version TEXT, chunker_version TEXT, summary TEXT NOT NULL DEFAULT '', keywords_json TEXT NOT NULL DEFAULT '[]', folder_path TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS document_chunks (id TEXT PRIMARY KEY, document_id TEXT NOT NULL, knowledge_base_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, token_estimate INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE, FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS chunk_embeddings (chunk_id TEXT PRIMARY KEY, document_id TEXT NOT NULL, knowledge_base_id TEXT NOT NULL, embedding_key TEXT NOT NULL, dimensions INTEGER NOT NULL, vector_blob BLOB NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (chunk_id) REFERENCES document_chunks(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS storage_providers (id TEXT PRIMARY KEY, kind TEXT NOT NULL, config_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, is_default INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS storage_objects (id TEXT PRIMARY KEY, document_id TEXT NOT NULL UNIQUE, knowledge_base_id TEXT NOT NULL, provider_id TEXT NOT NULL, object_key TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, content_type TEXT NOT NULL, checksum TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (provider_id) REFERENCES storage_providers(id) ON DELETE RESTRICT);
@@ -107,6 +111,13 @@ if (!documentColumns.some(column => column.name === 'storage_object_id')) databa
 if (!documentColumns.some(column => column.name === 'parser_version')) database.exec('ALTER TABLE documents ADD COLUMN parser_version TEXT');
 if (!documentColumns.some(column => column.name === 'chunker_version')) database.exec('ALTER TABLE documents ADD COLUMN chunker_version TEXT');
 if (!documentColumns.some(column => column.name === 'parsed_content')) database.exec("ALTER TABLE documents ADD COLUMN parsed_content TEXT NOT NULL DEFAULT ''");
+if (!documentColumns.some(column => column.name === 'folder_path')) database.exec("ALTER TABLE documents ADD COLUMN folder_path TEXT NOT NULL DEFAULT ''");
+if (!documentColumns.some(column => column.name === 'tags_json')) database.exec("ALTER TABLE documents ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'");
+if (!documentColumns.some(column => column.name === 'summary')) database.exec("ALTER TABLE documents ADD COLUMN summary TEXT NOT NULL DEFAULT ''");
+if (!documentColumns.some(column => column.name === 'keywords_json')) database.exec("ALTER TABLE documents ADD COLUMN keywords_json TEXT NOT NULL DEFAULT '[]'");
+if (!documentColumns.some(column => column.name === 'source_url')) database.exec('ALTER TABLE documents ADD COLUMN source_url TEXT');
+const documentChunkColumns = database.prepare('PRAGMA table_info(document_chunks)').all() as Array<{ name: string }>;
+if (!documentChunkColumns.some(column => column.name === 'enabled')) database.exec('ALTER TABLE document_chunks ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
 const messageColumns = database.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
 if (!messageColumns.some(column => column.name === 'citation_validation_json')) database.exec('ALTER TABLE messages ADD COLUMN citation_validation_json TEXT');
 const storageObjectColumns = database.prepare('PRAGMA table_info(storage_objects)').all() as Array<{ name: string }>;
@@ -129,6 +140,7 @@ const DEFAULT_RAG: KnowledgeBaseRagConfig = {
 const now = (): string => new Date().toISOString();
 const syncSnapshotReader = configureSqliteSyncSnapshotReader(database, DEFAULT_RAG);
 const knowledgeBaseSyncData = syncSnapshotReader.knowledgeBaseSyncData;
+const knowledgeBasePermissionSyncData = syncSnapshotReader.knowledgeBasePermissionSyncData;
 const documentSyncData = syncSnapshotReader.documentSyncData;
 const noteSyncData = syncSnapshotReader.noteSyncData;
 const threadSyncData = syncSnapshotReader.threadSyncData;
@@ -542,6 +554,13 @@ function initializeSyncBaseline(): void {
       const data = knowledgeBaseSyncData(row.id);
       if (data) appendSyncChangeInTransaction({ workspaceId: row.workspace_id, entityType: 'knowledge-base', entityId: row.id, operation: 'upsert', data, updatedAt: timestamp });
     }
+    const knowledgeBasePermissions = database.prepare('SELECT knowledge_base_id,user_id FROM knowledge_base_permissions').all() as Array<{ knowledge_base_id: string; user_id: string }>;
+    for (const row of knowledgeBasePermissions) {
+      const data = knowledgeBasePermissionSyncData(row.knowledge_base_id, row.user_id);
+      if (data && typeof data.workspaceId === 'string' && typeof data.id === 'string') {
+        appendSyncChangeInTransaction({ workspaceId: data.workspaceId, entityType: 'knowledge-base-permission', entityId: data.id, operation: 'upsert', data, updatedAt: timestamp });
+      }
+    }
     const documents = database.prepare('SELECT id,workspace_id FROM documents').all() as Array<{ id: string; workspace_id: string }>;
     for (const row of documents) {
       const data = documentSyncData(row.id);
@@ -567,6 +586,36 @@ function initializeSyncBaseline(): void {
   } catch (error) {
     database.exec('ROLLBACK');
     throw new Error('初始化本地同步基线失败，数据库仍保留完整业务数据', { cause: error });
+  }
+}
+
+/** 为升级前已存在的知识库权限补建独立同步基线。 */
+function initializeKnowledgeBasePermissionSyncBaseline(): void {
+  if (database.prepare("SELECT 1 FROM app_settings WHERE key='sync_knowledge_base_permission_baseline_initialized'").get()) return;
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const timestamp = now();
+    const permissions = database.prepare('SELECT knowledge_base_id,user_id FROM knowledge_base_permissions').all() as Array<{ knowledge_base_id: string; user_id: string }>;
+    for (const permission of permissions) {
+      const data = knowledgeBasePermissionSyncData(permission.knowledge_base_id, permission.user_id);
+      if (!data || typeof data.workspaceId !== 'string' || typeof data.id !== 'string') continue;
+      const existing = database.prepare("SELECT 1 FROM sync_entity_versions WHERE workspace_id=? AND entity_type='knowledge-base-permission' AND entity_id=?")
+        .get(data.workspaceId, data.id);
+      if (!existing) appendSyncChangeInTransaction({
+        workspaceId: data.workspaceId,
+        entityType: 'knowledge-base-permission',
+        entityId: data.id,
+        operation: 'upsert',
+        data,
+        updatedAt: timestamp,
+      });
+    }
+    database.prepare("INSERT INTO app_settings(key,value_json,updated_at) VALUES('sync_knowledge_base_permission_baseline_initialized','true',?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at")
+      .run(timestamp);
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw new Error('初始化知识库权限同步基线失败，数据库仍保留完整权限数据', { cause: error });
   }
 }
 
@@ -600,19 +649,26 @@ function mapDocument(row: Record<string, unknown>): KnowledgeDocument {
   const errorMessage = nullableText(row, 'error_message');
   const embeddingModel = nullableText(row, 'embedding_model');
   const embeddingDimensions = row.embedding_dimensions == null ? undefined : number(row, 'embedding_dimensions');
+  const parsedTags = parseJson<unknown>(text(row, 'tags_json') || '[]', []);
+  const tags = Array.isArray(parsedTags) && parsedTags.every(tag => typeof tag === 'string') ? parsedTags : [];
+  const parsedKeywords = parseJson<unknown>(text(row, 'keywords_json') || '[]', []);
+  const keywords = Array.isArray(parsedKeywords) && parsedKeywords.every(keyword => typeof keyword === 'string') ? parsedKeywords : [];
   return {
     id: text(row, 'id'), knowledgeBaseId: text(row, 'knowledge_base_id'), title: text(row, 'title'),
-    sourceType: text(row, 'source_type') as KnowledgeDocument['sourceType'], mimeType: text(row, 'mime_type'),
+    sourceType: text(row, 'source_type') as KnowledgeDocument['sourceType'],
+    ...(nullableText(row, 'source_url') ? { sourceUrl: text(row, 'source_url') } : {}), mimeType: text(row, 'mime_type'),
     sizeBytes: number(row, 'size_bytes'), chunkCount: number(row, 'chunk_count'), status: text(row, 'status') as KnowledgeDocument['status'],
     ...(errorMessage ? { errorMessage } : {}), ...(embeddingModel ? { embeddingModel } : {}),
     ...(embeddingDimensions === undefined ? {} : { embeddingDimensions }),
     ...(nullableText(row, 'parser_version') ? { parserVersion: text(row, 'parser_version') } : {}),
     ...(nullableText(row, 'chunker_version') ? { chunkerVersion: text(row, 'chunker_version') } : {}),
+    summary: text(row, 'summary'), keywords,
+    folderPath: text(row, 'folder_path'), tags,
     createdAt: text(row, 'created_at'), updatedAt: text(row, 'updated_at'),
   };
 }
 function mapChunk(row: Record<string, unknown>): DocumentChunk {
-  return { id: text(row, 'id'), documentId: text(row, 'document_id'), knowledgeBaseId: text(row, 'knowledge_base_id'), chunkIndex: number(row, 'chunk_index'), content: text(row, 'content'), tokenEstimate: number(row, 'token_estimate'), createdAt: text(row, 'created_at') };
+  return { id: text(row, 'id'), documentId: text(row, 'document_id'), knowledgeBaseId: text(row, 'knowledge_base_id'), chunkIndex: number(row, 'chunk_index'), content: text(row, 'content'), tokenEstimate: number(row, 'token_estimate'), enabled: number(row, 'enabled') !== 0, createdAt: text(row, 'created_at') };
 }
 function mapMessage(row: Record<string, unknown>): ChatMessage {
   return {
@@ -651,6 +707,7 @@ function mapUser(row: Record<string, unknown>): UserRecord {
 }
 
 initializeSyncBaseline();
+initializeKnowledgeBasePermissionSyncBaseline();
 
 if (!database.prepare("SELECT 1 FROM app_settings WHERE key = 'global_settings'").get()) {
   setGlobalSettings(envConfig.initialSettings);
@@ -1182,13 +1239,13 @@ export function deleteKnowledgeBase(id: string, workspaceId?: string): boolean {
     return deleted;
   } catch (error) { database.exec('ROLLBACK'); throw error; }
 }
-export function createDocument(input: { id?: string; storageObjectId?: string; knowledgeBaseId: string; title: string; sourceType: string; mimeType: string; content: string; parsedContent?: string; sizeBytes?: number; status?: string }): KnowledgeDocument {
+export function createDocument(input: { id?: string; storageObjectId?: string; knowledgeBaseId: string; title: string; sourceType: string; sourceUrl?: string; mimeType: string; content: string; parsedContent?: string; sizeBytes?: number; status?: string }): KnowledgeDocument {
   const id = input.id ?? randomUUID(); const timestamp = now();
   const knowledgeBase = database.prepare('SELECT workspace_id FROM knowledge_bases WHERE id=?').get(input.knowledgeBaseId) as { workspace_id: string } | undefined;
   if (!knowledgeBase) throw new Error(`创建文档时找不到所属知识库：${input.knowledgeBaseId}`);
   database.exec('BEGIN IMMEDIATE');
   try {
-    database.prepare('INSERT INTO documents(id,workspace_id,knowledge_base_id,title,source_type,mime_type,raw_content,parsed_content,storage_object_id,size_bytes,chunk_count,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, knowledgeBase.workspace_id, input.knowledgeBaseId, input.title, input.sourceType, input.mimeType, input.storageObjectId || input.parsedContent ? '' : input.content, input.parsedContent ?? '', input.storageObjectId ?? null, input.sizeBytes ?? Buffer.byteLength(input.content), 0, input.status ?? 'processing', timestamp, timestamp);
+    database.prepare('INSERT INTO documents(id,workspace_id,knowledge_base_id,title,source_type,source_url,mime_type,raw_content,parsed_content,storage_object_id,size_bytes,chunk_count,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, knowledgeBase.workspace_id, input.knowledgeBaseId, input.title, input.sourceType, input.sourceUrl ?? null, input.mimeType, input.storageObjectId || input.parsedContent ? '' : input.content, input.parsedContent ?? '', input.storageObjectId ?? null, input.sizeBytes ?? Buffer.byteLength(input.content), 0, input.status ?? 'processing', timestamp, timestamp);
     const data = documentSyncData(id);
     if (data) appendSyncChangeInTransaction({ workspaceId: knowledgeBase.workspace_id, entityType: 'document', entityId: id, operation: 'upsert', data, updatedAt: timestamp });
     database.exec('COMMIT');
@@ -1408,28 +1465,28 @@ export function clearKnowledgeBaseChunks(knowledgeBaseId: string): void {
   catch (error) { database.exec('ROLLBACK'); throw error; }
 }
 export function saveChunks(documentId: string, knowledgeBaseId: string, chunks: string[]): DocumentChunk[] {
-  const timestamp = now(); const insert = database.prepare('INSERT INTO document_chunks VALUES(?,?,?,?,?,?,?)'); const fts = database.prepare('INSERT INTO chunks_fts(chunk_id,knowledge_base_id,content) VALUES(?,?,?)');
+  const timestamp = now(); const insert = database.prepare('INSERT INTO document_chunks(id,document_id,knowledge_base_id,chunk_index,content,token_estimate,created_at) VALUES(?,?,?,?,?,?,?)'); const fts = database.prepare('INSERT INTO chunks_fts(chunk_id,knowledge_base_id,content) VALUES(?,?,?)');
   const saved: DocumentChunk[] = [];
   database.exec('BEGIN');
-  try { chunks.forEach((content, chunkIndex) => { const id = randomUUID(); const tokenEstimate = Math.ceil(content.length / 2); insert.run(id, documentId, knowledgeBaseId, chunkIndex, content, tokenEstimate, timestamp); fts.run(id, knowledgeBaseId, content); saved.push({ id, documentId, knowledgeBaseId, chunkIndex, content, tokenEstimate, createdAt: timestamp }); }); database.exec('COMMIT'); return saved; }
+  try { chunks.forEach((content, chunkIndex) => { const id = randomUUID(); const tokenEstimate = Math.ceil(content.length / 2); insert.run(id, documentId, knowledgeBaseId, chunkIndex, content, tokenEstimate, timestamp); fts.run(id, knowledgeBaseId, content); saved.push({ id, documentId, knowledgeBaseId, chunkIndex, content, tokenEstimate, enabled: true, createdAt: timestamp }); }); database.exec('COMMIT'); return saved; }
   catch (error) { database.exec('ROLLBACK'); throw error; }
 }
 /** 单文档向量生成完成后再原子替换旧切片，模型请求失败不会破坏现有检索结果。 */
-export function replaceDocumentIndex(input: { documentId: string; knowledgeBaseId: string; chunks: string[]; vectors: number[][]; embeddingKey: string; embeddingModel: string; dimensions: number; parserVersion?: string; chunkerVersion: string }): void {
+export function replaceDocumentIndex(input: { documentId: string; knowledgeBaseId: string; chunks: string[]; vectors: number[][]; embeddingKey: string; embeddingModel: string; dimensions: number; parserVersion?: string; chunkerVersion: string; enabledChunks?: boolean[] }): void {
   if (input.chunks.length !== input.vectors.length) throw new Error(`文档索引数据长度不一致：${input.documentId}`);
   database.exec('BEGIN IMMEDIATE');
   try {
     database.prepare('DELETE FROM chunks_fts WHERE chunk_id IN (SELECT id FROM document_chunks WHERE document_id=?)').run(input.documentId);
     database.prepare('DELETE FROM document_chunks WHERE document_id=?').run(input.documentId);
     const timestamp = now();
-    const insertChunk = database.prepare('INSERT INTO document_chunks VALUES(?,?,?,?,?,?,?)');
+    const insertChunk = database.prepare('INSERT INTO document_chunks(id,document_id,knowledge_base_id,chunk_index,content,token_estimate,enabled,created_at) VALUES(?,?,?,?,?,?,?,?)');
     const insertFts = database.prepare('INSERT INTO chunks_fts(chunk_id,knowledge_base_id,content) VALUES(?,?,?)');
     const insertEmbedding = database.prepare('INSERT INTO chunk_embeddings VALUES(?,?,?,?,?,?,?)');
     input.chunks.forEach((content, chunkIndex) => {
       const vector = input.vectors[chunkIndex];
       if (!vector || vector.length !== input.dimensions) throw new Error(`文档向量维度不一致：${input.documentId}，切片 ${chunkIndex + 1}`);
       const chunkId = randomUUID();
-      insertChunk.run(chunkId, input.documentId, input.knowledgeBaseId, chunkIndex, content, Math.ceil(content.length / 2), timestamp);
+      insertChunk.run(chunkId, input.documentId, input.knowledgeBaseId, chunkIndex, content, Math.ceil(content.length / 2), input.enabledChunks?.[chunkIndex] === false ? 0 : 1, timestamp);
       insertFts.run(chunkId, input.knowledgeBaseId, content);
       insertEmbedding.run(chunkId, input.documentId, input.knowledgeBaseId, input.embeddingKey, input.dimensions, Buffer.from(new Float32Array(vector).buffer), timestamp);
     });
@@ -1446,7 +1503,7 @@ export function replaceKnowledgeBaseIndex(knowledgeBaseId: string, entries: Arra
   try {
     database.prepare('DELETE FROM chunks_fts WHERE knowledge_base_id=?').run(knowledgeBaseId);
     database.prepare('DELETE FROM document_chunks WHERE knowledge_base_id=?').run(knowledgeBaseId);
-    const insertChunk = database.prepare('INSERT INTO document_chunks VALUES(?,?,?,?,?,?,?)');
+    const insertChunk = database.prepare('INSERT INTO document_chunks(id,document_id,knowledge_base_id,chunk_index,content,token_estimate,created_at) VALUES(?,?,?,?,?,?,?)');
     const insertFts = database.prepare('INSERT INTO chunks_fts(chunk_id,knowledge_base_id,content) VALUES(?,?,?)');
     const insertEmbedding = database.prepare('INSERT INTO chunk_embeddings VALUES(?,?,?,?,?,?,?)');
     const updateDocument = database.prepare("UPDATE documents SET chunk_count=?,status='ready',error_message=NULL,embedding_model=?,embedding_dimensions=?,chunker_version=?,updated_at=? WHERE id=? AND knowledge_base_id=?");

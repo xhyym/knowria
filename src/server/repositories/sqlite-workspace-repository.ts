@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { sqliteDrizzle } from '../database/sqlite-drizzle.ts';
-import { users, workspaceInvitations, workspaceMembers, workspaces } from '../database/schema/sqlite.ts';
+import { knowledgeBasePermissions, knowledgeBases, users, workspaceInvitations, workspaceMembers, workspaces } from '../database/schema/sqlite.ts';
 import { appendConfiguredSyncChangeInTransaction } from '../database/sqlite-sync-transactions.ts';
+import { createKnowledgeBasePermissionEntityId } from '../sync/knowledge-base-permission.ts';
 import type {
   WorkspaceInvitationRecord,
   WorkspaceKind,
@@ -200,6 +201,24 @@ export class SqliteWorkspaceRepository implements WorkspaceRepository {
         }
         const timestamp = new Date().toISOString();
         await appendWorkspaceChange(transaction, { workspaceId, entityType: 'workspace-member', entityId: `${workspaceId}:${userId}`, operation: 'delete', updatedAt: timestamp });
+        const permissions = await transaction.select({ knowledgeBaseId: knowledgeBasePermissions.knowledgeBaseId })
+          .from(knowledgeBasePermissions).innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeBasePermissions.knowledgeBaseId))
+          .where(and(eq(knowledgeBases.workspaceId, workspaceId), eq(knowledgeBasePermissions.userId, userId)));
+        for (const item of permissions) {
+          const entityId = createKnowledgeBasePermissionEntityId(item.knowledgeBaseId, userId);
+          appendConfiguredSyncChangeInTransaction({
+            workspaceId,
+            entityType: 'knowledge-base-permission',
+            entityId,
+            operation: 'upsert',
+            data: { id: entityId, workspaceId, knowledgeBaseId: item.knowledgeBaseId, userId, permission: 'inherit', updatedAt: timestamp },
+            updatedAt: timestamp,
+          });
+          await transaction.delete(knowledgeBasePermissions).where(and(
+            eq(knowledgeBasePermissions.knowledgeBaseId, item.knowledgeBaseId),
+            eq(knowledgeBasePermissions.userId, userId),
+          ));
+        }
         const removed = await transaction.delete(workspaceMembers).where(and(
           eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId),
         )).returning({ userId: workspaceMembers.userId });

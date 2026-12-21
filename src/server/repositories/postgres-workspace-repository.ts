@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { PostgresDrizzleDatabase } from '../database/postgres-drizzle.ts';
-import { users, workspaceInvitations, workspaceMembers, workspaces } from '../database/schema/postgres.ts';
+import { knowledgeBasePermissions, knowledgeBases, users, workspaceInvitations, workspaceMembers, workspaces } from '../database/schema/postgres.ts';
 import type {
   WorkspaceInvitationRecord,
   WorkspaceKind,
@@ -12,6 +12,7 @@ import type {
   WorkspaceRole,
 } from './workspace-repository.ts';
 import { appendPostgresSyncChange } from './postgres-sync-change.ts';
+import { createKnowledgeBasePermissionEntityId } from '../sync/knowledge-base-permission.ts';
 
 function mapWorkspace(row: typeof workspaces.$inferSelect): WorkspaceRecord {
   return {
@@ -203,10 +204,29 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           ));
           if (Number(owners?.count ?? 0) <= 1) throw new Error(`无法移除工作区唯一所有者：${workspaceId}`);
         }
+        const timestamp = new Date().toISOString();
         await appendPostgresSyncChange(transaction, {
-          workspaceId, entityType: 'workspace-member', entityId: `${workspaceId}:${userId}`, operation: 'delete', updatedAt: new Date().toISOString(),
+          workspaceId, entityType: 'workspace-member', entityId: `${workspaceId}:${userId}`, operation: 'delete', updatedAt: timestamp,
           data: { workspaceId, userId, displayName: await this.readDisplayName(transaction, userId), role: current.role, joinedAt: current.joinedAt },
         });
+        const permissions = await transaction.select({ knowledgeBaseId: knowledgeBasePermissions.knowledgeBaseId })
+          .from(knowledgeBasePermissions).innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeBasePermissions.knowledgeBaseId))
+          .where(and(eq(knowledgeBases.workspaceId, workspaceId), eq(knowledgeBasePermissions.userId, userId)));
+        for (const item of permissions) {
+          const entityId = createKnowledgeBasePermissionEntityId(item.knowledgeBaseId, userId);
+          await appendPostgresSyncChange(transaction, {
+            workspaceId,
+            entityType: 'knowledge-base-permission',
+            entityId,
+            operation: 'upsert',
+            data: { id: entityId, workspaceId, knowledgeBaseId: item.knowledgeBaseId, userId, permission: 'inherit', updatedAt: timestamp },
+            updatedAt: timestamp,
+          });
+          await transaction.delete(knowledgeBasePermissions).where(and(
+            eq(knowledgeBasePermissions.knowledgeBaseId, item.knowledgeBaseId),
+            eq(knowledgeBasePermissions.userId, userId),
+          ));
+        }
         return (await transaction.delete(workspaceMembers).where(and(
           eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId),
         )).returning({ userId: workspaceMembers.userId })).length > 0;

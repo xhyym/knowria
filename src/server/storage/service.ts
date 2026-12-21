@@ -75,6 +75,77 @@ export async function storeDocumentSource(input: {
   }
 }
 
+/** 先写入并校验新对象，再原子切换文档引用，避免覆盖时损坏旧原件。 */
+export async function replaceDocumentSource(input: {
+  documentId: string;
+  knowledgeBaseId: string;
+  title: string;
+  sourceType?: string;
+  sourceUrl?: string | null;
+  content: string;
+  contentType: string;
+  sourceBytes: Uint8Array;
+  parserVersion: string;
+  summary: string;
+  keywords: string[];
+  folderPath?: string;
+  recordSyncChange?: boolean;
+}): Promise<void> {
+  const existing = await storageObjectRepository.findByDocument(input.documentId);
+  const config = existing
+    ? await storageProviderRepository.findById(existing.providerId)
+    : (await storageProviderRepository.list()).find(provider => provider.isDefault && provider.enabled);
+  if (!config || !config.enabled) throw new Error(`替换文档原件时找不到可用存储驱动：${input.documentId}`);
+  const knowledgeBase = await knowledgeBaseRepository.findById(input.knowledgeBaseId);
+  if (!knowledgeBase) throw new Error(`替换文档原件时找不到所属知识库：${input.knowledgeBaseId}`);
+  const driver = await getStorageDriver(config.id);
+  const bytes = input.sourceBytes;
+  const checksum = createHash('sha256').update(bytes).digest('hex');
+  const objectKey = `workspaces/${knowledgeBase.workspaceId}/knowledge-bases/${input.knowledgeBaseId}/documents/${input.documentId}/source/${randomUUID()}`;
+  let writeAttempted = false;
+  try {
+    writeAttempted = true;
+    const uploaded = await driver.put(objectKey, bytes, input.contentType);
+    const persisted = await driver.stat(objectKey);
+    if (uploaded.sizeBytes !== bytes.byteLength || persisted.sizeBytes !== bytes.byteLength) {
+      throw new Error(`新原件大小校验失败：预期 ${bytes.byteLength} 字节，上传 ${uploaded.sizeBytes} 字节，存储 ${persisted.sizeBytes} 字节`);
+    }
+    if ((uploaded.checksum && uploaded.checksum !== checksum) || (persisted.checksum && persisted.checksum !== checksum)) {
+      throw new Error('新原件 SHA-256 校验失败');
+    }
+    await storageObjectRepository.replaceDocumentSource({
+      documentId: input.documentId,
+      knowledgeBaseId: input.knowledgeBaseId,
+      storageObjectId: existing?.id ?? randomUUID(),
+      title: input.title,
+      sourceType: input.sourceType ?? 'file',
+      sourceUrl: input.sourceUrl ?? null,
+      contentType: input.contentType,
+      parsedContent: input.content,
+      parserVersion: input.parserVersion,
+      summary: input.summary,
+      keywords: input.keywords,
+      ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }),
+      sizeBytes: bytes.byteLength,
+      providerId: config.id,
+      objectKey,
+      checksum,
+      recordSyncChange: input.recordSyncChange,
+    });
+  } catch (error) {
+    if (writeAttempted) {
+      try {
+        await driver.delete(objectKey);
+      } catch (cleanupError) {
+        await storageObjectRepository.enqueueCleanup(config.id, objectKey).catch(queueError => {
+          console.error(`替换资料 ${input.documentId} 失败后，新原件清理入队也失败。`, { cleanupError, queueError });
+        });
+      }
+    }
+    throw new Error(`安全替换文档原件失败：${input.documentId}（${input.title}）`, { cause: error });
+  }
+}
+
 /** 迁移旧版 SQLite 正文时，沿用原子上传校验流程，成功后才清空本地副本。 */
 export async function migrateLegacyDocumentSource(documentId: string, knowledgeBaseId: string, contentType: string): Promise<string> {
   const content = await documentRepository.readContent(documentId);

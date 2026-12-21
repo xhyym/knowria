@@ -131,8 +131,8 @@ export function AdminOverviewView({
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="w-full space-y-6">
         <div>
-          <h1 className="text-[20px] font-semibold text-ink">系统概览</h1>
-          <p className="mt-1 text-[13.5px] text-muted">
+          <h1 className="text-heading font-semibold text-ink">系统概览</h1>
+          <p className="mt-1 text-body text-muted">
             统一管理 Knowria 的模型端点、知识库索引、企业 IM 渠道、存储迁移与运行审计。
           </p>
         </div>
@@ -149,13 +149,13 @@ export function AdminOverviewView({
                 className="group rounded-xl border border-line bg-surface p-4 text-left transition-colors hover:border-line-strong hover:bg-subtle/40"
               >
                 <div className="flex items-center justify-between text-muted">
-                  <span className="text-[12.5px] font-medium">{item.label}</span>
+                  <span className="text-body-sm font-medium">{item.label}</span>
                   <Icon size={15} className="text-muted transition-colors group-hover:text-ink" />
                 </div>
-                <div className="mt-2.5 text-[22px] font-semibold tabular-nums text-ink">
+                <div className="mt-2.5 text-display-sm font-semibold tabular-nums text-ink">
                   {item.value}
                 </div>
-                <div className="mt-1 truncate text-[12px] text-muted">{item.hint}</div>
+                <div className="mt-1 truncate text-label text-muted">{item.hint}</div>
               </button>
             );
           })}
@@ -165,8 +165,8 @@ export function AdminOverviewView({
         <section className="rounded-xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[14.5px] font-semibold text-ink">当前全局服务状态</h2>
-              <p className="mt-0.5 text-[12.5px] text-muted">
+              <h2 className="text-body-lg font-semibold text-ink">当前全局服务状态</h2>
+              <p className="mt-0.5 text-body-sm text-muted">
                 个人本地版默认基于 SQLite 运行；公司私有化部署可通过环境变量切换为 PostgreSQL + OIDC。
               </p>
             </div>
@@ -174,7 +174,7 @@ export function AdminOverviewView({
               <button
                 type="button"
                 onClick={() => onNavigateAdmin('models')}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 text-[12.5px] font-medium text-ink transition-colors hover:bg-hover"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 text-body-sm font-medium text-ink transition-colors hover:bg-hover"
               >
                 <span>配置模型端点</span>
                 <ArrowRight size={13.5} />
@@ -184,31 +184,31 @@ export function AdminOverviewView({
 
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-line bg-canvas px-3.5 py-3">
-              <div className="text-[12px] text-muted">默认对话模型（Chat）</div>
-              <div className="mt-1 truncate text-[13.5px] font-medium text-ink">
+              <div className="text-label text-muted">默认对话模型（Chat）</div>
+              <div className="mt-1 truncate text-body font-medium text-ink">
                 {globalSettings.chat.model || '尚未配置'}
               </div>
-              <div className="mt-0.5 truncate text-[11.5px] text-muted">
+              <div className="mt-0.5 truncate text-label text-muted">
                 {globalSettings.chat.baseUrl || '未填写端点'}
               </div>
             </div>
 
             <div className="rounded-lg border border-line bg-canvas px-3.5 py-3">
-              <div className="text-[12px] text-muted">全局向量模型（Embedding）</div>
-              <div className="mt-1 truncate text-[13.5px] font-medium text-ink">
+              <div className="text-label text-muted">全局向量模型（Embedding）</div>
+              <div className="mt-1 truncate text-body font-medium text-ink">
                 {globalSettings.embedding.model || '尚未配置'}
               </div>
-              <div className="mt-0.5 truncate text-[11.5px] text-muted">
+              <div className="mt-0.5 truncate text-label text-muted">
                 维度：{globalSettings.embedding.dimensions || '模型默认'}
               </div>
             </div>
 
             <div className="rounded-lg border border-line bg-canvas px-3.5 py-3">
-              <div className="text-[12px] text-muted">全局重排模型（Reranker）</div>
-              <div className="mt-1 truncate text-[13.5px] font-medium text-ink">
+              <div className="text-label text-muted">全局重排模型（Reranker）</div>
+              <div className="mt-1 truncate text-body font-medium text-ink">
                 {globalSettings.reranker.model || '尚未配置'}
               </div>
-              <div className="mt-0.5 truncate text-[11.5px] text-muted">
+              <div className="mt-0.5 truncate text-label text-muted">
                 {globalSettings.reranker.baseUrl || '未填写端点'}
               </div>
             </div>
@@ -217,7 +217,7 @@ export function AdminOverviewView({
 
         {/* 功能快捷入口 */}
         <div>
-          <h2 className="mb-3 text-[14px] font-semibold text-ink">运维模块</h2>
+          <h2 className="mb-3 text-body font-semibold text-ink">运维模块</h2>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3.5">
             {shortcuts
               .filter((item) => !item.adminOnly || canManageInstance)
@@ -236,19 +236,19 @@ export function AdminOverviewView({
                           <Icon size={16} strokeWidth={1.8} />
                         </span>
                         {item.tag && (
-                          <span className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-secondary">
+                          <span className="rounded-md bg-subtle px-2 py-0.5 text-caption font-medium text-secondary">
                             {item.tag}
                           </span>
                         )}
                       </div>
-                      <h3 className="mt-3 text-[14px] font-semibold text-ink">
+                      <h3 className="mt-3 text-body font-semibold text-ink">
                         {item.title}
                       </h3>
-                      <p className="mt-1 text-[12.5px] leading-5 text-muted">
+                      <p className="mt-1 text-body-sm leading-5 text-muted">
                         {item.description}
                       </p>
                     </div>
-                    <div className="mt-3 flex items-center gap-1 text-[12px] font-medium text-secondary group-hover:text-ink">
+                    <div className="mt-3 flex items-center gap-1 text-label font-medium text-secondary group-hover:text-ink">
                       <span>进入管理</span>
                       <ArrowRight size={13} />
                     </div>

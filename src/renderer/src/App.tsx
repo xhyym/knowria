@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
+import { SharedKnowledgeView } from './components/knowledge/SharedKnowledgeView';
 import { CommandPalette } from './components/common/CommandPalette';
+import { ConfirmDialogHost, confirmAction } from './components/ui/ConfirmDialogHost';
 import { CornerCompanionMascot } from './components/mascot/MascotMounts';
 import { DesktopUpdatePanel } from './components/settings/DesktopUpdatePanel';
 import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
@@ -96,6 +98,14 @@ const fallbackSettings: GlobalModelSettings = {
 };
 
 function App() {
+  const shareToken = typeof window === 'undefined'
+    ? null
+    : new URLSearchParams(window.location.search).get('share');
+  if (shareToken) return <SharedKnowledgeView token={shareToken} />;
+  return <WorkspaceApp />;
+}
+
+function WorkspaceApp() {
   const {
     theme,
     setTheme,
@@ -114,7 +124,7 @@ function App() {
   const [activeWorkspaceId, setActiveWorkspaceIdState] = useState(getActiveWorkspaceId);
   const activeWorkspaceRole = workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.role;
   const canWriteWorkspace = activeWorkspaceRole !== undefined && activeWorkspaceRole !== 'viewer';
-  const canManageWorkspace = activeWorkspaceRole === 'owner';
+  const canManageWorkspace = activeWorkspaceRole === 'owner' || activeWorkspaceRole === 'admin';
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   const [authPhase, setAuthPhase] = useState<'checking' | 'login-required' | 'ready' | 'failed'>('checking');
   const [authConfiguration, setAuthConfiguration] = useState<OidcAuthConfiguration>({ enabled: false, audience: [] });
@@ -625,7 +635,14 @@ function App() {
   };
 
   const handleDeleteThread = async (threadId: string) => {
-    if (!canWriteWorkspace || !window.confirm('删除后无法恢复，确定删除这条对话吗？')) return;
+    if (!canWriteWorkspace) return;
+    const confirmed = await confirmAction({
+      title: '删除这条对话？',
+      description: '删除后该对话记录将无法恢复。',
+      confirmText: '确认删除',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.deleteThread(threadId);
       setThreads((prev) => prev.filter((item) => item.id !== threadId));
@@ -1387,6 +1404,8 @@ function App() {
         }}
         onToggleTheme={toggleTheme}
       />
+
+      <ConfirmDialogHost />
     </div>
   );
 }

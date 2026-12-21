@@ -77,12 +77,38 @@ export const knowledgeBases = pgTable('knowledge_bases', {
   updatedAt: text('updated_at').notNull(),
 }, table => [index('idx_knowledge_bases_workspace_created').on(table.workspaceId, table.createdAt)]);
 
+export const knowledgeBasePermissions = pgTable('knowledge_base_permissions', {
+  knowledgeBaseId: text('knowledge_base_id').notNull().references(() => knowledgeBases.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  permission: text('permission').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  primaryKey({ name: 'knowledge_base_permissions_pk', columns: [table.knowledgeBaseId, table.userId] }),
+  index('idx_knowledge_base_permissions_user').on(table.userId, table.knowledgeBaseId),
+  check('knowledge_base_permissions_permission_check', sql`${table.permission} IN ('viewer', 'editor', 'blocked')`),
+]);
+
+export const knowledgeBaseShareLinks = pgTable('knowledge_base_share_links', {
+  id: text('id').primaryKey(),
+  knowledgeBaseId: text('knowledge_base_id').notNull().references(() => knowledgeBases.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull(),
+  createdBy: text('created_by').notNull().references(() => users.id),
+  createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+  lastUsedAt: text('last_used_at'),
+}, table => [
+  uniqueIndex('knowledge_base_share_links_token_hash_unique').on(table.tokenHash),
+  index('idx_knowledge_base_share_links_kb').on(table.knowledgeBaseId, table.createdAt.desc()),
+]);
+
 export const documents = pgTable('documents', {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id').notNull(),
   knowledgeBaseId: text('knowledge_base_id').notNull().references(() => knowledgeBases.id, { onDelete: 'cascade' }),
   title: text('title').notNull(),
   sourceType: text('source_type').notNull(),
+  sourceUrl: text('source_url'),
   mimeType: text('mime_type').notNull(),
   rawContent: text('raw_content').notNull(),
   parsedContent: text('parsed_content').notNull().default(''),
@@ -94,6 +120,10 @@ export const documents = pgTable('documents', {
   embeddingDimensions: integer('embedding_dimensions'),
   parserVersion: text('parser_version'),
   chunkerVersion: text('chunker_version'),
+  summary: text('summary').notNull().default(''),
+  keywordsJson: text('keywords_json').notNull().default('[]'),
+  folderPath: text('folder_path').notNull().default(''),
+  tagsJson: text('tags_json').notNull().default('[]'),
   storageObjectId: text('storage_object_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
@@ -106,6 +136,7 @@ export const documentChunks = pgTable('document_chunks', {
   chunkIndex: integer('chunk_index').notNull(),
   content: text('content').notNull(),
   tokenEstimate: integer('token_estimate').notNull(),
+  enabled: integer('enabled').notNull().default(1),
   createdAt: text('created_at').notNull(),
 }, table => [index('idx_chunks_kb').on(table.knowledgeBaseId)]);
 
@@ -407,6 +438,8 @@ export const postgresDrizzleSchema = {
   workspaceMembers,
   workspaceInvitations,
   knowledgeBases,
+  knowledgeBasePermissions,
+  knowledgeBaseShareLinks,
   documents,
   documentChunks,
   documentImages,

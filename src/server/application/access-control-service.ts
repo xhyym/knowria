@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { knowledgeBaseRepository, userRepository, workspaceRepository } from '../repositories/index.ts';
+import { knowledgeBaseAccessRepository, knowledgeBaseRepository, userRepository, workspaceRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { documentRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -128,10 +128,26 @@ export function authorizeWorkspaceAction(context: RequestContext, action: Worksp
 
 /** 在读取知识库或其文档前核对工作区归属和角色，缺失资源统一返回未找到。 */
 export async function assertKnowledgeBaseAccess(context: RequestContext, knowledgeBaseId: string, action: WorkspaceAction = 'read'): Promise<void> {
-  authorizeWorkspaceAction(context, action);
   const knowledgeBase = await knowledgeBaseRepository.findById(knowledgeBaseId);
   if (!knowledgeBase || knowledgeBase.workspaceId !== context.workspaceId) {
     throw new AccessControlError('知识库不存在', 404);
+  }
+  if (action === 'manage-instance' || action === 'manage-members' || action === 'manage-workspace') {
+    authorizeWorkspaceAction(context, action);
+    return;
+  }
+  if (context.isInstanceAdmin || context.role === 'owner' || context.role === 'admin') {
+    authorizeWorkspaceAction(context, action);
+    return;
+  }
+  const permission = await knowledgeBaseAccessRepository.findPermission(knowledgeBaseId, context.userId);
+  if (!permission) {
+    authorizeWorkspaceAction(context, action);
+    return;
+  }
+  if (permission.permission === 'blocked') throw new AccessControlError('当前身份无权访问此知识库', 403);
+  if (action === 'write' && permission.permission !== 'editor') {
+    throw new AccessControlError('当前身份只有此知识库的只读权限', 403);
   }
 }
 

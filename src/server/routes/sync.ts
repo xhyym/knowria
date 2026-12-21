@@ -6,7 +6,7 @@ import type { KnowledgeBaseRagConfig } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { BackgroundTask, SyncObjectUploadResult, SyncObjectUploadSessionState } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { getWorkspaceSyncConflict, listWorkspaceSyncConflicts, readTrustedWorkspaceSyncBatch, resolveWorkspaceSyncConflict, submitWorkspaceSyncChanges } from '../application/sync-service.ts';
+import { getWorkspaceSyncConflictForContext, listWorkspaceSyncConflicts, readTrustedWorkspaceSyncBatch, resolveWorkspaceSyncConflict, submitWorkspaceSyncChanges } from '../application/sync-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { AccessControlError, assertKnowledgeBaseAccess, authorizeWorkspaceAction } from '../application/access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -18,6 +18,7 @@ import { processStorageCleanupTasks } from '../storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { HttpInputError, objectBody, readBody, sendJson, stringValue } from '../http.ts';
 import type { SyncChange, SyncConflict, SyncEntityType, SyncJsonValue } from '../sync/types.ts';
+import { createKnowledgeBasePermissionEntityId } from '../sync/knowledge-base-permission.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { SyncApplicationError } from '../sync/errors.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -35,8 +36,11 @@ function readBoundedInteger(value: string | null, fallback: number, minimum: num
   return parsed;
 }
 
-const SYNC_ENTITY_TYPES = new Set<SyncEntityType>(['workspace', 'workspace-member', 'knowledge-base', 'document', 'note', 'thread', 'message']);
+const SYNC_ENTITY_TYPES = new Set<SyncEntityType>(['workspace', 'workspace-member', 'knowledge-base', 'knowledge-base-permission', 'document', 'note', 'thread', 'message']);
 const MAX_SYNC_SUBMISSION_BYTES = 8 * 1024 * 1024;
+const MAX_SYNC_MANUAL_CHUNKS = 1_000;
+const MAX_SYNC_MANUAL_CHUNK_BYTES = 4 * 1024 * 1024;
+const MAX_SYNC_CHUNK_STATES = 250_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const activeSyncUploadCompletions = new Set<string>();
 const SECRET_FIELD_NAMES = new Set(['apikey', 'secret', 'token', 'accesstoken', 'idtoken', 'bearertoken', 'authorization', 'privatekey', 'credentials', 'secretaccesskey', 'accesskeyid', 'password', 'clientsecret', 'refreshtoken']);
@@ -114,6 +118,7 @@ function parseSyncChange(value: unknown, expectedWorkspaceId: string): SyncChang
 function validateSyncSnapshot(change: SyncChange): void {
   if (change.operation === 'delete') {
     if (change.entityType === 'workspace') throw new HttpInputError('同步协议暂不支持删除工作区', 400);
+    if (change.entityType === 'knowledge-base-permission') throw new HttpInputError('知识库权限恢复继承必须通过 inherit 快照同步', 400);
     if (change.entityType === 'workspace-member' && !change.entityId.startsWith(`${change.workspaceId}:`)) throw new HttpInputError('工作区成员变更 ID 无效', 400);
     return;
   }
@@ -191,6 +196,17 @@ function validateSyncSnapshot(change: SyncChange): void {
       if (config.retrievalMode !== 'hybrid' && config.retrievalMode !== 'vector' && config.retrievalMode !== 'keyword') throw new HttpInputError('知识库检索模式无效', 400);
       return;
     }
+    case 'knowledge-base-permission': {
+      const id = readText('id', 64, false);
+      const knowledgeBaseId = readText('knowledgeBaseId', 200, false);
+      const userId = readText('userId', 200, false);
+      if (id !== change.entityId || id !== createKnowledgeBasePermissionEntityId(knowledgeBaseId, userId)
+        || !['viewer', 'editor', 'blocked', 'inherit'].includes(String(snapshot.permission))) {
+        throw new HttpInputError('知识库成员权限快照无效', 400);
+      }
+      readTimestamp('updatedAt');
+      return;
+    }
     case 'document': {
       readText('title', 200, false);
       readText('sourceType', 32, false);
@@ -205,6 +221,31 @@ function validateSyncSnapshot(change: SyncChange): void {
         || typeof object.contentType !== 'string' || !object.contentType.trim() || object.contentType.length > 200
         || !Number.isSafeInteger(object.sizeBytes) || Number(object.sizeBytes) !== Number(snapshot.sizeBytes)) {
         throw new HttpInputError('文档原始文件对象校验信息无效', 400);
+      }
+      if (snapshot.chunkerVersion !== undefined && snapshot.chunkerVersion !== null
+        && (typeof snapshot.chunkerVersion !== 'string' || snapshot.chunkerVersion.length > 100)) {
+        throw new HttpInputError('文档切分器版本无效', 400);
+      }
+      if (snapshot.manualChunks !== undefined) {
+        if (!Array.isArray(snapshot.manualChunks) || snapshot.manualChunks.length > MAX_SYNC_MANUAL_CHUNKS
+          || snapshot.chunkerVersion !== 'manual-chunks-v1' || snapshot.enabledChunks !== undefined) {
+          throw new HttpInputError('人工切片同步数据无效', 400);
+        }
+        let chunkBytes = 0;
+        for (const chunk of snapshot.manualChunks) {
+          if (!isPlainRecord(chunk) || typeof chunk.content !== 'string' || !chunk.content.trim()
+            || chunk.content.length > 20_000 || typeof chunk.enabled !== 'boolean'
+            || /[\u0000\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(chunk.content)) {
+            throw new HttpInputError('人工切片正文或启用状态无效', 400);
+          }
+          chunkBytes += Buffer.byteLength(chunk.content, 'utf8');
+          if (chunkBytes > MAX_SYNC_MANUAL_CHUNK_BYTES) throw new HttpInputError('人工切片同步内容不能超过 4 MiB', 413);
+        }
+      }
+      if (snapshot.enabledChunks !== undefined && (!Array.isArray(snapshot.enabledChunks)
+        || snapshot.enabledChunks.length > MAX_SYNC_CHUNK_STATES
+        || snapshot.enabledChunks.some(enabled => typeof enabled !== 'boolean'))) {
+        throw new HttpInputError('文档切片启用状态列表无效', 400);
       }
       return;
     }
@@ -294,9 +335,36 @@ async function authorizeSyncChange(context: RequestContext, change: SyncChange, 
     }
     return;
   }
+  if (change.entityType === 'knowledge-base-permission') {
+    authorizeWorkspaceAction(context, 'manage-members');
+    const knowledgeBaseId = change.data?.knowledgeBaseId;
+    const userId = change.data?.userId;
+    const permission = change.data?.permission;
+    if (typeof knowledgeBaseId !== 'string' || typeof userId !== 'string' || typeof permission !== 'string') {
+      throw new HttpInputError('知识库成员权限快照无效', 400);
+    }
+    if (await knowledgeBaseRepository.findById(knowledgeBaseId, context.workspaceId)) {
+      await assertKnowledgeBaseAccess(context, knowledgeBaseId, 'read');
+    } else if (!incomingKnowledgeBaseIds.has(knowledgeBaseId)) {
+      throw new AccessControlError('权限所属知识库不存在或不属于当前工作区', 404);
+    }
+    if (permission !== 'inherit') {
+      const membership = await workspaceRepository.findMembership(context.workspaceId, userId);
+      if (!membership) throw new AccessControlError('权限目标用户不是当前工作区成员', 404);
+    }
+    return;
+  }
   if (change.entityType === 'knowledge-base' && change.operation === 'delete') {
     await assertKnowledgeBaseAccess(context, change.entityId, 'write');
     authorizeWorkspaceAction(context, 'manage-workspace');
+    return;
+  }
+  if (change.entityType === 'knowledge-base' && change.operation === 'upsert') {
+    if (await knowledgeBaseRepository.findById(change.entityId, context.workspaceId)) {
+      await assertKnowledgeBaseAccess(context, change.entityId, 'write');
+    } else if (!incomingKnowledgeBaseIds.has(change.entityId)) {
+      throw new AccessControlError('同步知识库不存在或不属于当前工作区', 404);
+    }
     return;
   }
   if (change.entityType === 'document' && change.operation === 'upsert') {
@@ -304,6 +372,10 @@ async function authorizeSyncChange(context: RequestContext, change: SyncChange, 
     if (typeof knowledgeBaseId !== 'string') throw new HttpInputError('文档同步快照缺少知识库标识', 400);
     if (await knowledgeBaseRepository.findById(knowledgeBaseId, context.workspaceId)) await assertKnowledgeBaseAccess(context, knowledgeBaseId, 'write');
     else if (!incomingKnowledgeBaseIds.has(knowledgeBaseId)) throw new AccessControlError('文档所属知识库不存在或不属于当前工作区', 404);
+  }
+  if (change.entityType === 'document' && change.operation === 'delete') {
+    const document = await documentRepository.findById(change.entityId);
+    if (document) await assertKnowledgeBaseAccess(context, document.knowledgeBaseId, 'write');
   }
   if (change.operation === 'upsert' && change.entityType === 'thread' && typeof change.data?.knowledgeBaseId === 'string' && change.data.knowledgeBaseId) {
     if (await knowledgeBaseRepository.findById(change.data.knowledgeBaseId, context.workspaceId)) await assertKnowledgeBaseAccess(context, change.data.knowledgeBaseId, 'read');
@@ -451,7 +523,7 @@ export async function handleSyncRoute(request: IncomingMessage, response: Server
       const mergedData = value.mergedData === undefined ? undefined : validateSyncData(value.mergedData);
       if ((resolution === 'merged' || resolution === 'manual') && !mergedData) throw new HttpInputError('合并解决冲突必须提供合并后的数据', 400);
       const conflictId = resolveMatch[1]!;
-      const conflict = await getWorkspaceSyncConflict(context.workspaceId, conflictId);
+      const conflict = await getWorkspaceSyncConflictForContext(context.workspaceId, conflictId, context);
       if (!conflict || conflict.resolvedAt) { sendJson(response, 404, { error: '同步冲突不存在或已解决' }); return; }
       const chosenChange = resolution === 'remote' ? conflict.remote : conflict.local;
       const resolutionChange: SyncChange = {
@@ -484,7 +556,7 @@ export async function handleSyncRoute(request: IncomingMessage, response: Server
     return true;
   }
   const limit = readBoundedInteger(requestUrl.searchParams.get('limit'), 100, 1, 500, '冲突数量');
-  sendJson(response, 200, await listWorkspaceSyncConflicts(context.workspaceId, limit));
+  sendJson(response, 200, await listWorkspaceSyncConflicts(context.workspaceId, limit, context));
   return true;
 }
 

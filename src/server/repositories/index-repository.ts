@@ -1,5 +1,5 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { DocumentChunk, RetrievedChunk } from '../../shared/contracts.ts';
+import type { DocumentChunk, KnowledgeDocumentFilters, RetrievedChunk } from '../../shared/contracts.ts';
 
 export interface ReplaceDocumentIndexInput {
   documentId: string;
@@ -11,6 +11,9 @@ export interface ReplaceDocumentIndexInput {
   dimensions: number;
   parserVersion?: string;
   chunkerVersion: string;
+  enabledChunks?: boolean[];
+  recordSyncChange?: boolean;
+  updatedAt?: string;
 }
 
 export interface KnowledgeBaseIndexEntry {
@@ -21,6 +24,7 @@ export interface KnowledgeBaseIndexEntry {
   embeddingModel: string;
   dimensions: number;
   chunkerVersion: string;
+  enabledChunks?: boolean[];
 }
 
 export interface StoredEmbedding {
@@ -33,9 +37,12 @@ export interface StoredEmbedding {
 /** 索引与检索数据访问端口，允许后续替换全文和向量存储实现。 */
 export interface IndexRepository {
   replaceDocumentIndex(input: ReplaceDocumentIndexInput): Promise<void>;
+  clearDocumentIndex(documentId: string): Promise<void>;
   replaceKnowledgeBaseIndex(knowledgeBaseId: string, entries: KnowledgeBaseIndexEntry[]): Promise<void>;
   listEmbeddings(knowledgeBaseId: string, embeddingKey: string): Promise<StoredEmbedding[]>;
-  searchChunksFts(knowledgeBaseId: string, query: string, limit: number): Promise<Array<{ chunkId: string; score: number }>>;
-  listKnowledgeBaseChunks(knowledgeBaseId: string): Promise<Array<DocumentChunk & { documentTitle: string }>>;
+  searchChunksFts(knowledgeBaseId: string, query: string, limit: number, offset?: number, filters?: KnowledgeDocumentFilters): Promise<Array<{ chunkId: string; score: number }>>;
+  countChunksFts(knowledgeBaseId: string, query: string, filters?: KnowledgeDocumentFilters): Promise<number>;
+  listKnowledgeBaseChunks(knowledgeBaseId: string, filters?: KnowledgeDocumentFilters, includeDisabled?: boolean): Promise<Array<DocumentChunk & { documentTitle: string }>>;
   getChunksByIds(ids: string[]): Promise<Array<RetrievedChunk & { documentTitle: string }>>;
+  setChunkEnabled(documentId: string, chunkId: string, enabled: boolean, options?: { recordSyncChange?: boolean }): Promise<DocumentChunk | undefined>;
 }

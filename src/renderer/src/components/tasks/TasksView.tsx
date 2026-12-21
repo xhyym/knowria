@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Alert, Button, Progress, Tag } from 'tdesign-react';
+import { confirmAction } from '../ui/ConfirmDialogHost';
 import { api } from '../../lib/api';
 import type { BackgroundTask, BackgroundTaskType } from '../../types/workspace';
 
@@ -96,7 +97,13 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
 
   const handleCancel = async (task: BackgroundTask): Promise<void> => {
     if (!canWrite || busyTaskId) return;
-    if (!window.confirm(`取消“${TASK_LABELS[task.type]}”任务？`)) return;
+    const confirmed = await confirmAction({
+      title: `取消「${TASK_LABELS[task.type]}」任务？`,
+      description: '取消后正在执行的后台任务会中止，稍后可手动重试。',
+      confirmText: '确认取消',
+      danger: true,
+    });
+    if (!confirmed) return;
     setBusyTaskId(task.id);
     setError(null);
     try {
@@ -142,8 +149,8 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-5 sm:px-8">
         <div>
-          <h1 className="text-[20px] font-semibold text-ink">任务中心</h1>
-          <p className="mt-1 text-[13.5px] text-secondary">
+          <h1 className="text-heading font-semibold text-ink">任务中心</h1>
+          <p className="mt-1 text-body text-secondary">
             文件导入、知识库重建索引与文件迁移都在后台持久化执行，重启后可自动恢复。
           </p>
         </div>
@@ -171,7 +178,7 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="w-full">
-          <div className="mb-3 flex items-center justify-between text-[13px] text-muted">
+          <div className="mb-3 flex items-center justify-between text-body-sm text-muted">
             <span>共 {visibleTasks.length} 条任务</span>
             {hasActiveTasks && (
               <span className="inline-flex items-center gap-2 text-brand">
@@ -186,8 +193,8 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-subtle text-secondary">
                 <Clock3 size={22} />
               </span>
-              <h2 className="mt-4 text-[15px] font-medium text-ink">暂无后台任务</h2>
-              <p className="mt-1.5 max-w-[380px] text-[13.5px] text-muted">
+              <h2 className="mt-4 text-body-lg font-medium text-ink">暂无后台任务</h2>
+              <p className="mt-1.5 max-w-[380px] text-body text-muted">
                 导入文档、重建索引或迁移文件时，实时进度与重试记录会出现在这里。
               </p>
             </div>
@@ -217,14 +224,14 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
                         </span>
                         <div className="min-w-[200px] flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h2 className="text-[14.5px] font-medium text-ink">
+                            <h2 className="text-body-lg font-medium text-ink">
                               {TASK_LABELS[task.type]}
                             </h2>
                             <Tag size="small" theme={meta.theme} variant="light">
                               {meta.label}
                             </Tag>
                           </div>
-                          <p className="mt-1 break-words text-[13.5px] text-secondary">
+                          <p className="mt-1 break-words text-body text-secondary">
                             {task.message ||
                               (task.status === 'failed' ? task.errorMessage : '') ||
                               '等待后台处理'}
@@ -234,16 +241,16 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
                               <Progress percentage={progress} size="small" />
                             </div>
                           )}
-                          <p className="mt-2 text-[12px] text-muted">
+                          <p className="mt-2 text-label text-muted">
                             最近更新于 {formatDate(task.updatedAt)}
                           </p>
                           {task.status === 'failed' && task.errorMessage && (
-                            <p className="mt-2 rounded-xl bg-red-500/8 px-3 py-2 text-[12.5px] text-red-600">
+                            <p className="mt-2 rounded-xl bg-red-500/8 px-3 py-2 text-body-sm text-red-600">
                               {task.errorMessage}
                             </p>
                           )}
                           {task.retryBlockedReason && (
-                            <p className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-[12.5px] text-amber-700">
+                            <p className="mt-2 rounded-xl bg-amber-500/10 px-3 py-2 text-body-sm text-amber-700">
                               {task.retryBlockedReason}
                             </p>
                           )}
@@ -288,7 +295,7 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
                 task.type === 'document-import' ||
                 task.type === 'knowledge-base-reindex',
             ) && (
-              <p className="mt-3 text-[12.5px] text-muted">
+              <p className="mt-3 text-body-sm text-muted">
                 当前空间为只读角色，你可以查看工作区任务状态。
               </p>
             )}

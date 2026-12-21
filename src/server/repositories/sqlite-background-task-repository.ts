@@ -50,6 +50,20 @@ function mapTask(row: BackgroundTaskRow): BackgroundTask {
 }
 
 function mapLegacyDocument(row: typeof documents.$inferSelect): KnowledgeDocument {
+  let tags: string[] = [];
+  let keywords: string[] = [];
+  try {
+    const parsed = JSON.parse(row.tagsJson) as unknown;
+    if (Array.isArray(parsed) && parsed.every(tag => typeof tag === 'string')) tags = parsed;
+  } catch {
+    console.warn(`读取 SQLite 迁移文档标签失败，已使用空标签：${row.id}`);
+  }
+  try {
+    const parsed = JSON.parse(row.keywordsJson) as unknown;
+    if (Array.isArray(parsed) && parsed.every(keyword => typeof keyword === 'string')) keywords = parsed;
+  } catch {
+    console.warn(`读取 SQLite 迁移文档关键词失败，已使用空关键词：${row.id}`);
+  }
   return {
     id: row.id,
     knowledgeBaseId: row.knowledgeBaseId,
@@ -64,6 +78,10 @@ function mapLegacyDocument(row: typeof documents.$inferSelect): KnowledgeDocumen
     ...(row.embeddingDimensions === null ? {} : { embeddingDimensions: row.embeddingDimensions }),
     ...(row.parserVersion ? { parserVersion: row.parserVersion } : {}),
     ...(row.chunkerVersion ? { chunkerVersion: row.chunkerVersion } : {}),
+    summary: row.summary,
+    keywords,
+    folderPath: row.folderPath,
+    tags,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -119,6 +137,20 @@ export class SqliteBackgroundTaskRepository implements BackgroundTaskRepository 
       return row ? mapTask(row) : undefined;
     } catch (error) {
       throw new Error(`查找 SQLite 同步文档导入任务失败：${documentId}`, { cause: error });
+    }
+  }
+
+  async findLatestDocumentImport(documentId: string, workspaceId: string): Promise<BackgroundTask | undefined> {
+    try {
+      const [row] = await sqliteDrizzle.select().from(backgroundTasks).where(and(
+        eq(backgroundTasks.type, 'document-import'),
+        eq(backgroundTasks.resultId, documentId),
+        sql`${backgroundTasks.status} IN ('failed', 'cancelled')`,
+        workspaceTaskFilter(workspaceId),
+      )).orderBy(desc(backgroundTasks.updatedAt), desc(backgroundTasks.createdAt)).limit(1);
+      return row ? mapTask(row) : undefined;
+    } catch (error) {
+      throw new Error(`查找 SQLite 文档导入重试任务失败：${documentId}`, { cause: error });
     }
   }
 

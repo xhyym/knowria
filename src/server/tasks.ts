@@ -1,27 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { ingestDocumentToKb, resolveEffectiveRagConfig, retryDocumentIndex } from './rag.ts';
+import { ingestDocumentToKb, prepareDocumentIndex, resolveEffectiveRagConfig, retryDocumentIndex } from './rag.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { parseContent } from './parsers/registry.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ContentParserServices } from './parsers/types.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { buildDocumentIndex } from './indexing/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { migrateLegacyDocumentSource, migrateStorageObject, readDocumentSource, storeDocumentSource } from './storage/service.ts';
+import { migrateLegacyDocumentSource, migrateStorageObject, readDocumentSource, replaceDocumentSource, storeDocumentSource } from './storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { StorageObjectMigrationCheckpoint } from './storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { createEmbeddingIndexKey } from './indexing/embedding-identity.ts';
-// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { backgroundTaskRepository, documentRepository, indexRepository, knowledgeBaseRepository, settingsRepository, storageObjectRepository } from './repositories/index.ts';
+import { backgroundTaskRepository, documentRepository, indexRepository, knowledgeBaseRepository, knowledgeEnrichmentRepository, settingsRepository, storageObjectRepository } from './repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { deleteStagedUpload, readStagedUpload } from './application/upload-staging-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { persistExtractedDocumentImages } from './application/knowledge-enrichment-service.ts';
+import { cleanupExtractedDocumentImages, generateDocumentMindMap, persistExtractedDocumentImages } from './application/knowledge-enrichment-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { createDocumentSummaryAndKeywords } from './application/document-enrichment-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { understandImage, transcribeAudio } from './ai.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -95,7 +93,7 @@ async function runBackgroundTaskWorker(): Promise<void> {
         const cancellation = observeTaskCancellation(task.id);
         try {
           if (task.type === 'document-import') {
-            const input = payload as { knowledgeBaseId?: string; title?: string; content?: string; url?: string; sourceType?: string; mimeType?: string; stagingFileId?: string; fileName?: string; expectedChecksum?: string; suppressSyncChange?: boolean };
+            const input = payload as { knowledgeBaseId?: string; title?: string; content?: string; url?: string; sourceType?: string; mimeType?: string; stagingFileId?: string; fileName?: string; folderPath?: string; replaceExisting?: boolean; expectedChecksum?: string; suppressSyncChange?: boolean };
             if (!input.knowledgeBaseId || (typeof input.content !== 'string' && typeof input.url !== 'string' && typeof input.stagingFileId !== 'string')) throw new Error('导入任务缺少知识库或文档内容');
             if (await backgroundTaskRepository.getStatus(task.id) === 'cancelled') {
               claimed = await backgroundTaskRepository.claimNext();
@@ -135,10 +133,55 @@ async function runBackgroundTaskWorker(): Promise<void> {
               const sourceName = input.fileName ?? input.url ?? input.title ?? task.id;
               throw new Error(`解析文档失败（${sourceName}，${input.mimeType ?? 'text/plain'}）：${errorMessage(error)}`, { cause: error });
             }
+            const parsedMimeType = input.sourceType === 'url' || input.url
+              ? parsed.mimeType
+              : input.mimeType ?? parsed.mimeType;
             if (cancellation.signal.aborted || await backgroundTaskRepository.getStatus(task.id) === 'cancelled') throw new Error('文档导入任务已取消');
             let document;
+            let shouldRegenerateDocumentMindMap = false;
             const existingDocumentId = task.resultId ?? documentId;
-            if (await documentRepository.findById(existingDocumentId)) {
+            const currentDocument = await documentRepository.findById(existingDocumentId);
+            const nextDocumentTitle = input.title && input.title !== '未命名文档'
+              ? input.title
+              : parsed.title ?? currentDocument?.title ?? input.title ?? '未命名文档';
+            const enrichment = input.replaceExisting || !currentDocument
+              ? await (async () => {
+                await backgroundTaskRepository.update(task.id, { progress: 55, message: '正在整理资料摘要与关键词' });
+                return createDocumentSummaryAndKeywords({
+                  title: nextDocumentTitle,
+                  content: parsed.content,
+                  chatConfig: globalSettings.chat,
+                  signal: cancellation.signal,
+                });
+              })()
+              : undefined;
+            if (input.replaceExisting) {
+              const existing = currentDocument;
+              if (!existing || existing.knowledgeBaseId !== input.knowledgeBaseId) throw new Error(`覆盖更新任务找不到当前知识库中的目标资料：${existingDocumentId}`);
+              if (!sourceBytes && input.sourceType !== 'url') throw new Error(`覆盖更新任务缺少原始文件字节：${input.fileName ?? existing.title}`);
+              if (!parsed.content.trim()) throw new Error(`新文件解析结果为空，未替换旧资料：${input.fileName ?? existing.title}`);
+              shouldRegenerateDocumentMindMap = Boolean(await knowledgeEnrichmentRepository.getDocumentMindMap(existing.id));
+              const replacementBytes = sourceBytes ?? new TextEncoder().encode(parsed.content);
+              await replaceDocumentSource({
+                documentId: existing.id,
+                knowledgeBaseId: existing.knowledgeBaseId,
+                title: input.title && input.title !== '未命名文档' ? input.title : parsed.title ?? existing.title,
+                sourceType: input.sourceType ?? 'file',
+                sourceUrl: input.url ?? null,
+                content: parsed.content,
+                contentType: parsedMimeType,
+                sourceBytes: replacementBytes,
+                parserVersion: parsed.parserId,
+                summary: enrichment?.summary ?? '',
+                keywords: enrichment?.keywords ?? [],
+                ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }),
+                recordSyncChange: input.suppressSyncChange !== true,
+              });
+              await indexRepository.clearDocumentIndex(existing.id);
+              await cleanupExtractedDocumentImages(existing.id);
+              await knowledgeEnrichmentRepository.deleteDocumentMindMap(existing.id);
+              document = await retryDocumentIndex(existing.id, globalSettings, { signal: cancellation.signal });
+            } else if (await documentRepository.findById(existingDocumentId)) {
               if (input.content !== undefined || input.url || sourceBytes) {
                 const existing = await documentRepository.findById(existingDocumentId);
                 if (!existing) throw new Error(`重试文件导入时找不到文档：${task.resultId}`);
@@ -149,10 +192,22 @@ async function runBackgroundTaskWorker(): Promise<void> {
               document = await retryDocumentIndex(existingDocumentId, globalSettings, { signal: cancellation.signal });
             } else {
               if (!parsed.content.trim()) throw new Error('文档内容不能为空');
-              document = await ingestDocumentToKb({ documentId, knowledgeBaseId: input.knowledgeBaseId, title: input.title && input.title !== '未命名文档' ? input.title : parsed.title ?? input.title ?? '未命名文档', content: parsed.content, sourceType: input.sourceType ?? (input.url ? 'url' : 'text'), mimeType: input.mimeType ?? parsed.mimeType, parserVersion: parsed.parserId, ...(sourceBytes ? { sourceBytes } : {}), recordSyncChange: input.suppressSyncChange !== true, globalSettings, signal: cancellation.signal });
+              document = await ingestDocumentToKb({ documentId, knowledgeBaseId: input.knowledgeBaseId, title: nextDocumentTitle, content: parsed.content, sourceType: input.sourceType ?? (input.url ? 'url' : 'text'), ...(input.url ? { sourceUrl: input.url } : {}), mimeType: parsedMimeType, parserVersion: parsed.parserId, ...(enrichment ? { summary: enrichment.summary, keywords: enrichment.keywords } : {}), ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }), ...(sourceBytes ? { sourceBytes } : {}), recordSyncChange: input.suppressSyncChange !== true, globalSettings, signal: cancellation.signal });
             }
             if (!document) throw new Error('任务执行后无法读取文档记录');
-            if (document.status === 'ready' && parsed.extractedImages && parsed.extractedImages.length > 0) {
+            if (document.status === 'ready' && input.replaceExisting) {
+              if (parsed.extractedImages && parsed.extractedImages.length > 0) {
+                await backgroundTaskRepository.update(task.id, { progress: 95, message: `正在提取文档内嵌图片（${parsed.extractedImages.length} 张）` });
+              }
+              await persistExtractedDocumentImages(document.id, document.knowledgeBaseId, parsed.extractedImages ?? []);
+              if (shouldRegenerateDocumentMindMap) {
+                try {
+                  await generateDocumentMindMap(document.id, { signal: cancellation.signal });
+                } catch (error) {
+                  console.error(`资料「${document.title}」已更新，但原知识导图自动重算失败，可在详情中手动重试。`, error);
+                }
+              }
+            } else if (document.status === 'ready' && parsed.extractedImages && parsed.extractedImages.length > 0) {
               await backgroundTaskRepository.update(task.id, { progress: 95, message: `正在提取文档内嵌图片（${parsed.extractedImages.length} 张）` });
               await persistExtractedDocumentImages(document.id, document.knowledgeBaseId, parsed.extractedImages);
             }
@@ -297,9 +352,17 @@ async function runReindexTask(taskId: string, payload: Record<string, unknown>, 
     const document = documents[index]!;
     const content = await documentRepository.readContent(document.id) ?? await readDocumentSource(document.id) ?? '';
     if (!content.trim()) throw new Error(`文档原文为空或不可读取：${document.title}（${document.id}）`);
-    const documentIndex = await buildDocumentIndex(content, { chunkSize: effective.chunkSize, chunkOverlap: effective.chunkOverlap, embedding: effective.embedding, signal });
-    const dimensions = documentIndex.vectors[0]?.length ?? effective.embedding.dimensions;
-    staged.push({ documentId: document.id, chunks: documentIndex.chunks, vectors: documentIndex.vectors, embeddingKey: createEmbeddingIndexKey(effective.embedding, dimensions), embeddingModel: effective.embedding.model, dimensions, chunkerVersion: documentIndex.chunkerVersion });
+    const documentIndex = await prepareDocumentIndex(document, content, effective, signal);
+    staged.push({
+      documentId: document.id,
+      chunks: documentIndex.chunks,
+      vectors: documentIndex.vectors,
+      embeddingKey: documentIndex.embeddingKey,
+      embeddingModel: documentIndex.embeddingModel,
+      dimensions: documentIndex.dimensions,
+      chunkerVersion: documentIndex.chunkerVersion,
+      ...(documentIndex.enabledChunks ? { enabledChunks: documentIndex.enabledChunks } : {}),
+    });
     await backgroundTaskRepository.update(taskId, { progress: Math.round(((index + 1) / Math.max(1, documents.length)) * 95), message: `正在重建 ${index + 1}/${documents.length}` });
   }
   if (signal.aborted || await backgroundTaskRepository.getStatus(taskId) === 'cancelled') return;

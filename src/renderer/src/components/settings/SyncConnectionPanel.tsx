@@ -168,8 +168,8 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
         <div className="flex items-start gap-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Cloud size={17} /></span>
           <div>
-            <h2 className="text-[14px] font-medium text-ink">云端同步</h2>
-            <p className="mt-1 text-[12px] leading-5 text-muted">当前工作区双向同步知识库、笔记、对话和原始文件。检索切片与向量会在接收端重新生成。</p>
+            <h2 className="text-body font-medium text-ink">云端同步</h2>
+            <p className="mt-1 text-label leading-5 text-muted">当前工作区双向同步知识库、笔记、对话和原始文件。检索切片与向量会在接收端重新生成。</p>
           </div>
         </div>
         {savedBaseUrl && (
@@ -181,7 +181,7 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <label className="min-w-0 flex-1">
-          <span className="mb-1.5 block text-[11px] text-secondary">云端 Knowria 地址</span>
+          <span className="mb-1.5 block text-caption text-secondary">云端 Knowria 地址</span>
           <input
             value={draftBaseUrl}
             onChange={event => setDraftBaseUrl(event.target.value)}
@@ -190,21 +190,21 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
             autoComplete="url"
             placeholder="https://knowria.example.com"
             aria-label="云端 Knowria 地址"
-            className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[12px] text-ink outline-none focus:border-ink/50"
+            className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-label text-ink outline-none focus:border-ink/50"
           />
         </label>
-        <button type="button" disabled={isSaving || isSyncing} onClick={() => void saveRemoteAddress()} className="mt-5 inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 text-[12px] font-medium text-secondary hover:bg-hover disabled:opacity-50">
+        <button type="button" disabled={isSaving || isSyncing} onClick={() => void saveRemoteAddress()} className="mt-5 inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 text-label font-medium text-secondary hover:bg-hover disabled:opacity-50">
           {isSaving ? <Loader2 size={13} className="animate-spin" /> : '保存地址'}
         </button>
       </div>
 
-      <p className="text-[11px] leading-5 text-muted">
+      <p className="text-caption leading-5 text-muted">
         地址和游标只保存在本机浏览器。同步会将当前 OIDC 访问令牌发送到此地址，请只连接你管理或信任的 Knowria 实例。两端需接受同一 OIDC 访问令牌、使用相同账号 ID 与工作区 ID，云端还需将当前页面来源加入 `KNOWRIA_ALLOWED_ORIGINS`。首次连接会在云端创建本机工作区，云端原有工作区会保留。
       </p>
 
       {savedBaseUrl && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-3 py-2.5">
-          <div className="space-y-1.5 text-[11px]">
+          <div className="space-y-1.5 text-caption">
             <div className="flex items-center gap-2 text-secondary">
               {localDeviceTrusted ? <ShieldCheck size={13} className="text-emerald-600" /> : <ShieldAlert size={13} className="text-amber-600" />}
               <span>本机设备 {connection ? getDeviceStatusLabel(connection.localDeviceStatus) : isChecking ? '正在检查' : '未知'}</span>
@@ -215,7 +215,7 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
             </div>
           </div>
           {canInitializeRemoteTrust && (
-            <button type="button" disabled={isTrusting || isChecking} onClick={() => void trustRemoteDevice()} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-[11px] font-medium text-accent-fg disabled:opacity-50">
+            <button type="button" disabled={isTrusting || isChecking} onClick={() => void trustRemoteDevice()} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-caption font-medium text-accent-fg disabled:opacity-50">
               {isTrusting ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />}
               初始化云端信任
             </button>
@@ -224,14 +224,14 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
       )}
 
       {savedBaseUrl && connection?.remoteDeviceStatus === 'pending' && connection.remoteTrustedDeviceCount > 0 && (
-        <p className="rounded-lg bg-subtle px-3 py-2 text-[11px] leading-5 text-secondary">请在一台已信任的云端设备上确认本机，然后刷新此状态。</p>
+        <p className="rounded-lg bg-subtle px-3 py-2 text-caption leading-5 text-secondary">请在一台已信任的云端设备上确认本机，然后刷新此状态。</p>
       )}
       {savedBaseUrl && (!localDeviceTrusted || !remoteDeviceTrusted) && connection && (
-        <p className="rounded-lg bg-subtle px-3 py-2 text-[11px] leading-5 text-secondary">同步前需分别信任本机和云端设备。本机可在下方设备列表中确认。</p>
+        <p className="rounded-lg bg-subtle px-3 py-2 text-caption leading-5 text-secondary">同步前需分别信任本机和云端设备。本机可在下方设备列表中确认。</p>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-        <label className="flex items-center gap-2 text-[11px] text-secondary">
+        <label className="flex items-center gap-2 text-caption text-secondary">
           <input
             type="checkbox"
             checked={autoSyncEnabled}
@@ -242,12 +242,12 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
           自动同步（应用打开期间每分钟检查当前可写工作区）
         </label>
         <div className="flex items-center gap-2">
-          {isSyncing && <button type="button" onClick={() => abortControllerRef.current?.abort()} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] text-secondary hover:bg-hover"><X size={12} />取消</button>}
+          {isSyncing && <button type="button" onClick={() => abortControllerRef.current?.abort()} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-caption text-secondary hover:bg-hover"><X size={12} />取消</button>}
           <button
             type="button"
             disabled={!savedBaseUrl || !canWrite || !localDeviceTrusted || !remoteDeviceTrusted || isSyncing || isChecking}
             onClick={() => void startSync()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[11px] font-medium text-accent-fg disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-caption font-medium text-accent-fg disabled:cursor-not-allowed disabled:opacity-45"
           >
             {isSyncing ? <Loader2 size={13} className="animate-spin" /> : <UploadCloud size={13} />}
             {isSyncing ? '正在同步' : '立即同步'}
@@ -255,10 +255,10 @@ export function SyncConnectionPanel({ workspaceId, workspaceRole }: SyncConnecti
         </div>
       </div>
 
-      {!canWrite && <p className="text-[11px] text-muted">只读成员可以查看设备状态，当前版本需要可写角色才能同步工作区内容。</p>}
-      {progress && <p role="status" className="text-[11px] text-secondary">{progress.message}</p>}
-      {feedback && <p role="status" className="rounded-lg bg-subtle px-3 py-2 text-[11px] leading-5 text-secondary">{feedback}</p>}
-      {lastResult?.conflicts ? <p className="text-[11px] text-muted">可在工作区页面的同步冲突区域检查并解决冲突。</p> : null}
+      {!canWrite && <p className="text-caption text-muted">只读成员可以查看设备状态，当前版本需要可写角色才能同步工作区内容。</p>}
+      {progress && <p role="status" className="text-caption text-secondary">{progress.message}</p>}
+      {feedback && <p role="status" className="rounded-lg bg-subtle px-3 py-2 text-caption leading-5 text-secondary">{feedback}</p>}
+      {lastResult?.conflicts ? <p className="text-caption text-muted">可在工作区页面的同步冲突区域检查并解决冲突。</p> : null}
     </section>
   );
 }

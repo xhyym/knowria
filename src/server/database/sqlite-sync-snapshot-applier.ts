@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { KnowledgeBaseRagConfig } from '../../shared/contracts.ts';
 import { SyncApplicationError } from '../sync/errors.ts';
+import { createKnowledgeBasePermissionEntityId } from '../sync/knowledge-base-permission.ts';
 import type { SyncChange, SyncEntityType, SyncJsonValue, SyncOperation } from '../sync/types.ts';
 
 type SqliteSyncDatabase = Pick<DatabaseSync, 'exec' | 'prepare'>;
@@ -52,10 +53,20 @@ export function applySqliteSyncEntityState(database: SqliteSyncDatabase, change:
       case 'workspace':
         throw new SyncApplicationError('工作区删除尚未开放，远端工作区 tombstone 无法应用');
       case 'workspace-member': {
+        const prefix = `${change.workspaceId}:`;
+        if (!change.entityId.startsWith(prefix)) throw new SyncApplicationError(`同步成员 ID 与工作区不匹配：${change.entityId}`);
         const userId = change.entityId.slice(`${change.workspaceId}:`.length);
+        const permissionRows = database.prepare('SELECT p.knowledge_base_id FROM knowledge_base_permissions p JOIN knowledge_bases kb ON kb.id=p.knowledge_base_id WHERE kb.workspace_id=? AND p.user_id=?')
+          .all(change.workspaceId, userId) as Array<{ knowledge_base_id: string }>;
+        for (const permission of permissionRows) {
+          database.prepare('DELETE FROM knowledge_base_permissions WHERE knowledge_base_id=? AND user_id=?')
+            .run(permission.knowledge_base_id, userId);
+        }
         database.prepare('DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?').run(change.workspaceId, userId);
         return;
       }
+      case 'knowledge-base-permission':
+        throw new SyncApplicationError('知识库权限恢复继承必须通过 inherit 快照同步');
       case 'knowledge-base': {
         const knowledgeBase = database.prepare('SELECT workspace_id FROM knowledge_bases WHERE id=?').get(change.entityId) as { workspace_id: string } | undefined;
         if (!knowledgeBase) return;
@@ -142,21 +153,56 @@ export function applySqliteSyncEntityState(database: SqliteSyncDatabase, change:
         .run(id, change.workspaceId, createdBy, requireSyncText(snapshot, 'name', change), requireSyncText(snapshot, 'description', change), JSON.stringify(safeRag), requireSyncText(snapshot, 'createdAt', change), requireSyncText(snapshot, 'updatedAt', change));
       return;
     }
+    case 'knowledge-base-permission': {
+      const id = requireSyncText(snapshot, 'id', change);
+      const knowledgeBaseId = requireSyncText(snapshot, 'knowledgeBaseId', change);
+      const userId = requireSyncText(snapshot, 'userId', change);
+      const permission = requireSyncText(snapshot, 'permission', change);
+      if (id !== change.entityId || snapshot.workspaceId !== change.workspaceId
+        || id !== createKnowledgeBasePermissionEntityId(knowledgeBaseId, userId)
+        || !['viewer', 'editor', 'blocked', 'inherit'].includes(permission)) {
+        throw new SyncApplicationError(`同步知识库成员权限快照无效：${change.entityId}`);
+      }
+      const knowledgeBase = database.prepare('SELECT workspace_id FROM knowledge_bases WHERE id=?').get(knowledgeBaseId) as { workspace_id: string } | undefined;
+      if (!knowledgeBase || knowledgeBase.workspace_id !== change.workspaceId) throw new SyncApplicationError(`同步权限所属知识库尚未创建或不属于当前工作区：${knowledgeBaseId}`);
+      if (permission === 'inherit') {
+        database.prepare('DELETE FROM knowledge_base_permissions WHERE knowledge_base_id=? AND user_id=?').run(knowledgeBaseId, userId);
+        return;
+      }
+      if (!database.prepare('SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=?').get(change.workspaceId, userId)) {
+        throw new SyncApplicationError(`同步权限目标用户不是当前工作区成员：${userId}`);
+      }
+      database.prepare('INSERT INTO knowledge_base_permissions(knowledge_base_id,user_id,permission,updated_at) VALUES(?,?,?,?) ON CONFLICT(knowledge_base_id,user_id) DO UPDATE SET permission=excluded.permission,updated_at=excluded.updated_at')
+        .run(knowledgeBaseId, userId, permission, requireSyncText(snapshot, 'updatedAt', change));
+      return;
+    }
     case 'document': {
       const id = requireSyncText(snapshot, 'id', change);
       const objectValue = snapshot.object;
       const object = objectValue && typeof objectValue === 'object' && !Array.isArray(objectValue) ? objectValue : undefined;
       if (id !== change.entityId || snapshot.workspaceId !== change.workspaceId || !object) throw new SyncApplicationError(`同步文档快照无效：${change.entityId}`);
       const knowledgeBaseId = requireSyncText(snapshot, 'knowledgeBaseId', change);
-      const existing = database.prepare('SELECT workspace_id,knowledge_base_id FROM documents WHERE id=?').get(id) as { workspace_id: string; knowledge_base_id: string } | undefined;
+      const existing = database.prepare('SELECT workspace_id,knowledge_base_id,chunker_version FROM documents WHERE id=?').get(id) as { workspace_id: string; knowledge_base_id: string; chunker_version: string | null } | undefined;
       if (!existing) throw new SyncApplicationError(`文档原始文件传输与解析流程尚未完成，暂时不能应用此同步变更：${id}`);
       if (existing.workspace_id !== change.workspaceId || existing.knowledge_base_id !== knowledgeBaseId) throw new SyncApplicationError(`同步文档工作区或知识库与本地记录不匹配：${id}`);
       const objectRow = database.prepare("SELECT checksum,content_type,size_bytes,status FROM storage_objects WHERE document_id=?").get(id) as Record<string, unknown> | undefined;
       if (!objectRow || objectRow.status !== 'ready' || objectRow.checksum !== object.checksum || objectRow.content_type !== object.contentType || fieldNumber(objectRow, 'size_bytes') !== Number(object.sizeBytes)) {
         throw new SyncApplicationError(`文档原始文件对象尚未同步或校验不一致：${id}`);
       }
-      database.prepare('UPDATE documents SET title=?,source_type=?,mime_type=?,size_bytes=?,updated_at=? WHERE id=? AND workspace_id=?')
-        .run(requireSyncText(snapshot, 'title', change), requireSyncText(snapshot, 'sourceType', change), requireSyncText(snapshot, 'mimeType', change), Number(snapshot.sizeBytes), requireSyncText(snapshot, 'updatedAt', change), id, change.workspaceId);
+      const folderPath = typeof snapshot.folderPath === 'string' ? snapshot.folderPath : '';
+      const tags = Array.isArray(snapshot.tags) && snapshot.tags.every(tag => typeof tag === 'string') ? snapshot.tags : [];
+      const keywords = Array.isArray(snapshot.keywords) && snapshot.keywords.every(keyword => typeof keyword === 'string') ? snapshot.keywords : [];
+      const chunkerVersion = snapshot.chunkerVersion === null
+        ? null
+        : typeof snapshot.chunkerVersion === 'string' ? snapshot.chunkerVersion : existing?.chunker_version ?? null;
+      database.prepare('UPDATE documents SET title=?,source_type=?,source_url=?,mime_type=?,size_bytes=?,summary=?,keywords_json=?,folder_path=?,tags_json=?,chunker_version=?,updated_at=? WHERE id=? AND workspace_id=?')
+        .run(requireSyncText(snapshot, 'title', change), requireSyncText(snapshot, 'sourceType', change), typeof snapshot.sourceUrl === 'string' ? snapshot.sourceUrl : null, requireSyncText(snapshot, 'mimeType', change), Number(snapshot.sizeBytes), typeof snapshot.summary === 'string' ? snapshot.summary : '', JSON.stringify(keywords), folderPath, JSON.stringify(tags), chunkerVersion, requireSyncText(snapshot, 'updatedAt', change), id, change.workspaceId);
+      if (Array.isArray(snapshot.enabledChunks)) {
+        const updateChunkEnabled = database.prepare('UPDATE document_chunks SET enabled=? WHERE document_id=? AND chunk_index=?');
+        for (const [chunkIndex, enabled] of snapshot.enabledChunks.entries()) {
+          if (typeof enabled === 'boolean') updateChunkEnabled.run(enabled ? 1 : 0, id, chunkIndex);
+        }
+      }
       return;
     }
     case 'note': {

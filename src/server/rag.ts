@@ -4,7 +4,7 @@ import { markdownChunker } from './chunking/markdown-chunker.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { buildDocumentIndex } from './indexing/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { EmbeddingConfig, GlobalModelSettings, KnowledgeBase, ProviderEndpointConfig, RetrievalMode, RetrieveRequest, RetrieveResponse } from '../shared/contracts.ts';
+import type { DocumentChunk, EmbeddingConfig, GlobalModelSettings, KnowledgeBase, KnowledgeDocument, ProviderEndpointConfig, RetrievalMode, RetrieveRequest, RetrieveResponse } from '../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { readDocumentSource, storeDocumentSource } from './storage/service.ts';
@@ -12,6 +12,10 @@ import { readDocumentSource, storeDocumentSource } from './storage/service.ts';
 import { retrieveCandidates } from './retrieval/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { createEmbeddingIndexKey } from './indexing/embedding-identity.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { validateEmbeddingVectors } from './indexing/embedding-identity.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { embedTexts } from './ai.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { documentRepository, indexRepository, knowledgeBaseRepository, settingsRepository } from './repositories/index.ts';
 
@@ -25,6 +29,18 @@ export interface EffectiveRagConfig {
   retrievalMode: RetrievalMode;
 }
 
+export const MANUAL_CHUNKER_VERSION = 'manual-chunks-v1';
+
+export interface PreparedDocumentIndex {
+  chunks: string[];
+  vectors: number[][];
+  embeddingKey: string;
+  embeddingModel: string;
+  dimensions: number;
+  chunkerVersion: string;
+  enabledChunks?: boolean[];
+}
+
 export function resolveEffectiveRagConfig(kb: KnowledgeBase, globalSettings: GlobalModelSettings): EffectiveRagConfig {
   const embedding = kb.rag.useGlobalEmbedding ? globalSettings.embedding : kb.rag.embedding;
   const reranker = kb.rag.useGlobalReranker ? globalSettings.reranker : kb.rag.reranker;
@@ -32,12 +48,12 @@ export function resolveEffectiveRagConfig(kb: KnowledgeBase, globalSettings: Glo
   return { embedding, reranker, chunkSize, chunkOverlap: Math.max(0, Math.min(Math.floor(kb.rag.chunkOverlap), chunkSize - 1)), topK: Math.max(1, Math.min(50, Math.floor(kb.rag.topK))), scoreThreshold: Math.max(0, Math.min(1, kb.rag.scoreThreshold)), retrievalMode: kb.rag.retrievalMode };
 }
 
-export async function ingestDocumentToKb(input: { documentId?: string; knowledgeBaseId: string; title: string; content: string; sourceType: string; mimeType: string; parserVersion?: string; sourceBytes?: Uint8Array; recordSyncChange?: boolean; globalSettings: GlobalModelSettings; signal?: AbortSignal }): Promise<Awaited<ReturnType<typeof documentRepository.create>>> {
+export async function ingestDocumentToKb(input: { documentId?: string; knowledgeBaseId: string; title: string; content: string; sourceType: string; sourceUrl?: string; mimeType: string; parserVersion?: string; summary?: string; keywords?: string[]; folderPath?: string; sourceBytes?: Uint8Array; recordSyncChange?: boolean; globalSettings: GlobalModelSettings; signal?: AbortSignal }): Promise<Awaited<ReturnType<typeof documentRepository.create>>> {
   if (input.signal?.aborted) throw new Error('文档导入任务已取消', { cause: input.signal.reason });
   const kb = await knowledgeBaseRepository.findById(input.knowledgeBaseId); if (!kb) throw new Error('知识库不存在');
   const effective = resolveEffectiveRagConfig(kb, input.globalSettings);
   const documentId = input.documentId ?? randomUUID();
-  const document = await documentRepository.create({ id: documentId, knowledgeBaseId: input.knowledgeBaseId, title: input.title, sourceType: input.sourceType, mimeType: input.mimeType, content: input.content, ...(input.sourceBytes ? { parsedContent: input.content, sizeBytes: input.sourceBytes.byteLength } : {}) });
+  const document = await documentRepository.create({ id: documentId, knowledgeBaseId: input.knowledgeBaseId, title: input.title, sourceType: input.sourceType, ...(input.sourceUrl === undefined ? {} : { sourceUrl: input.sourceUrl }), mimeType: input.mimeType, content: input.content, ...(input.summary === undefined ? {} : { summary: input.summary }), ...(input.keywords === undefined ? {} : { keywords: input.keywords }), ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }), ...(input.sourceBytes ? { parsedContent: input.content, sizeBytes: input.sourceBytes.byteLength } : {}) });
   await documentRepository.update(documentId, { parserVersion: input.parserVersion ?? 'plain-text-v1', chunkerVersion: markdownChunker.id });
   try {
     await storeDocumentSource({ documentId, knowledgeBaseId: kb.id, content: input.content, contentType: input.mimeType, ...(input.sourceBytes ? { sourceBytes: input.sourceBytes } : {}), recordSyncChange: input.recordSyncChange });
@@ -58,10 +74,101 @@ export async function ingestDocumentToKb(input: { documentId?: string; knowledge
   return saved;
 }
 
-async function indexDocumentContent(documentId: string, knowledgeBaseId: string, content: string, effective: EffectiveRagConfig, signal?: AbortSignal): Promise<void> {
-  const index = await buildDocumentIndex(content, { chunkSize: effective.chunkSize, chunkOverlap: effective.chunkOverlap, embedding: effective.embedding, signal });
+export async function prepareDocumentIndex(
+  document: Pick<KnowledgeDocument, 'id' | 'chunkerVersion'>,
+  content: string,
+  effective: EffectiveRagConfig,
+  signal?: AbortSignal,
+): Promise<PreparedDocumentIndex> {
+  if (document.chunkerVersion === MANUAL_CHUNKER_VERSION) {
+    const existingChunks: DocumentChunk[] = await documentRepository.listChunks(document.id);
+    if (existingChunks.length > 0) {
+      const chunks = existingChunks.map(chunk => chunk.content);
+      const vectors = await embedTexts(effective.embedding, chunks, { signal });
+      const dimensions = validateEmbeddingVectors(vectors, effective.embedding, '重建人工切片向量');
+      return {
+        chunks,
+        vectors,
+        embeddingKey: createEmbeddingIndexKey(effective.embedding, dimensions),
+        embeddingModel: effective.embedding.model,
+        dimensions,
+        chunkerVersion: MANUAL_CHUNKER_VERSION,
+        enabledChunks: existingChunks.map(chunk => chunk.enabled),
+      };
+    }
+  }
+  const index = await buildDocumentIndex(content, {
+    chunkSize: effective.chunkSize,
+    chunkOverlap: effective.chunkOverlap,
+    embedding: effective.embedding,
+    signal,
+  });
   const dimensions = index.vectors[0]?.length ?? effective.embedding.dimensions;
-  await indexRepository.replaceDocumentIndex({ documentId, knowledgeBaseId, chunks: index.chunks, vectors: index.vectors, embeddingKey: createEmbeddingIndexKey(effective.embedding, dimensions), embeddingModel: effective.embedding.model, dimensions, chunkerVersion: index.chunkerVersion });
+  return {
+    chunks: index.chunks,
+    vectors: index.vectors,
+    embeddingKey: createEmbeddingIndexKey(effective.embedding, dimensions),
+    embeddingModel: effective.embedding.model,
+    dimensions,
+    chunkerVersion: index.chunkerVersion,
+  };
+}
+
+async function indexDocumentContent(documentId: string, knowledgeBaseId: string, content: string, effective: EffectiveRagConfig, signal?: AbortSignal): Promise<void> {
+  const document = await documentRepository.findById(documentId);
+  if (!document) throw new Error(`建立文档索引时找不到文档：${documentId}`);
+  const index = await prepareDocumentIndex(document, content, effective, signal);
+  await indexRepository.replaceDocumentIndex({
+    documentId,
+    knowledgeBaseId,
+    chunks: index.chunks,
+    vectors: index.vectors,
+    ...(index.enabledChunks ? { enabledChunks: index.enabledChunks } : {}),
+    embeddingKey: index.embeddingKey,
+    embeddingModel: index.embeddingModel,
+    dimensions: index.dimensions,
+    chunkerVersion: index.chunkerVersion,
+  });
+}
+
+/** 编辑或追加人工切片时重算该文档全部向量，避免同一文档混用不同 Embedding 配置。 */
+export async function replaceDocumentChunks(input: {
+  documentId: string;
+  chunks: string[];
+  enabledChunks: boolean[];
+  recordSyncChange?: boolean;
+  updatedAt?: string;
+  signal?: AbortSignal;
+}): Promise<void> {
+  if (input.chunks.length !== input.enabledChunks.length) throw new Error(`切片启用状态数量不匹配：${input.documentId}`);
+  if (input.chunks.length > 1_000 || input.chunks.some(chunk => !chunk.trim() || chunk.length > 20_000
+    || /[\u0000\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(chunk))
+    || input.chunks.reduce((total, chunk) => total + Buffer.byteLength(chunk, 'utf8'), 0) > 4 * 1024 * 1024) {
+    throw new Error(`人工切片数量或内容超出同步限制：${input.documentId}`);
+  }
+  const document = await documentRepository.findById(input.documentId);
+  if (!document) throw new Error(`编辑切片时找不到文档：${input.documentId}`);
+  const knowledgeBase = await knowledgeBaseRepository.findById(document.knowledgeBaseId);
+  if (!knowledgeBase) throw new Error(`编辑切片时找不到知识库：${document.knowledgeBaseId}`);
+  const globalSettings = await settingsRepository.readGlobal();
+  const effective = resolveEffectiveRagConfig(knowledgeBase, globalSettings);
+  const vectors = input.chunks.length === 0 ? [] : await embedTexts(effective.embedding, input.chunks, { signal: input.signal });
+  const dimensions = input.chunks.length === 0
+    ? effective.embedding.dimensions
+    : validateEmbeddingVectors(vectors, effective.embedding, '人工切片向量生成');
+  await indexRepository.replaceDocumentIndex({
+    documentId: document.id,
+    knowledgeBaseId: knowledgeBase.id,
+    chunks: input.chunks,
+    vectors,
+    enabledChunks: input.enabledChunks,
+    embeddingKey: createEmbeddingIndexKey(effective.embedding, dimensions),
+    embeddingModel: effective.embedding.model,
+    dimensions,
+    chunkerVersion: MANUAL_CHUNKER_VERSION,
+    recordSyncChange: input.recordSyncChange ?? true,
+    ...(input.updatedAt ? { updatedAt: input.updatedAt } : {}),
+  });
 }
 
 /** 对已有失败文档重试索引，避免重试任务重复创建文档记录。 */

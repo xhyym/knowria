@@ -121,7 +121,8 @@ export class PdfParser implements ContentParser {
     const header = new TextDecoder('ascii').decode(input.bytes.subarray(0, 5));
     if (header !== '%PDF-') throw new Error('文件内容与 PDF 类型不匹配');
 
-    const loadingTask = getDocument({ data: input.bytes, useSystemFonts: true });
+    // pdfjs-dist 会转移并释放传入 data 的底层 ArrayBuffer；必须传入副本，避免后续写入本地存储时读取到 detached buffer。
+    const loadingTask = getDocument({ data: input.bytes.slice(), useSystemFonts: true });
     try {
       const document = await loadingTask.promise;
       if (document.numPages > MAX_PDF_PAGES) throw new Error(`PDF 页数超过 ${MAX_PDF_PAGES} 页限制`);

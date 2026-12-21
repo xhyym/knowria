@@ -1,6 +1,7 @@
-import { BookOpen, ListTodo, PanelLeftOpen, PanelRight, Plus, Search } from 'lucide-react';
+import { ListTodo, PanelLeftOpen, PanelRight, Plus, Search } from 'lucide-react';
 import { Button, Tag, Tooltip } from 'tdesign-react';
 import { cn } from '../../lib/cn';
+import { ProductIcon } from '../icons/ProductIcon';
 
 interface HeaderBarProps {
   isSidebarOpen: boolean;
@@ -76,14 +77,14 @@ export function HeaderBar({
         )}
 
         {!isQuietEmptyChat && (
-          <h2 className="truncate text-[15px] font-medium text-ink">{title}</h2>
+          <h2 className="truncate text-body-lg font-medium text-ink">{title}</h2>
         )}
 
         {!isQuietEmptyChat && subtitle && (
           <Tag
             size="small"
             variant="light"
-            icon={<BookOpen size={12} />}
+            icon={<ProductIcon name="knowledge" size={12} />}
             className="hidden sm:inline-flex"
           >
             {subtitle}
@@ -98,7 +99,7 @@ export function HeaderBar({
             variant="outline"
             onClick={onOpenTasks}
             icon={<ListTodo size={13.5} />}
-            style={{ borderRadius: 8 }}
+            className="rounded-control"
           >
             后台任务 {activeTaskCount}
           </Button>
@@ -111,7 +112,7 @@ export function HeaderBar({
             variant={isCitationOpen ? 'outline' : 'base'}
             onClick={onToggleCitation}
             icon={<PanelRight size={14} />}
-            style={{ borderRadius: 8 }}
+            className="rounded-control"
           >
             参考来源 ({citationCount})
           </Button>

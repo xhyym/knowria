@@ -2,16 +2,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Cpu,
-  FileSearch,
-  GitBranch,
-  Layers,
-  Scissors,
-  UploadCloud,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '../../lib/cn';
 import type { KnowledgeBase } from '../../types/workspace';
+import { ProductIcon, type ProductIconName } from '../icons/ProductIcon';
 
 export interface ActiveIngestionProgress {
   active: boolean;
@@ -71,35 +66,35 @@ export function IngestionPipelineFlow({
       step: '01',
       title: '原件接收',
       detail: '支持多模态 · ≤25MB',
-      icon: UploadCloud,
+      icon: 'collection' as ProductIconName,
       clickable: false,
     },
     {
       step: '02',
       title: '多模态解析',
       detail: 'PDF / OCR / 语音转写',
-      icon: FileSearch,
+      icon: 'image' as ProductIconName,
       clickable: false,
     },
     {
       step: '03',
       title: '语义切片',
       detail: `${knowledgeBase.rag.chunkSize} 字 / 重叠 ${knowledgeBase.rag.chunkOverlap}`,
-      icon: Scissors,
+      icon: 'chunk' as ProductIconName,
       clickable: true,
     },
     {
       step: '04',
       title: '向量计算',
       detail: embLabel,
-      icon: Cpu,
+      icon: 'embedding' as ProductIconName,
       clickable: true,
     },
     {
       step: '05',
       title: '混合索引就绪',
       detail: `${RETRIEVAL_LABELS[knowledgeBase.rag.retrievalMode] ?? '混合'} · ${rerankLabel}`,
-      icon: Layers,
+      icon: 'rerank' as ProductIconName,
       clickable: true,
     },
   ];
@@ -114,24 +109,24 @@ export function IngestionPipelineFlow({
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-subtle text-ink">
-            <GitBranch size={13.5} strokeWidth={1.9} />
+            <ProductIcon name="pipeline" size={14} />
           </span>
-          <span className="text-[12.5px] font-medium text-ink">
+          <span className="text-body-sm font-medium text-ink">
             {ingestion.active ? '实时入库流水线' : '知识处理流水线（RAG 链路图）'}
           </span>
           {ingestion.active ? (
-            <span className="inline-flex items-center gap-1.5 truncate rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-medium text-canvas">
+            <span className="inline-flex items-center gap-1.5 truncate rounded-full bg-ink px-2.5 py-0.5 text-caption font-medium text-canvas">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-canvas" />
               <span className="truncate">{ingestion.label}</span>
             </span>
           ) : (
-            <span className="hidden truncate text-[12px] text-muted sm:inline">
+            <span className="hidden truncate text-label text-muted sm:inline">
               切片 {knowledgeBase.rag.chunkSize} · {embLabel} · Top-{knowledgeBase.rag.topK}
             </span>
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
+        <div className="flex shrink-0 items-center gap-1.5 text-label text-muted">
           <span>{isOpen ? '收起流程图' : '展开流程图'}</span>
           {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </div>
@@ -143,7 +138,6 @@ export function IngestionPipelineFlow({
           <div className="overflow-x-auto pb-1">
             <div className="flex min-w-[740px] items-center justify-between gap-1">
               {stages.map((stage, idx) => {
-                const Icon = stage.icon;
                 const isDone = ingestion.active && activeStage > idx;
                 const isCurrent = ingestion.active && activeStage === idx;
                 const connectorLit = ingestion.active && activeStage > idx;
@@ -159,7 +153,7 @@ export function IngestionPipelineFlow({
                       className={cn(
                         'relative flex min-w-0 flex-1 flex-col rounded-xl border px-3 py-2.5 text-left transition-all',
                         isCurrent
-                          ? 'border-ink bg-surface shadow-[0_0_0_3px_rgba(24,24,27,0.08)] dark:shadow-[0_0_0_3px_rgba(255,255,255,0.08)]'
+                          ? 'border-ink bg-surface ring-[3px] ring-ink/10'
                           : isDone
                             ? 'border-line-strong bg-surface'
                             : 'border-line bg-surface/85',
@@ -179,16 +173,16 @@ export function IngestionPipelineFlow({
                             {isDone ? (
                               <CheckCircle2 size={13.5} className="text-ink" />
                             ) : (
-                              <Icon size={13.5} strokeWidth={1.85} />
+                              <ProductIcon name={stage.icon} size={14} />
                             )}
                           </span>
-                          <span className="text-[12.5px] font-semibold text-ink">
+                          <span className="text-body-sm font-semibold text-ink">
                             {stage.title}
                           </span>
                         </span>
-                        <span className="font-mono text-[10.5px] text-muted">{stage.step}</span>
+                        <span className="font-mono text-micro text-muted">{stage.step}</span>
                       </div>
-                      <div className="mt-1.5 truncate text-[11px] text-muted">
+                      <div className="mt-1.5 truncate text-caption text-muted">
                         {stage.detail}
                       </div>
                     </button>
@@ -241,7 +235,7 @@ export function IngestionPipelineFlow({
                   style={{ width: `${Math.max(4, Math.min(100, ingestion.progress))}%` }}
                 />
               </div>
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-secondary">
+              <span className="shrink-0 font-mono text-caption tabular-nums text-secondary">
                 {Math.round(ingestion.progress)}%
               </span>
             </div>

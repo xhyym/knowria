@@ -33,7 +33,7 @@ function InlineCitationBadge({
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         aria-label={`查看引用来源 [${citation.index}] ${citation.documentTitle}`}
-        className="inline-flex h-[18px] min-w-[18px] -translate-y-[1px] cursor-pointer items-center justify-center rounded-md bg-brand-soft px-1 text-[11px] font-semibold text-brand transition-colors hover:bg-brand hover:text-white"
+        className="inline-flex h-[18px] min-w-[18px] -translate-y-[1px] cursor-pointer items-center justify-center rounded-md bg-brand-soft px-1 text-caption font-semibold text-brand transition-colors hover:bg-brand hover:text-white"
       >
         {citation.index}
       </button>
@@ -46,18 +46,18 @@ function InlineCitationBadge({
           <span className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1.5">
               <FileTypeIcon title={citation.documentTitle} size={18} />
-              <span className="truncate text-[12.5px] font-medium text-ink">
+              <span className="truncate text-body-sm font-medium text-ink">
                 {citation.documentTitle}
               </span>
             </span>
-            <span className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums text-brand">
+            <span className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-micro font-medium tabular-nums text-brand">
               {scorePct}%
             </span>
           </span>
-          <span className="mt-2 line-clamp-3 block text-[12px] leading-relaxed font-normal text-secondary">
+          <span className="mt-2 line-clamp-3 block text-label leading-relaxed font-normal text-secondary">
             {citation.content}
           </span>
-          <span className="mt-2 flex items-center justify-between border-t border-line/80 pt-1.5 text-[11px] text-muted">
+          <span className="mt-2 flex items-center justify-between border-t border-line/80 pt-1.5 text-caption text-muted">
             <span>片段 #{citation.chunkIndex + 1}</span>
             <span className="text-brand">点击展开完整原文 →</span>
           </span>
@@ -82,12 +82,12 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
 
   return (
     <div className="my-3.5 overflow-hidden rounded-2xl border border-line bg-subtle/80">
-      <div className="flex items-center justify-between border-b border-line px-4 py-2 text-[12px] text-muted">
+      <div className="flex items-center justify-between border-b border-line px-4 py-2 text-label text-muted">
         <span className="font-mono lowercase">{language || 'code'}</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] text-secondary transition-colors hover:bg-hover hover:text-ink"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-label text-secondary transition-colors hover:bg-hover hover:text-ink"
         >
           {copied ? (
             <>
@@ -102,7 +102,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto px-4 py-3.5 font-mono text-[13px] leading-6 text-ink/95">
+      <pre className="overflow-x-auto px-4 py-3.5 font-mono text-body-sm leading-6 text-ink/95">
         <code>{code}</code>
       </pre>
     </div>

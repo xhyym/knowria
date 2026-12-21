@@ -1,7 +1,7 @@
 /* 腾讯 ima / DeepSeek 风格中文舒展 Markdown 排版 */
 .knowria-prose {
   color: var(--text-ink);
-  font-size: 15px;
+  font-size: var(--font-size-body-lg);
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
@@ -27,10 +27,10 @@
   margin-top: 0;
 }
 
-.knowria-prose h1 { font-size: 1.32rem; }
-.knowria-prose h2 { font-size: 1.16rem; }
-.knowria-prose h3 { font-size: 1.04rem; }
-.knowria-prose h4 { font-size: 0.96rem; }
+.knowria-prose h1 { font-size: var(--font-size-heading); }
+.knowria-prose h2 { font-size: var(--font-size-heading-md); }
+.knowria-prose h3 { font-size: var(--font-size-heading-sm); }
+.knowria-prose h4 { font-size: var(--font-size-body); }
 
 .knowria-prose ul,
 .knowria-prose ol {
@@ -84,7 +84,7 @@
 .knowria-prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: var(--font-size-body);
   line-height: 1.6;
   overflow: hidden;
   border-radius: 12px;

@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { DocumentChunk, KnowledgeDocument, KnowledgeDocumentPage, SyncJsonValue } from '../../shared/contracts.ts';
+import type { DocumentChunk, KnowledgeDocument, KnowledgeDocumentFilters, KnowledgeDocumentPage, SyncJsonValue } from '../../shared/contracts.ts';
 import { appendConfiguredSyncChangeInTransaction } from '../database/sqlite-sync-transactions.ts';
 import { readDocumentSyncData } from '../database/sqlite-sync-snapshots.ts';
 import { sqliteDrizzle } from '../database/sqlite-drizzle.ts';
 import {
+  chunkEmbeddings,
   chunksFts,
-  documents,
   documentChunks,
+  documentImages,
+  documentMindmaps,
+  documents,
   knowledgeBases,
   storageCleanupTasks,
   storageObjects,
@@ -16,12 +19,23 @@ import type { CreateDocumentRecord, DocumentRepository, UpdateDocumentRecord } f
 
 type DocumentRow = typeof documents.$inferSelect;
 
+function parseTags(value: string, documentId: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed) || parsed.some(tag => typeof tag !== 'string')) throw new Error('标签数据不是字符串数组');
+    return parsed;
+  } catch (error) {
+    throw new Error(`解析 SQLite 文档标签失败：${documentId}`, { cause: error });
+  }
+}
+
 function mapDocument(row: DocumentRow): KnowledgeDocument {
   return {
     id: row.id,
     knowledgeBaseId: row.knowledgeBaseId,
     title: row.title,
     sourceType: row.sourceType as KnowledgeDocument['sourceType'],
+    ...(row.sourceUrl ? { sourceUrl: row.sourceUrl } : {}),
     mimeType: row.mimeType,
     sizeBytes: row.sizeBytes,
     chunkCount: row.chunkCount,
@@ -31,6 +45,10 @@ function mapDocument(row: DocumentRow): KnowledgeDocument {
     ...(row.embeddingDimensions === null ? {} : { embeddingDimensions: row.embeddingDimensions }),
     ...(row.parserVersion ? { parserVersion: row.parserVersion } : {}),
     ...(row.chunkerVersion ? { chunkerVersion: row.chunkerVersion } : {}),
+    summary: row.summary,
+    keywords: parseTags(row.keywordsJson, row.id),
+    folderPath: row.folderPath,
+    tags: parseTags(row.tagsJson, row.id),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -57,6 +75,7 @@ function mapChunk(row: typeof documentChunks.$inferSelect): DocumentChunk {
     content: row.content,
     tokenEstimate: row.tokenEstimate,
     createdAt: row.createdAt,
+    enabled: row.enabled !== 0,
   };
 }
 
@@ -76,9 +95,11 @@ export class SqliteDocumentRepository implements DocumentRepository {
           knowledgeBaseId: input.knowledgeBaseId,
           title: input.title,
           sourceType: input.sourceType,
+          sourceUrl: input.sourceUrl ?? null,
           mimeType: input.mimeType,
           rawContent: input.storageObjectId || input.parsedContent ? '' : input.content,
           parsedContent: input.parsedContent ?? '',
+          folderPath: input.folderPath ?? '',
           storageObjectId: input.storageObjectId ?? null,
           sizeBytes: input.sizeBytes ?? Buffer.byteLength(input.content),
           chunkCount: 0,
@@ -113,6 +134,21 @@ export class SqliteDocumentRepository implements DocumentRepository {
     }
   }
 
+  /** 上传重名检测在数据库内完成大小写折叠，避免把整库资料载入内存。 */
+  async findByKnowledgeBaseAndTitle(knowledgeBaseId: string, title: string): Promise<KnowledgeDocument | undefined> {
+    const normalizedTitle = title.trim().toLowerCase();
+    if (!normalizedTitle) return undefined;
+    try {
+      const [row] = await sqliteDrizzle.select().from(documents).where(and(
+        eq(documents.knowledgeBaseId, knowledgeBaseId),
+        sql`lower(${documents.title}) = ${normalizedTitle}`,
+      )).orderBy(desc(documents.createdAt), desc(documents.id)).limit(1);
+      return row ? mapDocument(row) : undefined;
+    } catch (error) {
+      throw new Error(`按知识库和标题读取 SQLite 重名资料失败：${knowledgeBaseId}/${title}`, { cause: error });
+    }
+  }
+
   async readContent(id: string): Promise<string | undefined> {
     try {
       const [row] = await sqliteDrizzle.select({ rawContent: documents.rawContent, parsedContent: documents.parsedContent })
@@ -132,16 +168,23 @@ export class SqliteDocumentRepository implements DocumentRepository {
     }
   }
 
-  async listPageByKnowledgeBase(knowledgeBaseId: string, input: { offset: number; limit: number; query?: string }): Promise<KnowledgeDocumentPage> {
+  async listPageByKnowledgeBase(knowledgeBaseId: string, input: { offset: number; limit: number; query?: string } & KnowledgeDocumentFilters): Promise<KnowledgeDocumentPage> {
     const { offset, limit } = boundedPage(input);
     const query = input.query?.trim() ?? '';
     try {
-      const whereClause = query
-        ? and(eq(documents.knowledgeBaseId, knowledgeBaseId), sql`${documents.title} LIKE ${escapeLikeQuery(query)} ESCAPE '\\'`)
-        : eq(documents.knowledgeBaseId, knowledgeBaseId);
+      const conditions = [eq(documents.knowledgeBaseId, knowledgeBaseId)];
+      if (query) conditions.push(sql`${documents.title} LIKE ${escapeLikeQuery(query)} ESCAPE '\\'`);
+      if (input.category === 'web_note') conditions.push(sql`${documents.sourceType} IN ('url', 'note')`);
+      if (input.category === 'image') conditions.push(sql`lower(${documents.mimeType}) LIKE 'image/%'`);
+      if (input.category === 'media') conditions.push(sql`lower(${documents.mimeType}) LIKE 'audio/%' OR lower(${documents.mimeType}) LIKE 'video/%'`);
+      if (input.category === 'document') conditions.push(sql`${documents.sourceType} NOT IN ('url', 'note') AND lower(${documents.mimeType}) NOT LIKE 'image/%' AND lower(${documents.mimeType}) NOT LIKE 'audio/%' AND lower(${documents.mimeType}) NOT LIKE 'video/%'`);
+      if (input.folderPath) conditions.push(eq(documents.folderPath, input.folderPath));
+      if (input.tag) conditions.push(sql`EXISTS (SELECT 1 FROM json_each(${documents.tagsJson}) AS tag WHERE tag.value = ${input.tag})`);
+      const whereClause = and(...conditions);
+      const hasFilters = Boolean(query || input.category || input.folderPath || input.tag);
       const [totalRow] = await sqliteDrizzle.select({ count: sql<number>`count(*)` }).from(documents)
         .where(eq(documents.knowledgeBaseId, knowledgeBaseId));
-      const [matchingRow] = query
+      const [matchingRow] = hasFilters
         ? await sqliteDrizzle.select({ count: sql<number>`count(*)` }).from(documents).where(whereClause)
         : [totalRow];
       const rows = await sqliteDrizzle.select().from(documents).where(whereClause)
@@ -177,10 +220,46 @@ export class SqliteDocumentRepository implements DocumentRepository {
         ...(values.embeddingDimensions === undefined ? {} : { embeddingDimensions: values.embeddingDimensions }),
         ...(values.parserVersion === undefined ? {} : { parserVersion: values.parserVersion }),
         ...(values.chunkerVersion === undefined ? {} : { chunkerVersion: values.chunkerVersion }),
+        ...(values.summary === undefined ? {} : { summary: values.summary }),
+        ...(values.keywords === undefined ? {} : { keywordsJson: JSON.stringify(values.keywords) }),
+        ...(values.folderPath === undefined ? {} : { folderPath: values.folderPath }),
+        ...(values.tags === undefined ? {} : { tagsJson: JSON.stringify(values.tags) }),
         updatedAt: new Date().toISOString(),
       }).where(eq(documents.id, id));
     } catch (error) {
       throw new Error(`更新 SQLite 文档状态失败：${id}`, { cause: error });
+    }
+  }
+
+  async moveToKnowledgeBase(id: string, targetKnowledgeBaseId: string, expectedSourceKnowledgeBaseId?: string): Promise<KnowledgeDocument | undefined> {
+    try {
+      const row = await sqliteDrizzle.transaction(async transaction => {
+        const [current] = await transaction.select().from(documents).where(eq(documents.id, id)).limit(1);
+        const [target] = await transaction.select({ id: knowledgeBases.id, workspaceId: knowledgeBases.workspaceId }).from(knowledgeBases)
+          .where(eq(knowledgeBases.id, targetKnowledgeBaseId)).limit(1);
+        if (!current || !target || current.workspaceId !== target.workspaceId
+          || (expectedSourceKnowledgeBaseId !== undefined && current.knowledgeBaseId !== expectedSourceKnowledgeBaseId)) return undefined;
+        const timestamp = new Date().toISOString();
+        await transaction.update(documents).set({ knowledgeBaseId: targetKnowledgeBaseId, updatedAt: timestamp }).where(eq(documents.id, id));
+        await transaction.update(documentChunks).set({ knowledgeBaseId: targetKnowledgeBaseId }).where(eq(documentChunks.documentId, id));
+        await transaction.update(chunkEmbeddings).set({ knowledgeBaseId: targetKnowledgeBaseId }).where(eq(chunkEmbeddings.documentId, id));
+        await transaction.update(chunksFts).set({ knowledgeBaseId: targetKnowledgeBaseId }).where(inArray(
+          chunksFts.chunkId,
+          transaction.select({ id: documentChunks.id }).from(documentChunks).where(eq(documentChunks.documentId, id)),
+        ));
+        await transaction.update(storageObjects).set({ knowledgeBaseId: targetKnowledgeBaseId, updatedAt: timestamp }).where(eq(storageObjects.documentId, id));
+        await transaction.update(documentImages).set({ knowledgeBaseId: targetKnowledgeBaseId }).where(eq(documentImages.documentId, id));
+        await transaction.update(documentMindmaps).set({ knowledgeBaseId: targetKnowledgeBaseId }).where(eq(documentMindmaps.documentId, id));
+        const [updated] = await transaction.select().from(documents).where(eq(documents.id, id)).limit(1);
+        if (updated) {
+          const data = readSyncData(id);
+          if (data) appendConfiguredSyncChangeInTransaction({ workspaceId: updated.workspaceId, entityType: 'document', entityId: id, operation: 'upsert', updatedAt: timestamp, data });
+        }
+        return updated;
+      });
+      return row ? mapDocument(row) : undefined;
+    } catch (error) {
+      throw new Error(`移动 SQLite 文档失败：${id} -> ${targetKnowledgeBaseId}`, { cause: error });
     }
   }
 

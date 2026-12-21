@@ -15,6 +15,7 @@ export interface BackgroundTaskRepository {
   create(type: BackgroundTask['type'], payload: Record<string, unknown>): Promise<BackgroundTask>;
   findById(id: string, workspaceId?: string): Promise<BackgroundTask | undefined>;
   findActiveSyncDocumentImport(documentId: string): Promise<BackgroundTask | undefined>;
+  findLatestDocumentImport(documentId: string, workspaceId: string): Promise<BackgroundTask | undefined>;
   getPayload(id: string): Promise<Record<string, unknown> | undefined>;
   list(limit?: number, workspaceId?: string): Promise<BackgroundTask[]>;
   listInstanceTasks(limit?: number): Promise<BackgroundTask[]>;

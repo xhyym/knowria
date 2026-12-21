@@ -38,7 +38,7 @@ export interface DesktopUpdateState {
 }
 
 export type SyncJsonValue = string | number | boolean | null | SyncJsonValue[] | { [key: string]: SyncJsonValue };
-export type SyncEntityType = 'workspace' | 'workspace-member' | 'knowledge-base' | 'document' | 'note' | 'thread' | 'message';
+export type SyncEntityType = 'workspace' | 'workspace-member' | 'knowledge-base' | 'knowledge-base-permission' | 'document' | 'note' | 'thread' | 'message';
 export type SyncOperation = 'upsert' | 'delete';
 export type SyncDeviceStatus = 'pending' | 'trusted' | 'revoked';
 
@@ -171,6 +171,20 @@ export type RagModelEndpointTestResult =
   | { capability: 'embedding'; providerId: string; model: string; durationMs: number; dimensions: number }
   | { capability: 'reranker'; providerId: string; model: string; durationMs: number; returnedCandidates: number };
 
+export type KnowledgeBaseIconId =
+  | 'book'
+  | 'folder'
+  | 'code'
+  | 'layers'
+  | 'compass'
+  | 'bulb'
+  | 'shield'
+  | 'chart'
+  | 'chat'
+  | 'globe'
+  | 'cpu'
+  | 'briefcase';
+
 export interface KnowledgeBaseRagConfig {
   useGlobalEmbedding: boolean;
   embedding: EmbeddingConfig;
@@ -181,6 +195,7 @@ export interface KnowledgeBaseRagConfig {
   topK: number;
   scoreThreshold: number;
   retrievalMode: RetrievalMode;
+  icon?: KnowledgeBaseIconId;
 }
 
 export interface KnowledgeBase {
@@ -188,6 +203,7 @@ export interface KnowledgeBase {
   workspaceId: string;
   name: string;
   description: string;
+  icon?: KnowledgeBaseIconId;
   documentCount: number;
   chunkCount: number;
   rag: KnowledgeBaseRagConfig;
@@ -198,13 +214,49 @@ export interface KnowledgeBase {
 export interface CreateKnowledgeBaseRequest {
   name: string;
   description?: string;
+  icon?: KnowledgeBaseIconId;
   rag?: Partial<KnowledgeBaseRagConfig>;
 }
 
 export interface UpdateKnowledgeBaseRequest {
   name?: string;
   description?: string;
+  icon?: KnowledgeBaseIconId;
   rag?: KnowledgeBaseRagConfig;
+}
+
+export type KnowledgeBasePermission = 'viewer' | 'editor' | 'blocked';
+
+export interface KnowledgeBasePermissionRecord {
+  knowledgeBaseId: string;
+  userId: string;
+  permission: KnowledgeBasePermission;
+  updatedAt: string;
+}
+
+export interface KnowledgeBaseShareLinkRecord {
+  id: string;
+  knowledgeBaseId: string;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+}
+
+export interface SharedKnowledgeBaseInfo {
+  name: string;
+  description: string;
+}
+
+export interface SharedKnowledgeAnswerCitation {
+  index: number;
+  documentTitle: string;
+  content: string;
+}
+
+export interface SharedKnowledgeAnswer {
+  answer: string;
+  citations: SharedKnowledgeAnswerCitation[];
 }
 
 export type DocumentStatus = 'processing' | 'ready' | 'error';
@@ -242,11 +294,21 @@ export interface SourceMigrationEvent {
 
 export type DocumentSourceType = 'file' | 'text' | 'url' | 'note';
 
+/** 文件上传发现同名资料或同内容资料时返回的冲突信息。 */
+export interface DuplicateDocumentConflict {
+  code: 'DUPLICATE_DOCUMENT';
+  documentId: string;
+  documentTitle: string;
+  reason: 'same_name' | 'same_content';
+  message: string;
+}
+
 export interface KnowledgeDocument {
   id: string;
   knowledgeBaseId: string;
   title: string;
   sourceType: DocumentSourceType;
+  sourceUrl?: string;
   mimeType: string;
   sizeBytes: number;
   chunkCount: number;
@@ -256,8 +318,17 @@ export interface KnowledgeDocument {
   embeddingDimensions?: number;
   parserVersion?: string;
   chunkerVersion?: string;
+  summary: string;
+  keywords: string[];
+  folderPath: string;
+  tags: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface UpdateDocumentOrganizationRequest {
+  folderPath?: string;
+  tags?: string[];
 }
 
 /** 知识库资料分页结果，total 为当前搜索条件下的结果数量。 */
@@ -269,6 +340,15 @@ export interface KnowledgeDocumentPage {
   limit: number;
 }
 
+export type KnowledgeDocumentCategory = 'document' | 'image' | 'media' | 'web_note';
+
+/** 服务端资料列表和全文搜索共用的类型、文件夹与标签筛选条件。 */
+export interface KnowledgeDocumentFilters {
+  category?: KnowledgeDocumentCategory;
+  folderPath?: string;
+  tag?: string;
+}
+
 export interface DocumentChunk {
   id: string;
   documentId: string;
@@ -277,6 +357,32 @@ export interface DocumentChunk {
   content: string;
   tokenEstimate: number;
   createdAt: string;
+  /** 禁用切片仍保留在资料中供人工检查，但不会参与全文或向量召回。 */
+  enabled: boolean;
+}
+
+/** 正文检索命中项，保留原切片供界面定位和展示上下文。 */
+export interface DocumentContentSearchResult {
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  chunkIndex: number;
+  content: string;
+  score: number;
+}
+
+/** 知识库正文检索分页结果，total 统计命中的切片数。 */
+export interface DocumentContentSearchPage {
+  items: DocumentContentSearchResult[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+/** 阅读器需要的解析正文和资料元信息。 */
+export interface DocumentReaderResult {
+  document: KnowledgeDocument;
+  content: string | null;
 }
 
 export interface IngestDocumentRequest {

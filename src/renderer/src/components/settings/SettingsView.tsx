@@ -365,10 +365,10 @@ export function SettingsView({
       {scope === 'all' && (
         <aside className="shrink-0 border-b border-line bg-sidebar/35 px-4 py-3 lg:w-[228px] lg:border-r lg:border-b-0 lg:px-3.5 lg:py-6">
           <div className="mb-3 hidden px-2.5 lg:block">
-            <h1 className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+            <h1 className="text-heading-sm font-semibold tracking-[-0.02em] text-ink">
               偏好与模型设置
             </h1>
-            <p className="mt-1 text-[11.5px] leading-5 text-muted">
+            <p className="mt-1 text-label leading-5 text-muted">
               API 密钥仅保存于系统凭据库
             </p>
           </div>
@@ -389,8 +389,8 @@ export function SettingsView({
                 >
                   <Icon size={15} strokeWidth={1.8} className="shrink-0 text-muted" />
                   <div className="min-w-0">
-                    <div className="text-[13px] leading-tight">{label}</div>
-                    <div className="mt-0.5 hidden truncate text-[11px] font-normal text-muted lg:block">
+                    <div className="text-body-sm leading-tight">{label}</div>
+                    <div className="mt-0.5 hidden truncate text-caption font-normal text-muted lg:block">
                       {description}
                     </div>
                   </div>
@@ -414,7 +414,7 @@ export function SettingsView({
                     type="button"
                     onClick={() => setActiveSettingsTab(id)}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors',
+                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-body-sm transition-colors',
                       isActive
                         ? 'bg-active font-medium text-ink'
                         : 'text-secondary hover:bg-hover hover:text-ink',
@@ -430,10 +430,10 @@ export function SettingsView({
 
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
             <div>
-              <h2 className="text-[20px] font-semibold text-ink">
+              <h2 className="text-heading font-semibold text-ink">
                 {settingsTabs.find((t) => t.id === activeSettingsTab)?.label ?? '模型与全局设置'}
               </h2>
-              <p className="mt-1 text-[13px] text-muted">
+              <p className="mt-1 text-body-sm text-muted">
                 {activeSettingsTab === 'storage'
                   ? '新文件写入默认存储，已有文件继续从原存储读取；支持本地目录与 S3 兼容对象存储迁移。'
                   : '全局配置持久化至数据库；各知识库可在「索引配置」中单独覆盖 Embedding 维度与 Reranker。'}
@@ -445,7 +445,7 @@ export function SettingsView({
                 type="button"
                 disabled={isSaving}
                 onClick={() => void handleSave()}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-[13px] font-medium text-accent-fg shadow-[0_2px_8px_rgba(0,0,0,0.12)] transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-body-sm font-medium text-accent-fg shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {isSaving ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -467,8 +467,8 @@ export function SettingsView({
           {activeSettingsTab === 'chat' && <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="text-[14px] font-medium text-ink">默认对话模型（Chat）</h2>
-              <p className="mt-0.5 text-[12px] text-muted">
+              <h2 className="text-body font-medium text-ink">默认对话模型（Chat）</h2>
+              <p className="mt-0.5 text-label text-muted">
                 兼容 OpenAI `/v1/models` 与 `/v1/chat/completions` 流式协议
               </p>
             </div>
@@ -476,7 +476,7 @@ export function SettingsView({
               type="button"
               disabled={isFetchingModels}
               onClick={() => void handleFetchModels()}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-2.5 text-[12px] text-ink transition-colors hover:bg-hover disabled:opacity-50"
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-2.5 text-label text-ink transition-colors hover:bg-hover disabled:opacity-50"
             >
               <RefreshCw
                 size={13}
@@ -487,14 +487,14 @@ export function SettingsView({
           </div>
 
           {fetchFeedback && (
-            <div className="rounded-lg bg-subtle px-3 py-2 text-[12px] text-secondary">
+            <div className="rounded-lg bg-subtle px-3 py-2 text-label text-secondary">
               {fetchFeedback}
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5">
-              <span className="flex items-center gap-1.5 text-[13px] font-medium text-secondary">
+              <span className="flex items-center gap-1.5 text-body-sm font-medium text-secondary">
                 <ModelProviderIcon provider={chatEndpointPresetId} size={18} />
                 <span>服务预设</span>
               </span>
@@ -509,10 +509,10 @@ export function SettingsView({
                   })),
                 ]}
               />
-              <span className="block text-[12px] text-muted">模板只填写服务地址。模型名和密钥请以服务商配置为准。</span>
+              <span className="block text-label text-muted">模板只填写服务地址。模型名和密钥请以服务商配置为准。</span>
             </label>
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">Base URL</span>
+              <span className="block text-label text-secondary">Base URL</span>
               <input
                 type="text"
                 value={form.chat.baseUrl}
@@ -523,12 +523,12 @@ export function SettingsView({
                   })
                 }
                 placeholder="https://api.openai.com/v1"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
             </label>
 
             <label className="space-y-1.5">
-              <span className="block text-[13px] font-medium text-secondary">默认模型</span>
+              <span className="block text-body-sm font-medium text-secondary">默认模型</span>
               {availableModels.length > 0 ? (
                 <Select
                   filterable
@@ -561,13 +561,13 @@ export function SettingsView({
                     })
                   }
                   placeholder="deepseek-v4.1-flash"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               )}
             </label>
 
             <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-[12px] text-secondary">API Key</span>
+              <span className="block text-label text-secondary">API Key</span>
               <input
                 type="password"
                 value={form.chat.apiKey}
@@ -578,9 +578,9 @@ export function SettingsView({
                   })
                 }
                 placeholder={form.chat.apiKeyConfigured ? '留空则保留已保存密钥' : 'Bearer Token'}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
-              <span className="block text-[11px] text-muted">{form.chat.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
+              <span className="block text-caption text-muted">{form.chat.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
           </div>
         </section>}
@@ -589,12 +589,12 @@ export function SettingsView({
         <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-[14px] font-medium text-ink">图片内容理解</h2>
-              <p className="mt-0.5 text-[12px] leading-5 text-muted">
+              <h2 className="text-body font-medium text-ink">图片内容理解</h2>
+              <p className="mt-0.5 text-label leading-5 text-muted">
                 启用后，PNG、JPEG、WebP 原图及扫描 PDF 页面会发送到此服务，提取文字和可检索描述后再建立索引。
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2 text-[13px] text-secondary">
+            <div className="flex shrink-0 items-center gap-2 text-body-sm text-secondary">
               <Switch
                 value={imageUnderstandingEnabled}
                 onChange={(checked) => {
@@ -614,33 +614,33 @@ export function SettingsView({
           {imageUnderstandingEnabled && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">兼容 OpenAI 的 Base URL</span>
+                <span className="block text-label text-secondary">兼容 OpenAI 的 Base URL</span>
                 <input
                   value={form.imageUnderstanding?.baseUrl ?? ''}
                   onChange={(event) => setForm({ ...form, imageUnderstanding: { providerId: form.imageUnderstanding?.providerId ?? 'openai-compatible', baseUrl: event.target.value, apiKey: form.imageUnderstanding?.apiKey ?? '', model: form.imageUnderstanding?.model ?? '' } })}
                   placeholder="https://api.example.com/v1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">视觉模型</span>
+                <span className="block text-label text-secondary">视觉模型</span>
                 <input
                   value={form.imageUnderstanding?.model ?? ''}
                   onChange={(event) => setForm({ ...form, imageUnderstanding: { providerId: form.imageUnderstanding?.providerId ?? 'openai-compatible', baseUrl: form.imageUnderstanding?.baseUrl ?? '', apiKey: form.imageUnderstanding?.apiKey ?? '', model: event.target.value } })}
                   placeholder="支持图片输入的模型名称"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
-                <span className="block text-[12px] text-secondary">API Key（可选）</span>
+                <span className="block text-label text-secondary">API Key（可选）</span>
                 <input
                   type="password"
                   value={form.imageUnderstanding?.apiKey ?? ''}
                   onChange={(event) => setForm({ ...form, imageUnderstanding: { providerId: form.imageUnderstanding?.providerId ?? 'openai-compatible', baseUrl: form.imageUnderstanding?.baseUrl ?? '', apiKey: event.target.value, model: form.imageUnderstanding?.model ?? '' } })}
                   placeholder={form.imageUnderstanding?.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
-                <span className="block text-[11px] text-muted">密钥保存在系统凭据库；上传图片只会在启用此能力后发送到该服务。</span>
+                <span className="block text-caption text-muted">密钥保存在系统凭据库；上传图片只会在启用此能力后发送到该服务。</span>
               </label>
             </div>
           )}
@@ -649,12 +649,12 @@ export function SettingsView({
         <section className="space-y-3.5 rounded-xl border border-line bg-surface p-5">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-[14px] font-medium text-ink">音频转写</h2>
-              <p className="mt-0.5 text-[12px] leading-5 text-muted">
+              <h2 className="text-body font-medium text-ink">音频转写</h2>
+              <p className="mt-0.5 text-label leading-5 text-muted">
                 音频文件入库后，原件保存在当前文件存储中，转写文本用于检索。聊天录音会发送到此服务并插入识别文字，录音本身不会保存。
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2 text-[13px] text-secondary">
+            <div className="flex shrink-0 items-center gap-2 text-body-sm text-secondary">
               <Switch
                 value={audioTranscriptionEnabled}
                 onChange={(checked) => {
@@ -674,43 +674,43 @@ export function SettingsView({
           {audioTranscriptionEnabled && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">兼容 OpenAI 的 Base URL</span>
+                <span className="block text-label text-secondary">兼容 OpenAI 的 Base URL</span>
                 <input
                   value={form.audioTranscription?.baseUrl ?? ''}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: event.target.value, apiKey: form.audioTranscription?.apiKey ?? '', model: form.audioTranscription?.model ?? '', requestTimeoutMs: form.audioTranscription?.requestTimeoutMs ?? 180_000 } })}
                   placeholder="https://api.example.com/v1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">转写模型</span>
+                <span className="block text-label text-secondary">转写模型</span>
                 <input
                   value={form.audioTranscription?.model ?? ''}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: form.audioTranscription?.baseUrl ?? '', apiKey: form.audioTranscription?.apiKey ?? '', model: event.target.value, requestTimeoutMs: form.audioTranscription?.requestTimeoutMs ?? 180_000 } })}
                   placeholder="whisper-1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
-                <span className="block text-[12px] text-secondary">API Key（可选）</span>
+                <span className="block text-label text-secondary">API Key（可选）</span>
                 <input
                   type="password"
                   value={form.audioTranscription?.apiKey ?? ''}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: form.audioTranscription?.baseUrl ?? '', apiKey: event.target.value, model: form.audioTranscription?.model ?? '', requestTimeoutMs: form.audioTranscription?.requestTimeoutMs ?? 180_000 } })}
                   placeholder={form.audioTranscription?.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
-                <span className="block text-[11px] text-muted">密钥保存在系统凭据库。导入音频、含音轨的视频或使用聊天语音输入时会调用此服务。</span>
+                <span className="block text-caption text-muted">密钥保存在系统凭据库。导入音频、含音轨的视频或使用聊天语音输入时会调用此服务。</span>
               </label>
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">请求超时（秒）</span>
+                <span className="block text-label text-secondary">请求超时（秒）</span>
                 <input
                   type="number"
                   min={5}
                   max={300}
                   value={Math.floor((form.audioTranscription?.requestTimeoutMs ?? 180_000) / 1000)}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: form.audioTranscription?.baseUrl ?? '', apiKey: form.audioTranscription?.apiKey ?? '', model: form.audioTranscription?.model ?? '', requestTimeoutMs: Math.max(5, Math.min(300, Number(event.target.value) || 180)) * 1000 } })}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
             </div>
@@ -722,13 +722,13 @@ export function SettingsView({
             <div className="flex items-start gap-2.5">
               <Volume2 size={16} className="mt-0.5 shrink-0 text-secondary" />
               <div>
-                <h2 className="text-[14px] font-medium text-ink">回答语音朗读</h2>
-                <p className="mt-0.5 text-[12px] leading-5 text-muted">
+                <h2 className="text-body font-medium text-ink">回答语音朗读</h2>
+                <p className="mt-0.5 text-label leading-5 text-muted">
                   通过独立的 OpenAI 兼容语音合成服务朗读回答。文本和生成音频只用于本次请求，不会保存在 Knowria。
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2 text-[13px] text-secondary">
+            <div className="flex shrink-0 items-center gap-2 text-body-sm text-secondary">
               <Switch
                 value={audioSpeechEnabled}
                 onChange={(checked) => {
@@ -748,53 +748,53 @@ export function SettingsView({
           {audioSpeechEnabled && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">兼容 OpenAI 的 Base URL</span>
+                <span className="block text-label text-secondary">兼容 OpenAI 的 Base URL</span>
                 <input
                   value={form.audioSpeech?.baseUrl ?? ''}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: event.target.value, apiKey: form.audioSpeech?.apiKey ?? '', model: form.audioSpeech?.model ?? '', voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder="https://api.example.com/v1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">语音模型</span>
+                <span className="block text-label text-secondary">语音模型</span>
                 <input
                   value={form.audioSpeech?.model ?? ''}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: form.audioSpeech?.apiKey ?? '', model: event.target.value, voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder="tts-1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">音色</span>
+                <span className="block text-label text-secondary">音色</span>
                 <input
                   value={form.audioSpeech?.voice ?? 'alloy'}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: form.audioSpeech?.apiKey ?? '', model: form.audioSpeech?.model ?? '', voice: event.target.value, requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder="alloy"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="block text-[12px] text-secondary">请求超时（秒）</span>
+                <span className="block text-label text-secondary">请求超时（秒）</span>
                 <input
                   type="number"
                   min={5}
                   max={300}
                   value={Math.floor((form.audioSpeech?.requestTimeoutMs ?? 90_000) / 1000)}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: form.audioSpeech?.apiKey ?? '', model: form.audioSpeech?.model ?? '', voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: Math.max(5, Math.min(300, Number(event.target.value) || 90)) * 1000 } })}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
-                <span className="block text-[12px] text-secondary">API Key（可选）</span>
+                <span className="block text-label text-secondary">API Key（可选）</span>
                 <input
                   type="password"
                   value={form.audioSpeech?.apiKey ?? ''}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: event.target.value, model: form.audioSpeech?.model ?? '', voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder={form.audioSpeech?.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
                 />
-                <span className="block text-[11px] text-muted">密钥保存在系统凭据库。朗读内容会发送到这里配置的服务。</span>
+                <span className="block text-caption text-muted">密钥保存在系统凭据库。朗读内容会发送到这里配置的服务。</span>
               </label>
             </div>
           )}
@@ -805,17 +805,17 @@ export function SettingsView({
         {activeSettingsTab === 'retrieval' && <>
         <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-5">
           <div>
-            <h2 className="text-[14px] font-medium text-ink">
+            <h2 className="text-body font-medium text-ink">
               全局默认 Embedding（向量化）
             </h2>
-            <p className="mt-0.5 text-[12px] text-muted">
+            <p className="mt-0.5 text-label text-muted">
               新建知识库默认继承此配置；单库可随时指定其他模型与向量维度
             </p>
           </div>
-          {endpointTestFeedback.embedding && <div role="status" className="rounded-lg bg-subtle px-3 py-2 text-[12px] text-secondary">{endpointTestFeedback.embedding}</div>}
+          {endpointTestFeedback.embedding && <div role="status" className="rounded-lg bg-subtle px-3 py-2 text-label text-secondary">{endpointTestFeedback.embedding}</div>}
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-[12px] text-secondary">Base URL</span>
+              <span className="block text-label text-secondary">Base URL</span>
               <input
                 type="text"
                 value={form.embedding.baseUrl}
@@ -826,11 +826,11 @@ export function SettingsView({
                   })
                 }
                 placeholder="https://api.siliconflow.cn/v1"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
             </label>
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">输出维度</span>
+              <span className="block text-label text-secondary">输出维度</span>
               <input
                 type="number"
                 min={0}
@@ -845,12 +845,12 @@ export function SettingsView({
                     },
                   })
                 }
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] tabular-nums text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm tabular-nums text-ink outline-none focus:border-ink/50"
               />
-              <span className="block text-[11px] text-muted">填写 0 时使用模型默认维度，或填写 64 到 4096 的具体维度。</span>
+              <span className="block text-caption text-muted">填写 0 时使用模型默认维度，或填写 64 到 4096 的具体维度。</span>
             </label>
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">模型名称</span>
+              <span className="block text-label text-secondary">模型名称</span>
               <input
                 type="text"
                 value={form.embedding.model}
@@ -861,11 +861,11 @@ export function SettingsView({
                   })
                 }
                 placeholder="bge-m3"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
             </label>
             <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-[12px] text-secondary">API Key（可选）</span>
+              <span className="block text-label text-secondary">API Key（可选）</span>
               <input
                 type="password"
                 value={form.embedding.apiKey}
@@ -876,14 +876,14 @@ export function SettingsView({
                   })
                 }
                 placeholder={form.embedding.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
-              <span className="block text-[11px] text-muted">{form.embedding.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
+              <span className="block text-caption text-muted">{form.embedding.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] leading-5 text-muted">检查会向服务发送一条固定文本，不会保存配置或索引内容。</p>
-            <button type="button" disabled={testingEndpoint !== null} onClick={() => void handleTestEndpoint('embedding')} className="h-8 shrink-0 rounded-lg border border-line-strong bg-canvas px-3 text-[12px] text-ink hover:bg-hover disabled:opacity-50">
+            <p className="text-caption leading-5 text-muted">检查会向服务发送一条固定文本，不会保存配置或索引内容。</p>
+            <button type="button" disabled={testingEndpoint !== null} onClick={() => void handleTestEndpoint('embedding')} className="h-8 shrink-0 rounded-lg border border-line-strong bg-canvas px-3 text-label text-ink hover:bg-hover disabled:opacity-50">
               {testingEndpoint === 'embedding' ? '检查中…' : '检查 Embedding 连接'}
             </button>
           </div>
@@ -892,17 +892,17 @@ export function SettingsView({
         {/* 全局 Reranker */}
         <section className="space-y-3.5 rounded-xl border border-line bg-surface p-5">
           <div>
-            <h2 className="text-[14px] font-medium text-ink">
+            <h2 className="text-body font-medium text-ink">
               全局默认 Reranker（重排）
             </h2>
-            <p className="mt-0.5 text-[12px] text-muted">
+            <p className="mt-0.5 text-label text-muted">
               对向量与全文混合召回的候选切片进行重排，提升回答引用精准度
             </p>
           </div>
-          {endpointTestFeedback.reranker && <div role="status" className="rounded-lg bg-subtle px-3 py-2 text-[12px] text-secondary">{endpointTestFeedback.reranker}</div>}
+          {endpointTestFeedback.reranker && <div role="status" className="rounded-lg bg-subtle px-3 py-2 text-label text-secondary">{endpointTestFeedback.reranker}</div>}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">Base URL</span>
+              <span className="block text-label text-secondary">Base URL</span>
               <input
                 type="text"
                 value={form.reranker.baseUrl}
@@ -913,11 +913,11 @@ export function SettingsView({
                   })
                 }
                 placeholder="https://api.siliconflow.cn/v1/rerank"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
             </label>
             <label className="space-y-1.5">
-              <span className="block text-[12px] text-secondary">模型名称</span>
+              <span className="block text-label text-secondary">模型名称</span>
               <input
                 type="text"
                 value={form.reranker.model}
@@ -928,11 +928,11 @@ export function SettingsView({
                   })
                 }
                 placeholder="bge-reranker-v2-m3"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
             </label>
             <label className="space-y-1.5 sm:col-span-2">
-              <span className="block text-[12px] text-secondary">API Key（可选）</span>
+              <span className="block text-label text-secondary">API Key（可选）</span>
               <input
                 type="password"
                 value={form.reranker.apiKey}
@@ -943,14 +943,14 @@ export function SettingsView({
                   })
                 }
                 placeholder={form.reranker.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-[13px] text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
               />
-              <span className="block text-[11px] text-muted">{form.reranker.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
+              <span className="block text-caption text-muted">{form.reranker.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[11px] leading-5 text-muted">检查会向服务发送一条固定查询和两段示例文本。</p>
-            <button type="button" disabled={testingEndpoint !== null} onClick={() => void handleTestEndpoint('reranker')} className="h-8 shrink-0 rounded-lg border border-line-strong bg-canvas px-3 text-[12px] text-ink hover:bg-hover disabled:opacity-50">
+            <p className="text-caption leading-5 text-muted">检查会向服务发送一条固定查询和两段示例文本。</p>
+            <button type="button" disabled={testingEndpoint !== null} onClick={() => void handleTestEndpoint('reranker')} className="h-8 shrink-0 rounded-lg border border-line-strong bg-canvas px-3 text-label text-ink hover:bg-hover disabled:opacity-50">
               {testingEndpoint === 'reranker' ? '检查中…' : '检查 Reranker 连接'}
             </button>
           </div>
@@ -960,22 +960,22 @@ export function SettingsView({
         {activeSettingsTab === 'storage' && <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-[14px] font-medium text-ink">文件存储</h2>
-              <p className="mt-0.5 text-[12px] text-muted">
+              <h2 className="text-body font-medium text-ink">文件存储</h2>
+              <p className="mt-0.5 text-label text-muted">
                 新文件写入默认存储，已有文件继续从原存储读取。支持本地目录和 S3 兼容服务，预设参数需按实际 Bucket 区域确认。
               </p>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={() => startStorageDraft('local')} className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-2.5 text-[12px] text-ink hover:bg-hover">
+              <button type="button" onClick={() => startStorageDraft('local')} className="flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-2.5 text-label text-ink hover:bg-hover">
                 <Plus size={13} /><span>本地目录</span>
               </button>
-              <button type="button" onClick={() => startStorageDraft('s3-compatible')} className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-[12px] text-accent-fg hover:opacity-90">
+              <button type="button" onClick={() => startStorageDraft('s3-compatible')} className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-label text-accent-fg hover:opacity-90">
                 <Plus size={13} /><span>S3 兼容</span>
               </button>
             </div>
           </div>
 
-          {storageFeedback && <div className="rounded-lg bg-subtle px-3 py-2 text-[12px] text-secondary">{storageFeedback}</div>}
+          {storageFeedback && <div className="rounded-lg bg-subtle px-3 py-2 text-label text-secondary">{storageFeedback}</div>}
 
           <div className="divide-y divide-line rounded-lg border border-line">
             {storageProviders.map((provider) => (
@@ -986,30 +986,30 @@ export function SettingsView({
                     size={30}
                   />
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+                    <div className="flex flex-wrap items-center gap-2 text-body-sm font-medium text-ink">
                       <span>{provider.name}</span>
-                      {provider.isDefault && <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent">默认</span>}
-                      {!provider.enabled && <span className="rounded-full bg-subtle px-2 py-0.5 text-[10px] text-muted">已停用</span>}
+                      {provider.isDefault && <span className="rounded-full bg-accent/10 px-2 py-0.5 text-micro text-accent">默认</span>}
+                      {!provider.enabled && <span className="rounded-full bg-subtle px-2 py-0.5 text-micro text-muted">已停用</span>}
                     </div>
-                    <p className="mt-0.5 truncate text-[11px] text-muted">{provider.kind === 'local' ? provider.rootPath : `${provider.endpoint} · ${provider.bucket}`}</p>
+                    <p className="mt-0.5 truncate text-caption text-muted">{provider.kind === 'local' ? provider.rootPath : `${provider.endpoint} · ${provider.bucket}`}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button type="button" disabled={storageBusy} onClick={() => void checkStorageProvider(provider.id)} className="rounded-md px-2 py-1 text-[11px] text-secondary hover:bg-hover disabled:opacity-50">检查</button>
-                  {!provider.isDefault && provider.enabled && <button type="button" disabled={storageBusy} onClick={() => void makeStorageDefault(provider.id)} className="rounded-md px-2 py-1 text-[11px] text-secondary hover:bg-hover disabled:opacity-50">设为默认</button>}
+                  <button type="button" disabled={storageBusy} onClick={() => void checkStorageProvider(provider.id)} className="rounded-md px-2 py-1 text-caption text-secondary hover:bg-hover disabled:opacity-50">检查</button>
+                  {!provider.isDefault && provider.enabled && <button type="button" disabled={storageBusy} onClick={() => void makeStorageDefault(provider.id)} className="rounded-md px-2 py-1 text-caption text-secondary hover:bg-hover disabled:opacity-50">设为默认</button>}
                   <button type="button" disabled={storageBusy} aria-label={`编辑${provider.name}`} onClick={() => { setStoragePresetId(findStoragePreset(provider)); setStorageDraft({ ...provider, accessKeyId: '', secretAccessKey: '' }); }} className="rounded-md p-1.5 text-secondary hover:bg-hover disabled:opacity-50"><Pencil size={13} /></button>
                   {!provider.isDefault && <button type="button" disabled={storageBusy} aria-label={`移除${provider.name}`} onClick={() => void removeStorageProvider(provider.id)} className="rounded-md p-1.5 text-secondary hover:bg-hover disabled:opacity-50"><Trash2 size={13} /></button>}
                 </div>
               </div>
             ))}
-            {storageProviders.length === 0 && <p className="px-3 py-4 text-[12px] text-muted">正在读取存储配置…</p>}
+            {storageProviders.length === 0 && <p className="px-3 py-4 text-label text-muted">正在读取存储配置…</p>}
           </div>
 
           {canManageInstance && storageProviders.length > 1 && (
             <div className="space-y-3 rounded-lg border border-dashed border-line-strong bg-canvas p-4">
               <div>
-                <h3 className="text-[13px] font-medium text-ink">迁移已有文件</h3>
-                <p className="mt-0.5 text-[11px] leading-5 text-muted">逐个文件复制并校验 SHA-256，完成后才切换对象引用。迁移过程可在任务中心查看。</p>
+                <h3 className="text-body-sm font-medium text-ink">迁移已有文件</h3>
+                <p className="mt-0.5 text-caption leading-5 text-muted">逐个文件复制并校验 SHA-256，完成后才切换对象引用。迁移过程可在任务中心查看。</p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="w-48">
@@ -1023,7 +1023,7 @@ export function SettingsView({
                       .map((provider) => ({ label: provider.name, value: provider.id }))}
                   />
                 </div>
-                <span className="text-[13px] text-muted">→</span>
+                <span className="text-body-sm text-muted">→</span>
                 <div className="w-48">
                   <Select
                     size="small"
@@ -1050,23 +1050,23 @@ export function SettingsView({
           {storageDraft && (
             <div className="space-y-3 rounded-lg border border-line bg-canvas p-4">
               <div className="flex items-center justify-between gap-3">
-                <h3 className="text-[13px] font-medium text-ink">{storageDraft.id ? '编辑存储' : '添加存储'}</h3>
-                <button type="button" onClick={() => setStorageDraft(null)} className="text-[12px] text-muted hover:text-ink">取消</button>
+                <h3 className="text-body-sm font-medium text-ink">{storageDraft.id ? '编辑存储' : '添加存储'}</h3>
+                <button type="button" onClick={() => setStorageDraft(null)} className="text-label text-muted hover:text-ink">取消</button>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1.5">
-                  <span className="block text-[12px] text-secondary">显示名称</span>
-                  <input value={storageDraft.name} onChange={(event) => setStorageDraft({ ...storageDraft, name: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                  <span className="block text-label text-secondary">显示名称</span>
+                  <input value={storageDraft.name} onChange={(event) => setStorageDraft({ ...storageDraft, name: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                 </label>
                 {storageDraft.kind === 'local' ? (
                   <label className="space-y-1.5">
-                    <span className="block text-[12px] text-secondary">服务器目录</span>
-                    <input value={storageDraft.rootPath ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, rootPath: event.target.value })} placeholder="data/files" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                    <span className="block text-label text-secondary">服务器目录</span>
+                    <input value={storageDraft.rootPath ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, rootPath: event.target.value })} placeholder="data/files" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                   </label>
                 ) : (
                   <>
                     <label className="space-y-1.5 sm:col-span-2">
-                      <span className="block text-[13px] font-medium text-secondary">存储服务预设</span>
+                      <span className="block text-body-sm font-medium text-secondary">存储服务预设</span>
                       <Select
                         value={storagePresetId}
                         onChange={(value) => applyStoragePreset(String(value) as S3StoragePresetId)}
@@ -1075,29 +1075,29 @@ export function SettingsView({
                           ...S3_STORAGE_PRESETS.map((preset) => ({ label: preset.name, value: preset.id })),
                         ]}
                       />
-                      {storagePreset && <span className="block text-[12px] leading-5 text-muted">{storagePreset.guidance}</span>}
+                      {storagePreset && <span className="block text-label leading-5 text-muted">{storagePreset.guidance}</span>}
                     </label>
                     <label className="space-y-1.5">
-                      <span className="block text-[12px] text-secondary">S3 Endpoint</span>
-                      <input value={storageDraft.endpoint ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, endpoint: event.target.value })} placeholder={storagePreset?.endpointPlaceholder ?? 'https://s3.example.com'} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                      <span className="block text-label text-secondary">S3 Endpoint</span>
+                      <input value={storageDraft.endpoint ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, endpoint: event.target.value })} placeholder={storagePreset?.endpointPlaceholder ?? 'https://s3.example.com'} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                     </label>
                     <label className="space-y-1.5">
-                      <span className="block text-[12px] text-secondary">Bucket</span>
-                      <input value={storageDraft.bucket ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, bucket: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                      <span className="block text-label text-secondary">Bucket</span>
+                      <input value={storageDraft.bucket ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, bucket: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                     </label>
                     <label className="space-y-1.5">
-                      <span className="block text-[12px] text-secondary">地域</span>
-                      <input value={storageDraft.region ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, region: event.target.value })} placeholder="us-east-1" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                      <span className="block text-label text-secondary">地域</span>
+                      <input value={storageDraft.region ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, region: event.target.value })} placeholder="us-east-1" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                     </label>
                     <label className="space-y-1.5">
-                      <span className="block text-[12px] text-secondary">Access Key ID</span>
-                      <input type="password" autoComplete="off" value={storageDraft.accessKeyId ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, accessKeyId: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                      <span className="block text-label text-secondary">Access Key ID</span>
+                      <input type="password" autoComplete="off" value={storageDraft.accessKeyId ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, accessKeyId: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                     </label>
                     <label className="space-y-1.5 sm:col-span-2">
-                      <span className="block text-[12px] text-secondary">Secret Access Key</span>
-                      <input type="password" autoComplete="new-password" value={storageDraft.secretAccessKey ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, secretAccessKey: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-[13px] text-ink outline-none focus:border-ink/50" />
+                      <span className="block text-label text-secondary">Secret Access Key</span>
+                      <input type="password" autoComplete="new-password" value={storageDraft.secretAccessKey ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, secretAccessKey: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
                     </label>
-                    <div className="flex items-center gap-2.5 text-[13px] text-secondary sm:col-span-2">
+                    <div className="flex items-center gap-2.5 text-body-sm text-secondary sm:col-span-2">
                       <Switch
                         size="small"
                         value={storageDraft.forcePathStyle ?? true}
@@ -1105,12 +1105,12 @@ export function SettingsView({
                       />
                       <span>使用 Path Style（部分 S3 兼容服务需要）</span>
                     </div>
-                    <p className="text-[11px] leading-5 text-muted sm:col-span-2">
+                    <p className="text-caption leading-5 text-muted sm:col-span-2">
                       配置由 Knowria 服务端使用。访问密钥仅保存于服务端凭据存储，保存后不会再次显示。保存后请先检查连接，再设为默认存储。
                     </p>
                   </>
                 )}
-                <div className="flex items-center gap-2.5 text-[13px] text-secondary sm:col-span-2">
+                <div className="flex items-center gap-2.5 text-body-sm text-secondary sm:col-span-2">
                   <Switch
                     size="small"
                     value={storageDraft.enabled}
@@ -1120,7 +1120,7 @@ export function SettingsView({
                 </div>
               </div>
               <div className="flex justify-end">
-                <button type="button" disabled={storageBusy} onClick={() => void saveStorageDraft()} className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] text-accent-fg disabled:opacity-50">
+                <button type="button" disabled={storageBusy} onClick={() => void saveStorageDraft()} className="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-label text-accent-fg disabled:opacity-50">
                   {storageBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                   保存存储配置
                 </button>

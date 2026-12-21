@@ -39,12 +39,12 @@ export function ThemeWardrobeDialog({
       header={
         <div className="flex items-center gap-2">
           <Sparkles size={18} className="text-brand" />
-          <span className="text-[16px] font-semibold text-ink">主题与玩偶装扮</span>
+          <span className="text-heading-sm font-semibold text-ink">主题与玩偶装扮</span>
         </div>
       }
       footer={
         <div className="flex items-center justify-between">
-          <span className="text-[12.5px] text-muted">
+          <span className="text-body-sm text-muted">
             主题包已模块化，后续可随时扩展更多社区玩偶
           </span>
           <Button theme="primary" onClick={onClose}>
@@ -60,8 +60,8 @@ export function ThemeWardrobeDialog({
         {/* 1. 明暗外观切换 */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-subtle/60 px-4 py-3">
           <div>
-            <div className="text-[14px] font-medium text-ink">外观模式</div>
-            <div className="text-[12.5px] text-muted">
+            <div className="text-body font-medium text-ink">外观模式</div>
+            <div className="text-body-sm text-muted">
               每套玩偶主题都同步适配浅色与深色两套配色
             </div>
           </div>
@@ -70,7 +70,7 @@ export function ThemeWardrobeDialog({
               type="button"
               onClick={() => onSelectThemeMode('light')}
               className={cn(
-                'flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors',
+                'flex h-8 items-center gap-1.5 rounded-lg px-3 text-body-sm transition-colors',
                 theme === 'light'
                   ? 'bg-active font-medium text-brand'
                   : 'text-secondary hover:text-ink',
@@ -83,7 +83,7 @@ export function ThemeWardrobeDialog({
               type="button"
               onClick={() => onSelectThemeMode('dark')}
               className={cn(
-                'flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors',
+                'flex h-8 items-center gap-1.5 rounded-lg px-3 text-body-sm transition-colors',
                 theme === 'dark'
                   ? 'bg-active font-medium text-brand'
                   : 'text-secondary hover:text-ink',
@@ -98,8 +98,8 @@ export function ThemeWardrobeDialog({
         {/* 2. 玩偶主题皮肤画廊 */}
         <div>
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-[14px] font-medium text-ink">选择主题与陪伴玩偶</span>
-            <span className="text-[12.5px] text-muted">
+            <span className="text-body font-medium text-ink">选择主题与陪伴玩偶</span>
+            <span className="text-body-sm text-muted">
               当前：{currentPack.name}
             </span>
           </div>
@@ -115,7 +115,7 @@ export function ThemeWardrobeDialog({
                   className={cn(
                     'relative flex items-center gap-3.5 rounded-2xl border p-3.5 text-left transition-all',
                     isSelected
-                      ? 'border-brand bg-brand-soft/45 shadow-[0_4px_16px_rgba(13,148,136,0.1)]'
+                      ? 'border-brand bg-brand-soft/45 shadow-card'
                       : 'border-line bg-surface hover:border-line-strong hover:bg-subtle/40',
                   )}
                 >
@@ -134,7 +134,7 @@ export function ThemeWardrobeDialog({
                     ) : (
                       <div className="flex flex-col items-center gap-1">
                         <span className="h-5 w-5 rounded-full bg-zinc-900 dark:bg-zinc-200" />
-                        <span className="text-[10px] font-medium text-zinc-500">
+                        <span className="text-micro font-medium text-zinc-500">
                           无挂件
                         </span>
                       </div>
@@ -143,7 +143,7 @@ export function ThemeWardrobeDialog({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[14.5px] font-semibold text-ink">
+                      <span className="truncate text-body-lg font-semibold text-ink">
                         {pack.name}
                       </span>
                       <Tag
@@ -154,7 +154,7 @@ export function ThemeWardrobeDialog({
                         {pack.badge}
                       </Tag>
                     </div>
-                    <p className="mt-1 line-clamp-1 text-[12.5px] text-secondary">
+                    <p className="mt-1 line-clamp-1 text-body-sm text-secondary">
                       {pack.tagline}
                     </p>
                     <div className="mt-2 flex items-center gap-1.5">
@@ -166,7 +166,7 @@ export function ThemeWardrobeDialog({
                         />
                       ))}
                       {pack.hasMascot && (
-                        <span className="ml-1 text-[11.5px] text-muted">
+                        <span className="ml-1 text-label text-muted">
                           玩偶：{pack.mascotName}
                         </span>
                       )}
@@ -188,8 +188,8 @@ export function ThemeWardrobeDialog({
         <div className="space-y-2.5 rounded-2xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-[14px] font-medium text-ink">玩偶挂载位置</div>
-              <div className="text-[12.5px] text-muted">
+              <div className="text-body font-medium text-ink">玩偶挂载位置</div>
+              <div className="text-body-sm text-muted">
                 按个人习惯自由组合开启或隐藏各个挂载点
               </div>
             </div>
@@ -203,10 +203,10 @@ export function ThemeWardrobeDialog({
           <div className="divide-y divide-line pt-1">
             <div className="flex items-center justify-between gap-4 py-2.5">
               <div>
-                <div className="text-[13.5px] font-medium text-ink">
+                <div className="text-body font-medium text-ink">
                   输入框上沿趴件
                 </div>
-                <div className="text-[12px] text-muted">
+                <div className="text-label text-muted">
                   玩偶趴在对话框边框上，打字、AI 思考与点击时实时变表情
                 </div>
               </div>
@@ -219,10 +219,10 @@ export function ThemeWardrobeDialog({
 
             <div className="flex items-center justify-between gap-4 py-2.5">
               <div>
-                <div className="text-[13.5px] font-medium text-ink">
+                <div className="text-body font-medium text-ink">
                   侧边栏摇晃吊坠
                 </div>
-                <div className="text-[12px] text-muted">
+                <div className="text-label text-muted">
                   挂在左侧导航栏下方轻轻晃动，点击可随时打开主题衣橱换装
                 </div>
               </div>
@@ -235,10 +235,10 @@ export function ThemeWardrobeDialog({
 
             <div className="flex items-center justify-between gap-4 py-2.5">
               <div>
-                <div className="text-[13.5px] font-medium text-ink">
+                <div className="text-body font-medium text-ink">
                   右下角陪伴桌宠
                 </div>
-                <div className="text-[12px] text-muted">
+                <div className="text-label text-muted">
                   宽屏下在右下角静静陪伴，后台任务运行或点击时冒泡互动
                 </div>
               </div>

@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { handleSharedKnowledgeRoute } from './routes/shared-knowledge.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { loadEnvConfig } from './env.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -203,6 +204,10 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
         audience: config.identity.audience,
       });
       return;
+    }
+    if (requestUrl.pathname.startsWith('/api/shared/knowledge-bases/')) {
+      const handled = await handleSharedKnowledgeRoute(request, response, requestUrl.pathname);
+      if (handled) return;
     }
     if (rendererRoot && !requestUrl.pathname.startsWith('/api')) {
       await serveRendererFile(request, response, requestUrl.pathname, rendererRoot);

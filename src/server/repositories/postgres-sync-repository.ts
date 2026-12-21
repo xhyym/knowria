@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import type { PostgresDrizzleDatabase } from '../database/postgres-drizzle.ts';
 import {
-  chunksFts, documentChunks, documents, knowledgeBases, messages, notes,
+  chunksFts, documentChunks, documents, knowledgeBasePermissions, knowledgeBases, messages, notes,
   storageCleanupTasks, storageObjects, syncChanges, syncConflicts, syncEntityVersions,
   syncRemoteReceipts, threads, users, workspaceMembers, workspaces,
 } from '../database/schema/postgres.ts';
@@ -13,6 +13,7 @@ import type {
 } from '../sync/types.ts';
 import type { SyncRepository } from './sync-repository.ts';
 import { appendPostgresSyncChange } from './postgres-sync-change.ts';
+import { createKnowledgeBasePermissionEntityId } from '../sync/knowledge-base-permission.ts';
 
 type PostgresTransaction = Parameters<Parameters<PostgresDrizzleDatabase['transaction']>[0]>[0];
 type Queryable = PostgresTransaction | PostgresDrizzleDatabase;
@@ -186,11 +187,23 @@ async function applyEntityState(transaction: PostgresTransaction, change: SyncCh
       case 'workspace-member': {
         const prefix = `${change.workspaceId}:`;
         if (!change.entityId.startsWith(prefix)) throw new SyncApplicationError(`同步成员 ID 与工作区不匹配：${change.entityId}`);
+        const userId = change.entityId.slice(prefix.length);
+        const permissions = await transaction.select({ knowledgeBaseId: knowledgeBasePermissions.knowledgeBaseId })
+          .from(knowledgeBasePermissions).innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeBasePermissions.knowledgeBaseId))
+          .where(and(eq(knowledgeBases.workspaceId, change.workspaceId), eq(knowledgeBasePermissions.userId, userId)));
+        for (const permission of permissions) {
+          await transaction.delete(knowledgeBasePermissions).where(and(
+            eq(knowledgeBasePermissions.knowledgeBaseId, permission.knowledgeBaseId),
+            eq(knowledgeBasePermissions.userId, userId),
+          ));
+        }
         await transaction.delete(workspaceMembers).where(and(
-          eq(workspaceMembers.workspaceId, change.workspaceId), eq(workspaceMembers.userId, change.entityId.slice(prefix.length)),
+          eq(workspaceMembers.workspaceId, change.workspaceId), eq(workspaceMembers.userId, userId),
         ));
         return;
       }
+      case 'knowledge-base-permission':
+        throw new SyncApplicationError('知识库权限恢复继承必须通过 inherit 快照同步');
       case 'knowledge-base': {
         const [knowledgeBase] = await transaction.select({ workspaceId: knowledgeBases.workspaceId }).from(knowledgeBases)
           .where(eq(knowledgeBases.id, change.entityId)).limit(1);
@@ -303,6 +316,38 @@ async function applyEntityState(transaction: PostgresTransaction, change: SyncCh
       });
       return;
     }
+    case 'knowledge-base-permission': {
+      const id = requireText(snapshot, 'id', change);
+      const knowledgeBaseId = requireText(snapshot, 'knowledgeBaseId', change);
+      const userId = requireText(snapshot, 'userId', change);
+      const permission = requireText(snapshot, 'permission', change);
+      if (id !== change.entityId || snapshot.workspaceId !== change.workspaceId
+        || id !== createKnowledgeBasePermissionEntityId(knowledgeBaseId, userId)
+        || !['viewer', 'editor', 'blocked', 'inherit'].includes(permission)) {
+        throw new SyncApplicationError(`同步知识库成员权限快照无效：${change.entityId}`);
+      }
+      const [knowledgeBase] = await transaction.select({ workspaceId: knowledgeBases.workspaceId })
+        .from(knowledgeBases).where(eq(knowledgeBases.id, knowledgeBaseId)).limit(1);
+      if (knowledgeBase?.workspaceId !== change.workspaceId) throw new SyncApplicationError(`同步权限所属知识库尚未创建或不属于当前工作区：${knowledgeBaseId}`);
+      if (permission === 'inherit') {
+        await transaction.delete(knowledgeBasePermissions).where(and(
+          eq(knowledgeBasePermissions.knowledgeBaseId, knowledgeBaseId),
+          eq(knowledgeBasePermissions.userId, userId),
+        ));
+        return;
+      }
+      const [membership] = await transaction.select({ userId: workspaceMembers.userId }).from(workspaceMembers).where(and(
+        eq(workspaceMembers.workspaceId, change.workspaceId), eq(workspaceMembers.userId, userId),
+      )).limit(1);
+      if (!membership) throw new SyncApplicationError(`同步权限目标用户不是当前工作区成员：${userId}`);
+      await transaction.insert(knowledgeBasePermissions).values({
+        knowledgeBaseId, userId, permission, updatedAt: requireText(snapshot, 'updatedAt', change),
+      }).onConflictDoUpdate({
+        target: [knowledgeBasePermissions.knowledgeBaseId, knowledgeBasePermissions.userId],
+        set: { permission, updatedAt: requireText(snapshot, 'updatedAt', change) },
+      });
+      return;
+    }
     case 'document': {
       const id = requireText(snapshot, 'id', change);
       const object = requireRecord(snapshot.object, `同步文档快照缺少对象校验信息：${id}`);
@@ -318,8 +363,24 @@ async function applyEntityState(transaction: PostgresTransaction, change: SyncCh
       }
       await transaction.update(documents).set({
         title: requireText(snapshot, 'title', change), sourceType: requireText(snapshot, 'sourceType', change),
+        sourceUrl: typeof snapshot.sourceUrl === 'string' ? snapshot.sourceUrl : null,
         mimeType: requireText(snapshot, 'mimeType', change), sizeBytes: Number(snapshot.sizeBytes), updatedAt: requireText(snapshot, 'updatedAt', change),
+        chunkerVersion: snapshot.chunkerVersion === null
+          ? null
+          : typeof snapshot.chunkerVersion === 'string' ? snapshot.chunkerVersion : document.chunkerVersion,
       }).where(eq(documents.id, id));
+      if (Array.isArray(snapshot.enabledChunks)) {
+        const chunks = await transaction.select({ id: documentChunks.id, chunkIndex: documentChunks.chunkIndex })
+          .from(documentChunks).where(eq(documentChunks.documentId, id));
+        const enabledByIndex = new Map<number, boolean>();
+        for (const [chunkIndex, enabled] of snapshot.enabledChunks.entries()) {
+          if (typeof enabled === 'boolean') enabledByIndex.set(chunkIndex, enabled);
+        }
+        for (const chunk of chunks) {
+          const enabled = enabledByIndex.get(chunk.chunkIndex);
+          if (enabled !== undefined) await transaction.update(documentChunks).set({ enabled: enabled ? 1 : 0 }).where(eq(documentChunks.id, chunk.id));
+        }
+      }
       return;
     }
     case 'note': {

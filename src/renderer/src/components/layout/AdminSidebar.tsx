@@ -93,7 +93,7 @@ export function AdminSidebar({
   ];
 
   return (
-    <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
+    <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col border-r border-line bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
       {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
 
       {/* 顶部：返回前台工作台 */}
@@ -106,7 +106,7 @@ export function AdminSidebar({
         <button
           type="button"
           onClick={onBackToWorkspace}
-          className="no-drag flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-[14px] font-medium text-ink transition-colors hover:bg-hover"
+          className="no-drag flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2.5 py-1.5 text-body font-medium text-ink transition-colors hover:bg-hover"
         >
           <ArrowLeft size={16} strokeWidth={1.9} className="shrink-0 text-secondary" />
           <span className="truncate">返回工作台</span>
@@ -128,8 +128,8 @@ export function AdminSidebar({
       {/* 管理后台标识条 */}
       <div className="px-4 pt-1 pb-3">
         <div className="rounded-xl border border-line bg-surface px-3 py-2">
-          <div className="text-[13px] font-semibold text-ink">Knowria 管理后台</div>
-          <div className="mt-0.5 text-[11.5px] text-muted">
+          <div className="text-body-sm font-semibold text-ink">Knowria 管理后台</div>
+          <div className="mt-0.5 text-label text-muted">
             {canManageInstance ? '实例管理员 · 私有化与运维' : '工作区运维视图'}
           </div>
         </div>
@@ -145,7 +145,7 @@ export function AdminSidebar({
 
           return (
             <div key={group.label}>
-              <div className="px-3 pb-1.5 text-[11.5px] font-medium text-muted">
+              <div className="px-3 pb-1.5 text-label font-medium text-muted">
                 {group.label}
               </div>
               <div className="space-y-0.5">
@@ -158,16 +158,16 @@ export function AdminSidebar({
                       type="button"
                       onClick={() => onSelectAdminSection(item.id)}
                       className={cn(
-                        'flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[13.5px] transition-colors',
+                        'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
                         isActive
                           ? 'bg-active font-medium text-ink'
                           : 'text-secondary hover:bg-hover hover:text-ink',
                       )}
                     >
-                      <Icon size={15.5} strokeWidth={1.8} />
+                      <Icon size={15.5} strokeWidth={1.75} />
                       <span className="truncate">{item.label}</span>
                       {item.badge !== undefined && (
-                        <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-[11px] tabular-nums text-secondary">
+                        <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption tabular-nums text-secondary">
                           {item.badge}
                         </span>
                       )}
@@ -182,7 +182,7 @@ export function AdminSidebar({
 
       {/* 底部：浅/深色切换 */}
       <div className="flex items-center justify-between border-t border-line px-4 py-2.5">
-        <span className="text-[12px] text-muted">路由：/admin</span>
+        <span className="text-label text-muted">路由：/admin</span>
         <Tooltip content={theme === 'dark' ? '切换浅色模式' : '切换深色模式'} placement="top">
           <Button
             variant="text"
