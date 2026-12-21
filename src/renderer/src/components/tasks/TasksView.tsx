@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Alert, Button, Progress, Tag } from 'tdesign-react';
+import { AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
 import { confirmAction } from '../ui/ConfirmDialogHost';
 import { api } from '../../lib/api';
 import type { BackgroundTask, BackgroundTaskType } from '../../types/workspace';
@@ -23,6 +24,13 @@ const TASK_LABELS: Record<BackgroundTaskType, string> = {
   'knowledge-base-reindex': '重建索引',
   'legacy-source-migration': '正文迁移',
   'storage-migration': '存储迁移',
+};
+
+const TASK_ICON_KINDS: Record<BackgroundTaskType, AdminIconKind> = {
+  'document-import': 'import',
+  'knowledge-base-reindex': 'reindex',
+  'legacy-source-migration': 'migrate',
+  'storage-migration': 'storage',
 };
 
 function formatDate(value: string): string {
@@ -147,12 +155,15 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-5 sm:px-8">
-        <div>
-          <h1 className="text-heading font-semibold text-ink">任务中心</h1>
-          <p className="mt-1 text-body text-secondary">
-            文件导入、知识库重建索引与文件迁移都在后台持久化执行，重启后可自动恢复。
-          </p>
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-5">
+        <div className="flex items-center gap-3">
+          <AdminModuleIcon kind="tasks" size={40} />
+          <div>
+            <h1 className="text-heading font-semibold text-ink">任务中心</h1>
+            <p className="mt-0.5 text-body text-secondary">
+              文件导入、知识库重建索引与文件迁移都在后台持久化执行，重启后可自动恢复。
+            </p>
+          </div>
         </div>
         <Button
           variant="outline"
@@ -190,9 +201,7 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
 
           {visibleTasks.length === 0 && !isLoading ? (
             <div className="flex min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-line-strong bg-surface px-6 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-subtle text-secondary">
-                <Clock3 size={22} />
-              </span>
+              <AdminModuleIcon kind="tasks" size={48} />
               <h2 className="mt-4 text-body-lg font-medium text-ink">暂无后台任务</h2>
               <p className="mt-1.5 max-w-[380px] text-body text-muted">
                 导入文档、重建索引或迁移文件时，实时进度与重试记录会出现在这里。
@@ -219,9 +228,12 @@ export function TasksView({ canWrite, canManageInstance }: TasksViewProps) {
                   return (
                     <li key={task.id} className="px-5 py-4">
                       <div className="flex flex-wrap items-start gap-3.5">
-                        <span className="mt-0.5">
-                          <TaskStatusIcon task={task} />
-                        </span>
+                        <div className="relative mt-0.5 shrink-0">
+                          <AdminModuleIcon kind={TASK_ICON_KINDS[task.type]} size={36} />
+                          <span className="absolute -right-1 -bottom-1 flex h-4.5 w-4.5 items-center justify-center rounded-full border border-surface bg-surface">
+                            <TaskStatusIcon task={task} />
+                          </span>
+                        </div>
                         <div className="min-w-[200px] flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h2 className="text-body-lg font-medium text-ink">

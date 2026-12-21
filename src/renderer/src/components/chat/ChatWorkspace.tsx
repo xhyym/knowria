@@ -8,12 +8,10 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  FileSearch,
-  FileText,
-  GitCompare,
-  ListChecks,
+  Download,
   Loader2,
   Paperclip,
+  Pencil,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -23,22 +21,29 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { Button, Tag } from 'tdesign-react';
+import { Button, MessagePlugin } from 'tdesign-react';
+import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { ThemePackId } from '../../themes/types';
 import type {
   ChatMessage,
   CitationItem,
   ComposerAttachment,
+  DocumentChunk,
+  HarnessMessageTrace,
   HarnessTaskMode,
   HarnessToolConfirmationRequest,
   KnowledgeBase,
+  KnowledgeDocument,
   RemoteModelInfo,
 } from '../../types/workspace';
+import { AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
 import { KnowledgeBaseIcon } from '../icons/KnowledgeBaseIcon';
+import { DocumentPreviewModal, type DocumentPreviewTab } from '../knowledge/DocumentPreviewModal';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ChatComposer, readComposerFiles } from './ChatComposer';
 import { CitationDrawer } from './CitationDrawer';
+import { HarnessTraceCard } from './HarnessTraceCard';
 
 interface ChatWorkspaceProps {
   messages: ChatMessage[];
@@ -48,8 +53,6 @@ interface ChatWorkspaceProps {
   attachments: ComposerAttachment[];
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
-  ragOnly: boolean;
-  enableThinking: boolean;
   taskMode: HarnessTaskMode;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
@@ -57,10 +60,9 @@ interface ChatWorkspaceProps {
   isCitationDrawerOpen: boolean;
   activeCitationIndex: number | null;
   pendingConfirmation: HarnessToolConfirmationRequest | null;
+  messageTraces?: Record<string, HarnessMessageTrace>;
   onDraftChange: (value: string) => void;
   onSelectKnowledgeBase: (kbId: string | null) => void;
-  onToggleRagOnly: () => void;
-  onToggleThinking: () => void;
   onSelectTaskMode: (mode: HarnessTaskMode) => void;
   onSelectModel: (modelId: string) => void;
   onAddAttachments: (files: ComposerAttachment[]) => void;
@@ -85,7 +87,7 @@ interface ChatWorkspaceProps {
 }
 
 const SCENARIO_CHIPS: Array<{
-  icon: typeof FileText;
+  iconKind: AdminIconKind;
   label: string;
   desc: string;
   prompt: string;
@@ -93,14 +95,14 @@ const SCENARIO_CHIPS: Array<{
   autoMountKb?: boolean;
 }> = [
   {
-    icon: FileText,
+    iconKind: 'notes',
     label: '精读总结重点',
     desc: '提炼核心结论并自动标注原文出处',
     prompt: '请帮我精读当前资料，提炼出最核心的 3~5 个结论并标注来源。',
     mode: 'summary',
   },
   {
-    icon: FileSearch,
+    iconKind: 'knowledge',
     label: '知识库找答案',
     desc: '跨文档混合检索，直达关键片段',
     prompt: '请结合我的知识库梳理相关资料，并用通俗的语言回答。',
@@ -108,14 +110,14 @@ const SCENARIO_CHIPS: Array<{
     autoMountKb: true,
   },
   {
-    icon: GitCompare,
+    iconKind: 'harness',
     label: '对比方案优缺点',
     desc: '多维度横向拆解选型与适用场景',
     prompt: '请对比资料中提到的不同方案，列出各自的优缺点和适用场景。',
     mode: 'research',
   },
   {
-    icon: ListChecks,
+    iconKind: 'tasks',
     label: '整理行动清单',
     desc: '拆解为按优先级排序的执行步骤',
     prompt: '请把这些内容拆解成一份按优先级排序、可直接执行的行动清单。',
@@ -231,8 +233,6 @@ export function ChatWorkspace({
   attachments,
   knowledgeBases,
   selectedKnowledgeBaseId,
-  ragOnly,
-  enableThinking,
   taskMode,
   availableModels,
   selectedModel,
@@ -240,10 +240,9 @@ export function ChatWorkspace({
   isCitationDrawerOpen,
   activeCitationIndex,
   pendingConfirmation,
+  messageTraces,
   onDraftChange,
   onSelectKnowledgeBase,
-  onToggleRagOnly,
-  onToggleThinking,
   onSelectTaskMode,
   onSelectModel,
   onAddAttachments,
@@ -286,6 +285,115 @@ export function ChatWorkspace({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const speechControllerRef = useRef<AbortController | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+
+  // 用户消息内联编辑重发
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState('');
+
+  // 从引用抽屉直连打开多格式文档预览弹窗
+  const [previewDoc, setPreviewDoc] = useState<KnowledgeDocument | null>(null);
+  const [previewTab, setPreviewTab] = useState<DocumentPreviewTab>('preview');
+  const [previewReaderContent, setPreviewReaderContent] = useState('');
+  const [previewReaderLoading, setPreviewReaderLoading] = useState(false);
+  const [previewReaderError, setPreviewReaderError] = useState<string | null>(null);
+  const [previewChunks, setPreviewChunks] = useState<DocumentChunk[]>([]);
+  const [previewChunksLoading, setPreviewChunksLoading] = useState(false);
+  const [previewHighlightChunkIndex, setPreviewHighlightChunkIndex] = useState<number | null>(null);
+
+  const loadPreviewReader = async (docId: string) => {
+    setPreviewReaderLoading(true);
+    setPreviewReaderError(null);
+    try {
+      const res = await api.readDocument(docId);
+      setPreviewDoc(res.document);
+      setPreviewReaderContent(res.content ?? '');
+    } catch (error) {
+      setPreviewReaderError(error instanceof Error ? error.message : '读取文档正文失败');
+    } finally {
+      setPreviewReaderLoading(false);
+    }
+  };
+
+  const handleOpenCitationPreview = async (citation: CitationItem) => {
+    setPreviewTab('preview');
+    setPreviewHighlightChunkIndex(citation.chunkIndex);
+    setPreviewReaderContent('');
+    setPreviewReaderError(null);
+    setPreviewChunks([]);
+    // 先放一个轻量占位文档以便弹窗瞬时打开，随后用完整 DocumentReaderResult 替换
+    setPreviewDoc({
+      id: citation.documentId,
+      knowledgeBaseId: citation.knowledgeBaseId,
+      title: citation.documentTitle,
+      sourceType: 'file',
+      mimeType: 'application/octet-stream',
+      sizeBytes: 0,
+      status: 'ready',
+      chunkCount: 0,
+      folderPath: '',
+      tags: [],
+      summary: '',
+      keywords: [],
+      createdAt: '',
+      updatedAt: '',
+    });
+    setPreviewChunksLoading(true);
+    void api
+      .listDocumentChunks(citation.documentId)
+      .then((chunks) => setPreviewChunks(chunks))
+      .catch(() => setPreviewChunks([]))
+      .finally(() => setPreviewChunksLoading(false));
+    await loadPreviewReader(citation.documentId);
+  };
+
+  const handleDownloadPreviewDoc = async (doc: KnowledgeDocument) => {
+    try {
+      const blob = await api.downloadDocumentSource(doc.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = doc.title;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      void MessagePlugin.error({
+        content: error instanceof Error ? error.message : '下载原件失败',
+        duration: 4000,
+      });
+    }
+  };
+
+  const handleExportConversationMarkdown = () => {
+    if (messages.length === 0) return;
+    const lines: string[] = ['# Knowria 对话记录', ''];
+    for (const msg of messages) {
+      if (msg.role === 'user') {
+        lines.push(`## 提问\n\n${msg.content}\n`);
+      } else {
+        lines.push(`## 回答${msg.model ? `（${msg.model}）` : ''}\n\n${msg.content}\n`);
+        if (msg.citations && msg.citations.length > 0) {
+          lines.push('**参考来源：**');
+          for (const cit of msg.citations) {
+            lines.push(`- [${cit.index}] ${cit.documentTitle}（片段 #${cit.chunkIndex + 1}）`);
+          }
+          lines.push('');
+        }
+      }
+      lines.push('---\n');
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `knowria-chat-${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void MessagePlugin.success({ content: '已导出对话为 Markdown', duration: 2200 });
+  };
 
   const selectedKb =
     knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId) ?? null;
@@ -528,16 +636,12 @@ export function ChatWorkspace({
               attachments={attachments}
               knowledgeBases={knowledgeBases}
               selectedKnowledgeBaseId={selectedKnowledgeBaseId}
-              ragOnly={ragOnly}
-              enableThinking={enableThinking}
               taskMode={taskMode}
               availableModels={availableModels}
               selectedModel={selectedModel}
               externalFeedback={dropFeedback}
               onChange={onDraftChange}
               onSelectKnowledgeBase={onSelectKnowledgeBase}
-              onToggleRagOnly={onToggleRagOnly}
-              onToggleThinking={onToggleThinking}
               onSelectTaskMode={onSelectTaskMode}
               onSelectModel={onSelectModel}
               onAddAttachments={onAddAttachments}
@@ -602,31 +706,30 @@ export function ChatWorkspace({
           {/* 4 张 Notion / Apple 风格极简场景快捷卡片 */}
           {canWrite && (
             <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {SCENARIO_CHIPS.map((chip) => {
-                const Icon = chip.icon;
-                return (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    onClick={() => handleScenarioClick(chip)}
-                    className="group flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-left transition-colors hover:border-line-strong hover:bg-hover/60"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-subtle text-secondary transition-colors group-hover:text-ink">
-                      <Icon size={16} strokeWidth={1.75} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-body font-medium text-ink">{chip.label}</span>
-                        <ArrowUpRight
-                          size={13.5}
-                          className="shrink-0 text-muted opacity-0 transition-all group-hover:opacity-100"
-                        />
-                      </div>
-                      <p className="mt-0.5 truncate text-label text-muted">{chip.desc}</p>
+              {SCENARIO_CHIPS.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() => handleScenarioClick(chip)}
+                  className="group flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-left transition-colors hover:border-line-strong hover:bg-hover/60"
+                >
+                  <AdminModuleIcon
+                    kind={chip.iconKind}
+                    size={34}
+                    className="transition-transform duration-150 group-hover:scale-105"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-body font-medium text-ink">{chip.label}</span>
+                      <ArrowUpRight
+                        size={13.5}
+                        className="shrink-0 text-muted opacity-0 transition-all group-hover:opacity-100"
+                      />
                     </div>
-                  </button>
-                );
-              })}
+                    <p className="mt-0.5 truncate text-label text-muted">{chip.desc}</p>
+                  </div>
+                </button>
+              ))}
             </div>
           )}
         </motion.div>
@@ -646,6 +749,30 @@ export function ChatWorkspace({
       {dropOverlay}
 
       <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* 顶部轻量操作条（导出 Markdown） */}
+        <div className="flex shrink-0 items-center justify-between border-b border-line/60 bg-canvas px-5 py-2 sm:px-8">
+          <div className="flex items-center gap-2 text-caption text-muted">
+            {selectedKb ? (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-subtle px-2 py-0.5 text-micro font-medium text-ink">
+                <BookOpen size={11.5} className="text-secondary" />
+                <span>{selectedKb.name}</span>
+              </span>
+            ) : (
+              <span>工作区对话</span>
+            )}
+            <span>·</span>
+            <span className="tabular-nums">{messages.length} 条消息</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportConversationMarkdown}
+            className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-caption text-secondary transition-colors hover:border-line-strong hover:text-ink"
+          >
+            <Download size={12.5} />
+            <span>导出对话</span>
+          </button>
+        </div>
+
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
@@ -660,39 +787,96 @@ export function ChatWorkspace({
               const isActivelyThinking =
                 isStreamingCurrent && Boolean(message.reasoning) && !message.content;
               const citationCount = message.citations?.length ?? 0;
+              const messageTrace = messageTraces?.[message.id];
 
               if (message.role === 'user') {
+                const isEditingThis = editingMessageId === message.id;
                 return (
-                  <div key={message.id} className="flex justify-end">
-                    <div className="max-w-[82%] space-y-2">
+                  <div key={message.id} className="group/user flex justify-end">
+                    <div className={cn('space-y-2', isEditingThis ? 'w-full max-w-[88%]' : 'max-w-[82%]')}>
                       {(message.knowledgeBaseName ||
                         (message.attachments && message.attachments.length > 0)) && (
                         <div className="flex flex-wrap justify-end gap-1.5">
                           {message.knowledgeBaseName && (
-                            <Tag
-                              size="small"
-                              theme="primary"
-                              variant="light"
-                              icon={<BookOpen size={11} />}
-                            >
-                              {message.knowledgeBaseName}
-                            </Tag>
+                            <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-micro font-medium text-secondary">
+                              <BookOpen size={11} />
+                              <span>{message.knowledgeBaseName}</span>
+                            </span>
                           )}
                           {message.attachments?.map((fileName, index) => (
-                            <Tag
+                            <span
                               key={`${fileName}-${index}`}
-                              size="small"
-                              variant="light"
-                              icon={<Paperclip size={11} />}
+                              className="inline-flex items-center gap-1 rounded-md border border-line bg-subtle px-2 py-0.5 text-micro text-secondary"
                             >
-                              {fileName}
-                            </Tag>
+                              <Paperclip size={11} />
+                              <span>{fileName}</span>
+                            </span>
                           ))}
                         </div>
                       )}
-                      <div className="rounded-2xl rounded-br-sm bg-user-bubble px-4 py-3 text-body-lg leading-relaxed whitespace-pre-wrap text-ink">
-                        {message.content}
-                      </div>
+                      {isEditingThis ? (
+                        <div className="rounded-2xl border border-line-strong bg-surface p-3 shadow-sm">
+                          <textarea
+                            autoFocus
+                            rows={Math.max(2, Math.min(8, Math.ceil(editingDraft.length / 44)))}
+                            value={editingDraft}
+                            onChange={(event) => setEditingDraft(event.target.value)}
+                            onKeyDown={(event) => {
+                              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && editingDraft.trim()) {
+                                event.preventDefault();
+                                const nextText = editingDraft.trim();
+                                setEditingMessageId(null);
+                                onSubmit(nextText);
+                              } else if (event.key === 'Escape') {
+                                setEditingMessageId(null);
+                              }
+                            }}
+                            className="w-full resize-y bg-transparent text-body leading-relaxed text-ink outline-none"
+                          />
+                          <div className="mt-2 flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingMessageId(null)}
+                              className="inline-flex h-7 items-center rounded-lg px-2.5 text-caption text-secondary hover:bg-hover hover:text-ink"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!editingDraft.trim() || isStreaming}
+                              onClick={() => {
+                                const nextText = editingDraft.trim();
+                                if (!nextText) return;
+                                setEditingMessageId(null);
+                                onSubmit(nextText);
+                              }}
+                              className="inline-flex h-7 items-center rounded-lg bg-accent px-3 text-caption font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-45"
+                            >
+                              重新发送
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-start justify-end gap-1.5">
+                          {canWrite && !isStreaming && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMessageId(message.id);
+                                setEditingDraft(message.content);
+                              }}
+                              title="编辑并重新发送"
+                              aria-label="编辑并重新发送"
+                              className="mt-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted opacity-0 transition-opacity hover:bg-hover hover:text-ink group-hover/user:opacity-100"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          )}
+                          <div className="rounded-2xl rounded-br-sm bg-user-bubble px-4 py-3 text-body-lg leading-relaxed whitespace-pre-wrap text-ink">
+                            {message.content}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -707,7 +891,12 @@ export function ChatWorkspace({
                   />
 
                   <div className="min-w-0 flex-1">
-                    {/* 顶部动态过程状态胶囊（检索中 / 思考中 / 已参考来源） */}
+                    {/* Harness 实时可折叠执行轨迹卡片（检索 / 工具调用 / 模型路由 / 引用校验） */}
+                    {messageTrace && messageTrace.steps.length > 0 && (
+                      <HarnessTraceCard trace={messageTrace} isStreaming={isStreamingCurrent} />
+                    )}
+
+                    {/* 深度思考折叠块 / 已参考来源胶囊 */}
                     {message.reasoning ? (
                       <ReasoningBlock
                         reasoning={message.reasoning}
@@ -733,11 +922,11 @@ export function ChatWorkspace({
                               message.citations?.[0]?.index ?? 1,
                             )
                           }
-                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle/70 px-3 py-1 text-body-sm text-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-caption text-secondary transition-colors hover:border-line-strong hover:text-ink"
                         >
-                          <BookOpen size={13} className="text-brand" />
+                          <BookOpen size={12.5} className="text-secondary" />
                           <span>已参考 {citationCount} 处原文片段</span>
-                          <ChevronRight size={13} />
+                          <ChevronRight size={12.5} />
                         </button>
                       </div>
                     ) : null}
@@ -752,8 +941,8 @@ export function ChatWorkspace({
                         }
                       />
                     ) : isStreamingCurrent && !message.reasoning ? (
-                      <div className="inline-flex items-center gap-2 rounded-full bg-subtle/80 px-3.5 py-1.5 text-body text-secondary">
-                        <Loader2 size={14} className="animate-spin text-brand" />
+                      <div className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2 text-body-sm text-secondary">
+                        <Loader2 size={14} className="animate-spin text-ink" />
                         <span>
                           {selectedKb
                             ? `正在翻阅「${selectedKb.name}」并组织回答…`
@@ -764,7 +953,7 @@ export function ChatWorkspace({
 
                     {/* 底部紧凑参考来源胶囊 */}
                     {citationCount > 0 && message.content && (
-                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <div className="mt-4 flex flex-wrap items-center gap-1.5">
                         {message.citations?.map((citation) => (
                           <button
                             key={`${message.id}-cit-${citation.index}`}
@@ -772,9 +961,9 @@ export function ChatWorkspace({
                             onClick={() =>
                               onInspectCitation(message.citations ?? [], citation.index)
                             }
-                            className="inline-flex max-w-[260px] items-center gap-2 rounded-xl border border-line bg-subtle/60 px-2.5 py-1.5 text-body-sm text-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand"
+                            className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-caption text-secondary transition-colors hover:border-line-strong hover:text-ink"
                           >
-                            <span className="inline-flex h-4.5 min-w-[18px] shrink-0 items-center justify-center rounded bg-brand text-caption font-semibold text-white">
+                            <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded bg-accent px-1 text-micro font-semibold tabular-nums text-accent-fg">
                               {citation.index}
                             </span>
                             <span className="truncate">{citation.documentTitle}</span>
@@ -783,95 +972,95 @@ export function ChatWorkspace({
                       </div>
                     )}
 
-                    {/* 完整 C 端回答操作栏 */}
+                    {/* 极简统一回答操作栏 */}
                     {message.content && !isStreamingCurrent && (
-                      <div className="mt-3 flex flex-wrap items-center gap-0.5 opacity-80 transition-opacity group-hover:opacity-100">
-                        <Button
-                          variant="text"
-                          size="small"
+                      <div className="mt-3 flex flex-wrap items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
                           onClick={() => void handleCopy(message)}
-                          icon={
-                            copiedId === message.id ? (
-                              <Check size={13.5} className="text-status" />
-                            ) : (
-                              <Copy size={13.5} />
-                            )
-                          }
+                          className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-caption text-secondary transition-colors hover:bg-hover hover:text-ink"
                         >
-                          {copiedId === message.id
-                            ? '已复制'
-                            : copyFailedId === message.id
-                              ? '复制失败'
-                              : '复制'}
-                        </Button>
+                          {copiedId === message.id ? (
+                            <Check size={13} className="text-emerald-600" />
+                          ) : (
+                            <Copy size={13} />
+                          )}
+                          <span>
+                            {copiedId === message.id
+                              ? '已复制'
+                              : copyFailedId === message.id
+                                ? '复制失败'
+                                : '复制'}
+                          </span>
+                        </button>
 
                         {canWrite && onRegenerateMessage && (
-                          <Button
-                            variant="text"
-                            size="small"
+                          <button
+                            type="button"
                             disabled={isStreaming}
                             onClick={() => onRegenerateMessage(messageIdx)}
-                            icon={<RotateCcw size={13.5} />}
+                            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-caption text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-45"
                           >
-                            重新生成
-                          </Button>
+                            <RotateCcw size={13} />
+                            <span>重新生成</span>
+                          </button>
                         )}
 
                         {audioSpeechEnabled && (
-                          <Button
-                            variant="text"
-                            size="small"
+                          <button
+                            type="button"
                             onClick={() => void handleSpeak(message)}
-                            icon={
-                              loadingSpeechMessageId === message.id ? (
-                                <Loader2 size={13.5} className="animate-spin" />
-                              ) : speakingMessageId === message.id ? (
-                                <Square size={12} fill="currentColor" />
-                              ) : (
-                                <Volume2 size={13.5} />
-                              )
-                            }
+                            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-caption text-secondary transition-colors hover:bg-hover hover:text-ink"
                           >
-                            {speechFailedId === message.id
-                              ? '朗读失败'
-                              : loadingSpeechMessageId === message.id
-                                ? '生成语音'
-                                : speakingMessageId === message.id
-                                  ? '停止'
-                                  : '朗读'}
-                          </Button>
+                            {loadingSpeechMessageId === message.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : speakingMessageId === message.id ? (
+                              <Square size={11.5} fill="currentColor" />
+                            ) : (
+                              <Volume2 size={13} />
+                            )}
+                            <span>
+                              {speechFailedId === message.id
+                                ? '朗读失败'
+                                : loadingSpeechMessageId === message.id
+                                  ? '生成语音'
+                                  : speakingMessageId === message.id
+                                    ? '停止'
+                                    : '朗读'}
+                            </span>
+                          </button>
                         )}
 
                         {canWrite && (
-                          <Button
-                            variant="text"
-                            size="small"
+                          <button
+                            type="button"
                             disabled={savingNoteId !== null}
                             onClick={() => void handleSaveNoteClick(message)}
-                            icon={
-                              savedNoteId === message.id ? (
-                                <Check size={13.5} className="text-status" />
-                              ) : savingNoteId === message.id ? (
-                                <Loader2 size={13.5} className="animate-spin" />
-                              ) : (
-                                <BookmarkPlus size={13.5} />
-                              )
-                            }
+                            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-caption text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-45"
                           >
-                            {savedNoteId === message.id
-                              ? '已存为笔记'
-                              : savingNoteId === message.id
-                                ? '保存中'
-                                : noteFailedId === message.id
-                                  ? '保存失败'
-                                  : '存为笔记'}
-                          </Button>
+                            {savedNoteId === message.id ? (
+                              <Check size={13} className="text-emerald-600" />
+                            ) : savingNoteId === message.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <BookmarkPlus size={13} />
+                            )}
+                            <span>
+                              {savedNoteId === message.id
+                                ? '已存为笔记'
+                                : savingNoteId === message.id
+                                  ? '保存中'
+                                  : noteFailedId === message.id
+                                    ? '保存失败'
+                                    : '存为笔记'}
+                            </span>
+                          </button>
                         )}
 
                         {message.model && (
-                          <Tag size="small" variant="light" className="ml-auto">
+                          <span className="ml-auto rounded-md bg-subtle px-2 py-0.5 text-micro text-muted">
                             {message.model}
-                          </Tag>
+                          </span>
                         )}
                       </div>
                     )}
@@ -972,8 +1161,6 @@ export function ChatWorkspace({
                 attachments={attachments}
                 knowledgeBases={knowledgeBases}
                 selectedKnowledgeBaseId={selectedKnowledgeBaseId}
-                ragOnly={ragOnly}
-                enableThinking={enableThinking}
                 taskMode={taskMode}
                 availableModels={availableModels}
                 selectedModel={selectedModel}
@@ -981,8 +1168,6 @@ export function ChatWorkspace({
                 placeholder="继续提问，敲 @ 切换知识库…"
                 onChange={onDraftChange}
                 onSelectKnowledgeBase={onSelectKnowledgeBase}
-                onToggleRagOnly={onToggleRagOnly}
-                onToggleThinking={onToggleThinking}
                 onSelectTaskMode={onSelectTaskMode}
                 onSelectModel={onSelectModel}
                 onAddAttachments={onAddAttachments}
@@ -1013,9 +1198,67 @@ export function ChatWorkspace({
           citations={activeCitations}
           activeIndex={activeCitationIndex}
           onSelectIndex={(index) => onInspectCitation(activeCitations, index)}
+          onPreviewDocument={(citation) => void handleOpenCitationPreview(citation)}
           onClose={onCloseCitationDrawer}
         />
       )}
+
+      {/* 对话引用直连的多格式文档预览弹窗 */}
+      <DocumentPreviewModal
+        document={previewDoc}
+        activeTab={previewTab}
+        onTabChange={setPreviewTab}
+        onClose={() => {
+          setPreviewDoc(null);
+          setPreviewHighlightChunkIndex(null);
+        }}
+        readerContent={previewReaderContent}
+        readerLoading={previewReaderLoading}
+        readerError={previewReaderError}
+        onReloadReader={(docId) => void loadPreviewReader(docId)}
+        onDownloadDocument={(doc) => void handleDownloadPreviewDoc(doc)}
+        canWrite={false}
+        chunksPanel={
+          previewChunksLoading ? (
+            <div role="status" className="flex items-center justify-center gap-2 py-12 text-body-sm text-muted">
+              <Loader2 size={15} className="animate-spin" />
+              <span>正在读取文档切片…</span>
+            </div>
+          ) : previewChunks.length === 0 ? (
+            <p className="py-12 text-center text-body-sm text-muted">暂无可预览的切片。</p>
+          ) : (
+            <div className="space-y-3">
+              {previewChunks.map((chunk) => {
+                const isHighlighted = previewHighlightChunkIndex === chunk.chunkIndex;
+                return (
+                  <div
+                    key={chunk.id}
+                    className={cn(
+                      'rounded-xl border p-4 text-body-sm leading-relaxed text-secondary',
+                      isHighlighted
+                        ? 'border-ink/45 bg-surface shadow-sm ring-1 ring-ink/15'
+                        : 'border-line bg-surface',
+                    )}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between text-caption tabular-nums text-muted">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-ink">切片 #{chunk.chunkIndex + 1}</span>
+                        {isHighlighted && (
+                          <span className="rounded bg-ink/10 px-1.5 py-0.5 text-micro font-medium text-ink">
+                            引用出处
+                          </span>
+                        )}
+                      </div>
+                      <span>约 {chunk.tokenEstimate} tokens</span>
+                    </div>
+                    <div className="whitespace-pre-wrap break-words">{chunk.content}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        }
+      />
     </div>
   );
 }

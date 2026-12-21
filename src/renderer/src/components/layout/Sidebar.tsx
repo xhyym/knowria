@@ -1,13 +1,10 @@
 import {
-  BookOpen,
   ChevronsUpDown,
-  FileText,
-  MessageSquare,
   Moon,
   PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
-  SlidersHorizontal,
   Sun,
   Trash2,
   UsersRound,
@@ -23,6 +20,7 @@ import type {
   WorkspaceRecord,
 } from '../../types/workspace';
 import type { ThemePackId } from '../../themes/types';
+import { AdminMiniIcon, type AdminIconKind } from '../icons/AdminIcons';
 import { SidebarCharmMascot } from '../mascot/MascotMounts';
 
 interface SidebarProps {
@@ -40,6 +38,7 @@ interface SidebarProps {
   themePackId: ThemePackId;
   showSidebarCharm: boolean;
   isStreaming: boolean;
+  onOpen: () => void;
   onClose: () => void;
   onOpenAdmin: () => void;
   onOpenWardrobe: () => void;
@@ -114,6 +113,7 @@ export function Sidebar({
   themePackId,
   showSidebarCharm,
   isStreaming,
+  onOpen,
   onClose,
   onOpenAdmin,
   onOpenWardrobe,
@@ -133,8 +133,149 @@ export function Sidebar({
     workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const threadGroups = useMemo(() => groupThreadsByDate(threads), [threads]);
 
+  const navItems: Array<{
+    id: ActiveSection;
+    label: string;
+    iconKind: AdminIconKind;
+    count?: number;
+  }> = [
+    { id: 'chat', label: '智能对话', iconKind: 'chat-model' },
+    { id: 'knowledge', label: '知识库', iconKind: 'knowledge', count: knowledgeBaseCount },
+    { id: 'notes', label: '笔记', iconKind: 'notes', count: noteCount },
+  ];
+
+  // 收起态：桌面端保留 60px 窄图标轨方便一键切换功能，移动端完全隐藏
   if (!isOpen) {
-    return null;
+    return (
+      <aside className="hidden h-full w-[60px] shrink-0 flex-col items-center border-r border-line bg-sidebar select-none md:flex">
+        {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
+
+        {/* 顶部：品牌图标 + 展开侧边栏 */}
+        <div
+          className={cn(
+            'drag-region flex shrink-0 flex-col items-center gap-1.5 pt-2.5 pb-2',
+            isMacDesktop && 'pt-1',
+          )}
+        >
+          <Tooltip content="展开侧边栏" placement="right">
+            <button
+              type="button"
+              onClick={onOpen}
+              aria-label="展开侧边栏"
+              className="no-drag group relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+            >
+              <img
+                src="/knowria-app-icon.svg"
+                alt="Knowria"
+                className="h-6 w-6 rounded-control transition-opacity group-hover:opacity-0"
+              />
+              <PanelLeftOpen
+                size={17}
+                strokeWidth={1.75}
+                className="absolute text-ink opacity-0 transition-opacity group-hover:opacity-100"
+              />
+            </button>
+          </Tooltip>
+
+          {canWrite && (
+            <Tooltip content="开启新对话" placement="right">
+              <button
+                type="button"
+                onClick={onNewChat}
+                aria-label="开启新对话"
+                className="no-drag flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface text-ink shadow-sm transition-colors hover:bg-hover"
+              >
+                <Plus size={16} strokeWidth={1.9} />
+              </button>
+            </Tooltip>
+          )}
+
+          <Tooltip content={`快速跳转 (${shortcutModifier}K)`} placement="right">
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              aria-label="快速跳转"
+              className="no-drag flex h-9 w-9 items-center justify-center rounded-xl text-secondary transition-colors hover:bg-hover hover:text-ink"
+            >
+              <Search size={16} strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+        </div>
+
+        <div className="my-1.5 h-px w-7 bg-line" />
+
+        {/* 核心三大功能切换轨 */}
+        <nav aria-label="核心工作区快捷切换" className="flex flex-col items-center gap-1.5 py-1">
+          {navItems.map((item) => {
+            const isActive = activeSection === item.id;
+            const tooltipText =
+              item.count && item.count > 0 ? `${item.label} (${item.count})` : item.label;
+            return (
+              <Tooltip key={item.id} content={tooltipText} placement="right">
+                <button
+                  type="button"
+                  onClick={() => onSelectSection(item.id)}
+                  aria-label={item.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    'relative flex h-10 w-10 items-center justify-center rounded-xl transition-all',
+                    isActive
+                      ? 'bg-active shadow-xs ring-1 ring-line-strong'
+                      : 'hover:bg-hover',
+                  )}
+                >
+                  <AdminMiniIcon
+                    kind={item.iconKind}
+                    size={22}
+                    className={cn(
+                      'transition-transform duration-150',
+                      isActive ? 'scale-100 opacity-100' : 'opacity-85 hover:opacity-100',
+                    )}
+                  />
+                </button>
+              </Tooltip>
+            );
+          })}
+        </nav>
+
+        <div className="flex-1" />
+
+        {/* 底部：管理后台 + 浅/深切换 */}
+        <div className="flex flex-col items-center gap-1.5 border-t border-line py-2.5">
+          <Tooltip
+            content={activeTaskCount > 0 ? `管理后台 (${activeTaskCount} 个运行中任务)` : '管理后台'}
+            placement="right"
+          >
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              aria-label="管理后台"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+            >
+              <AdminMiniIcon kind="overview" size={20} />
+              {activeTaskCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-sidebar" />
+              )}
+            </button>
+          </Tooltip>
+
+          <Tooltip content={theme === 'dark' ? '切换浅色模式' : '切换深色模式'} placement="right">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+              className="flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+            >
+              {theme === 'dark' ? (
+                <Sun size={16} strokeWidth={1.8} className="text-amber-400" />
+              ) : (
+                <Moon size={16} strokeWidth={1.8} className="text-indigo-500" />
+              )}
+            </button>
+          </Tooltip>
+        </div>
+      </aside>
+    );
   }
 
   const workspaceDropdownOptions: DropdownOption[] = [
@@ -265,59 +406,39 @@ export function Sidebar({
         </Tooltip>
       </div>
 
-      {/* 前台三大核心导航（统一 Lucide 1.75 线条规范） */}
+      {/* 前台三大核心导航（彩色双色迷你 SVG 徽标） */}
       <nav aria-label="核心工作区" className="space-y-0.5 px-3">
-        <button
-          type="button"
-          onClick={() => onSelectSection('chat')}
-          className={cn(
-            'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
-            activeSection === 'chat'
-              ? 'bg-active font-medium text-ink'
-              : 'text-secondary hover:bg-hover hover:text-ink',
-          )}
-        >
-          <MessageSquare size={16} strokeWidth={1.75} />
-          <span>智能对话</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectSection('knowledge')}
-          className={cn(
-            'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
-            activeSection === 'knowledge'
-              ? 'bg-active font-medium text-ink'
-              : 'text-secondary hover:bg-hover hover:text-ink',
-          )}
-        >
-          <BookOpen size={16} strokeWidth={1.75} />
-          <span>知识库</span>
-          {knowledgeBaseCount > 0 && (
-            <span className="ml-auto text-label tabular-nums text-muted">
-              {knowledgeBaseCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectSection('notes')}
-          className={cn(
-            'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
-            activeSection === 'notes'
-              ? 'bg-active font-medium text-ink'
-              : 'text-secondary hover:bg-hover hover:text-ink',
-          )}
-        >
-          <FileText size={16} strokeWidth={1.75} />
-          <span>笔记</span>
-          {noteCount > 0 && (
-            <span className="ml-auto rounded-full bg-subtle px-2 py-0.5 text-label tabular-nums text-secondary">
-              {noteCount}
-            </span>
-          )}
-        </button>
+        {navItems.map((item) => {
+          const isActive = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectSection(item.id)}
+              className={cn(
+                'group flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-body transition-colors',
+                isActive
+                  ? 'bg-active font-medium text-ink'
+                  : 'text-secondary hover:bg-hover hover:text-ink',
+              )}
+            >
+              <AdminMiniIcon
+                kind={item.iconKind}
+                size={20}
+                className={cn(
+                  'transition-transform duration-150',
+                  isActive ? 'scale-100 opacity-100' : 'opacity-85 group-hover:opacity-100',
+                )}
+              />
+              <span>{item.label}</span>
+              {item.count !== undefined && item.count > 0 && (
+                <span className="ml-auto rounded-full bg-subtle px-2 py-0.5 text-label tabular-nums text-muted">
+                  {item.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       {/* 最近对话列表（按日期分组） */}
@@ -411,12 +532,12 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
+            className="flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
           >
-            <SlidersHorizontal size={15.5} strokeWidth={1.75} />
+            <AdminMiniIcon kind="overview" size={20} />
             <span className="truncate">管理后台</span>
             {activeTaskCount > 0 && (
-              <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption tabular-nums text-secondary">
+              <span className="ml-auto rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
                 {activeTaskCount}
               </span>
             )}
@@ -430,9 +551,9 @@ export function Sidebar({
               aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
               icon={
                 theme === 'dark' ? (
-                  <Sun size={16} strokeWidth={1.8} className="text-secondary" />
+                  <Sun size={16} strokeWidth={1.8} className="text-amber-400" />
                 ) : (
-                  <Moon size={16} strokeWidth={1.8} className="text-secondary" />
+                  <Moon size={16} strokeWidth={1.8} className="text-indigo-500" />
                 )
               }
             />

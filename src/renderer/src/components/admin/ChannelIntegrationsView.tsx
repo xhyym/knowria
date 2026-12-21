@@ -1,7 +1,7 @@
-import { Check, Copy, MessageSquare, ShieldCheck, Webhook } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
-import { Tag } from 'tdesign-react';
 import type { KnowledgeBase } from '../../types/workspace';
+import { AdminModuleIcon } from '../icons/AdminIcons';
 import { DingTalkIcon, FeishuIcon, McpApiIcon, WeComIcon } from '../icons/BrandIcons';
 
 interface ChannelIntegrationsViewProps {
@@ -26,7 +26,7 @@ const CHANNELS: ChannelCardSpec[] = [
     mode: '回调验签 / 自建应用消息',
     capabilities: [
       '私聊与群聊 @机器人问答，附带引用来源标题',
-      '按部门 / 群组绑定指定知识库与防幻觉策略',
+      '按部门 / 群组绑定指定知识库与严格按资料作答策略',
       '配合 OIDC / 企微网页授权实现员工身份免密映射',
     ],
     requiredFields: ['CorpID', 'AgentID', 'Secret', 'Token', 'EncodingAESKey'],
@@ -53,7 +53,7 @@ const CHANNELS: ChannelCardSpec[] = [
     capabilities: [
       '无需公网回调 URL，内网部署直接建立长连接',
       '群内 @机器人查资料并展示命中的文档出处',
-      '支持绑定专属知识库并控制是否仅依据资料作答',
+      '支持绑定专属知识库并按需限制仅依据知识库作答',
     ],
     requiredFields: ['Client ID (AppKey)', 'Client Secret (AppSecret)', 'Card Template ID（可选）'],
     callbackPath: '/api/integrations/dingtalk/stream',
@@ -91,31 +91,42 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-heading font-semibold text-ink">渠道集成中心</h1>
-            <p className="mt-1 text-body text-muted">
-              面向公司私有化部署场景：将 Knowria 知识库接入企业微信、飞书、钉钉或内部系统，员工无需离开日常办公软件即可查资料。
-            </p>
+          <div className="flex items-center gap-3">
+            <AdminModuleIcon kind="channels" size={40} />
+            <div>
+              <h1 className="text-heading font-semibold text-ink">渠道集成中心</h1>
+              <p className="mt-0.5 text-body text-muted">
+                面向公司私有化部署场景：将 Knowria 知识库接入企业微信、飞书、钉钉或内部系统，员工无需离开日常办公软件即可查资料。
+              </p>
+            </div>
           </div>
-          <Tag variant="light" size="medium">
-            当前空间可绑定 {knowledgeBases.length} 个知识库
-          </Tag>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/25 bg-teal-500/10 px-3 py-1 text-body-sm font-medium text-teal-700 dark:text-teal-300">
+            <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
+            <span>当前空间可绑定 {knowledgeBases.length} 个知识库</span>
+          </span>
         </div>
 
         {/* 架构说明条 */}
-        <section className="rounded-xl border border-line bg-surface p-4">
-          <div className="flex flex-wrap items-center gap-6 text-body-sm text-secondary">
-            <div className="flex items-center gap-2">
-              <ShieldCheck size={16} className="text-ink" />
-              <span>所有凭据仅存于私有化服务端加密凭据库</span>
+        <section className="grid gap-3 rounded-xl border border-line bg-surface p-4 md:grid-cols-3">
+          <div className="flex items-center gap-3 rounded-lg bg-canvas/70 px-3 py-2.5">
+            <AdminModuleIcon kind="shield" size={30} />
+            <div>
+              <div className="text-body-sm font-medium text-ink">凭据本地加密托管</div>
+              <div className="text-label text-muted">仅存于私有化服务端安全存储</div>
             </div>
-            <div className="flex items-center gap-2">
-              <MessageSquare size={16} className="text-ink" />
-              <span>统一复用 Knowria 知识库检索、重排与防幻觉策略</span>
+          </div>
+          <div className="flex items-center gap-3 rounded-lg bg-canvas/70 px-3 py-2.5">
+            <AdminModuleIcon kind="chat-model" size={30} />
+            <div>
+              <div className="text-body-sm font-medium text-ink">复用知识库混合检索</div>
+              <div className="text-label text-muted">自动携带原文溯源与重排排序</div>
             </div>
-            <div className="flex items-center gap-2">
-              <Webhook size={16} className="text-ink" />
-              <span>飞书 / 钉钉支持内网长连接，免公网穿透</span>
+          </div>
+          <div className="flex items-center gap-3 rounded-lg bg-canvas/70 px-3 py-2.5">
+            <AdminModuleIcon kind="webhook" size={30} />
+            <div>
+              <div className="text-body-sm font-medium text-ink">内网长连接免公网</div>
+              <div className="text-label text-muted">飞书 / 钉钉原生 Stream 模式</div>
             </div>
           </div>
         </section>
@@ -125,28 +136,28 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
           {CHANNELS.map((channel) => (
             <section
               key={channel.id}
-              className="flex flex-col justify-between rounded-xl border border-line bg-surface p-5"
+              className="flex flex-col justify-between rounded-xl border border-line bg-surface p-5 transition-colors hover:border-line-strong"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      {channel.id === 'wecom' ? (
-                        <WeComIcon size={38} />
-                      ) : channel.id === 'feishu' ? (
-                        <FeishuIcon size={38} />
-                      ) : channel.id === 'dingtalk' ? (
-                        <DingTalkIcon size={38} />
-                      ) : (
-                        <McpApiIcon size={38} />
-                      )}
-                      <div>
-                        <h2 className="text-body-lg font-semibold text-ink">{channel.name}</h2>
-                        <div className="text-label text-muted">{channel.mode}</div>
-                      </div>
+                  <div className="flex items-center gap-3">
+                    {channel.id === 'wecom' ? (
+                      <WeComIcon size={40} />
+                    ) : channel.id === 'feishu' ? (
+                      <FeishuIcon size={40} />
+                    ) : channel.id === 'dingtalk' ? (
+                      <DingTalkIcon size={40} />
+                    ) : (
+                      <McpApiIcon size={40} />
+                    )}
+                    <div>
+                      <h2 className="text-body-lg font-semibold text-ink">{channel.name}</h2>
+                      <div className="text-label text-muted">{channel.mode}</div>
                     </div>
-                  <Tag size="small" variant="outline">
+                  </div>
+                  <span className="shrink-0 rounded-full border border-line-strong bg-subtle px-2.5 py-0.5 text-caption font-medium text-secondary">
                     待接入
-                  </Tag>
+                  </span>
                 </div>
 
                 <p className="mt-3 text-body-sm leading-6 text-secondary">
@@ -156,7 +167,7 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
                 <ul className="mt-3 space-y-1.5 text-body-sm text-muted">
                   {channel.capabilities.map((cap) => (
                     <li key={cap} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-muted" />
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500/70" />
                       <span>{cap}</span>
                     </li>
                   ))}
@@ -186,7 +197,11 @@ export function ChannelIntegrationsView({ knowledgeBases }: ChannelIntegrationsV
                   onClick={() => void handleCopyPath(channel.id, channel.callbackPath)}
                   className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-label text-secondary transition-colors hover:bg-hover hover:text-ink"
                 >
-                  {copiedId === channel.id ? <Check size={12.5} /> : <Copy size={12.5} />}
+                  {copiedId === channel.id ? (
+                    <Check size={12.5} className="text-emerald-600" />
+                  ) : (
+                    <Copy size={12.5} />
+                  )}
                   <span>{copiedId === channel.id ? '已复制' : '复制端点'}</span>
                 </button>
               </div>

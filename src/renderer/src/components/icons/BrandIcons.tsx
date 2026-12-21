@@ -63,21 +63,21 @@ export function DingTalkIcon({ size = 34, className }: BrandIconProps) {
   );
 }
 
-/** OpenAPI / MCP 协议节点图标 */
+/** OpenAPI / MCP 协议节点图标（多彩紫蓝节点） */
 export function McpApiIcon({ size = 34, className }: BrandIconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true" className={cn('shrink-0', className)}>
-      <rect width="36" height="36" rx="9" fill="#F4F4F5" className="dark:fill-zinc-800" />
-      <circle cx="12" cy="18" r="2.7" stroke="#18181B" strokeWidth="1.7" className="dark:stroke-zinc-100" />
-      <circle cx="24" cy="12" r="2.7" stroke="#18181B" strokeWidth="1.7" className="dark:stroke-zinc-100" />
-      <circle cx="24" cy="24" r="2.7" stroke="#18181B" strokeWidth="1.7" className="dark:stroke-zinc-100" />
+      <rect width="36" height="36" rx="9" fill="#EEF2FF" className="dark:fill-[#1D2142]" />
       <path
-        d="M14.4 16.8L21.5 13.2M14.4 19.2L21.5 22.8"
-        stroke="#52525B"
-        strokeWidth="1.7"
+        d="M14.3 16.9L21.7 13.1M14.3 19.1L21.7 22.9"
+        stroke="#818CF8"
+        strokeWidth="2"
         strokeLinecap="round"
-        className="dark:stroke-zinc-400"
       />
+      <circle cx="11.8" cy="18" r="3.4" fill="#4F46E5" />
+      <circle cx="24.2" cy="12" r="3.1" fill="#7C3AED" />
+      <circle cx="24.2" cy="24" r="3.1" fill="#06B6D4" />
+      <circle cx="11.8" cy="18" r="1.2" fill="#FFFFFF" />
     </svg>
   );
 }
@@ -92,7 +92,7 @@ export type ModelProviderBrandId =
   | 'lm-studio'
   | 'custom';
 
-/** 模型厂商精致小标 */
+/** 模型厂商精致矢量图标 */
 export function ModelProviderIcon({
   provider,
   size = 20,
@@ -102,32 +102,75 @@ export function ModelProviderIcon({
   size?: number;
   className?: string;
 }) {
-  const palette: Record<ModelProviderBrandId, { bg: string; fg: string; text: string }> = {
-    openai: { bg: '#18181B', fg: '#FFFFFF', text: 'OA' },
-    deepseek: { bg: '#2563EB', fg: '#FFFFFF', text: 'DS' },
-    dashscope: { bg: '#6366F1', fg: '#FFFFFF', text: '百' },
-    siliconflow: { bg: '#7C3AED', fg: '#FFFFFF', text: 'SF' },
-    openrouter: { bg: '#0F172A', fg: '#FFFFFF', text: 'OR' },
-    ollama: { bg: '#27272A', fg: '#FFFFFF', text: 'OL' },
-    'lm-studio': { bg: '#4338CA', fg: '#FFFFFF', text: 'LM' },
-    custom: { bg: '#52525B', fg: '#FFFFFF', text: 'AI' },
+  const palette: Record<ModelProviderBrandId, { bg: string; fg: string; accent: string }> = {
+    openai: { bg: '#ECFDF5', fg: '#059669', accent: '#10B981' },
+    deepseek: { bg: '#EFF6FF', fg: '#2563EB', accent: '#60A5FA' },
+    dashscope: { bg: '#EEF2FF', fg: '#4F46E5', accent: '#818CF8' },
+    siliconflow: { bg: '#F5F3FF', fg: '#7C3AED', accent: '#A78BFA' },
+    openrouter: { bg: '#F0F9FF', fg: '#0284C7', accent: '#38BDF8' },
+    ollama: { bg: '#FFF7ED', fg: '#EA580C', accent: '#FB923C' },
+    'lm-studio': { bg: '#FDF2F8', fg: '#DB2777', accent: '#F472B6' },
+    custom: { bg: '#F4F4F5', fg: '#52525B', accent: '#A1A1AA' },
   };
   const item = palette[provider] ?? palette.custom;
 
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" className={cn('shrink-0', className)}>
       <rect width="24" height="24" rx="6" fill={item.bg} />
-      <text
-        x="12"
-        y="15.4"
-        textAnchor="middle"
-        fill={item.fg}
-        fontSize={item.text === '百' ? '10.5' : '9.2'}
-        fontWeight="700"
-        fontFamily="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif"
-      >
-        {item.text}
-      </text>
+      {provider === 'openai' && (
+        <>
+          <circle cx="12" cy="12" r="5.5" stroke={item.fg} strokeWidth="1.8" />
+          <path d="M12 6.5V17.5M7.2 9.2L16.8 14.8M16.8 9.2L7.2 14.8" stroke={item.fg} strokeWidth="1.4" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="2" fill={item.bg} stroke={item.fg} strokeWidth="1.4" />
+        </>
+      )}
+      {provider === 'deepseek' && (
+        <>
+          <path d="M6.5 14.5C7.8 10 11.5 8 15.8 9C17.4 9.4 18.2 10.7 17.6 12.2C16.8 14.2 14.5 16 11 16.2C8.8 16.3 7.2 15.6 6.5 14.5Z" fill={item.fg} />
+          <circle cx="14.2" cy="11.5" r="1.1" fill="#FFFFFF" />
+          <path d="M6 16.8C8.5 18 13.5 18.2 17.5 16.2" stroke={item.accent} strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      )}
+      {provider === 'dashscope' && (
+        <>
+          <path d="M12 5.5L17.5 9V15L12 18.5L6.5 15V9L12 5.5Z" fill={item.fg} fillOpacity="0.18" stroke={item.fg} strokeWidth="1.6" strokeLinejoin="round" />
+          <circle cx="12" cy="12" r="2.3" fill={item.fg} />
+        </>
+      )}
+      {provider === 'siliconflow' && (
+        <>
+          <path d="M12 5.5L18 12L12 18.5L6 12L12 5.5Z" fill={item.fg} />
+          <path d="M12 8.5L15 12L12 15.5L9 12L12 8.5Z" fill={item.accent} />
+        </>
+      )}
+      {provider === 'openrouter' && (
+        <>
+          <path d="M7.5 12H15.5M15.5 12L12.5 8.5M15.5 12L12.5 15.5" stroke={item.fg} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="17.5" cy="8.5" r="1.7" fill={item.accent} />
+          <circle cx="17.5" cy="15.5" r="1.7" fill={item.fg} />
+        </>
+      )}
+      {provider === 'ollama' && (
+        <>
+          <rect x="7.5" y="7.5" width="9" height="10" rx="4.2" fill={item.fg} />
+          <circle cx="10.2" cy="12" r="1" fill="#FFFFFF" />
+          <circle cx="13.8" cy="12" r="1" fill="#FFFFFF" />
+          <path d="M9.5 7.8V5.5M14.5 7.8V5.5" stroke={item.fg} strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      )}
+      {provider === 'lm-studio' && (
+        <>
+          <rect x="6" y="7" width="12" height="10" rx="2.5" fill={item.fg} />
+          <path d="M9 11L11 12.5L9 14" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M12.5 14H15" stroke={item.accent} strokeWidth="1.6" strokeLinecap="round" />
+        </>
+      )}
+      {provider === 'custom' && (
+        <>
+          <circle cx="12" cy="12" r="4.5" stroke={item.fg} strokeWidth="1.7" />
+          <circle cx="12" cy="12" r="1.7" fill={item.fg} />
+        </>
+      )}
     </svg>
   );
 }
@@ -142,7 +185,7 @@ export type StorageProviderBrandId =
   | 'volcengine-tos'
   | 'custom';
 
-/** 对象存储厂商图标 */
+/** 对象存储厂商矢量图标 */
 export function StorageProviderIcon({
   provider,
   size = 28,
@@ -152,33 +195,48 @@ export function StorageProviderIcon({
   size?: number;
   className?: string;
 }) {
-  const palette: Record<StorageProviderBrandId, { bg: string; darkBg: string; accent: string; text: string }> = {
-    local: { bg: '#F4F4F5', darkBg: '#27272A', accent: '#3F3F46', text: 'FS' },
-    aws: { bg: '#FFF7ED', darkBg: '#2B1F14', accent: '#EA580C', text: 'S3' },
-    'cloudflare-r2': { bg: '#FFF7ED', darkBg: '#2C1D12', accent: '#F97316', text: 'R2' },
-    minio: { bg: '#FEF2F2', darkBg: '#2D1719', accent: '#DC2626', text: 'MN' },
-    'tencent-cos': { bg: '#EFF6FF', darkBg: '#162436', accent: '#2563EB', text: 'COS' },
-    'aliyun-oss': { bg: '#FFF7ED', darkBg: '#2B1E14', accent: '#EA580C', text: 'OSS' },
-    'volcengine-tos': { bg: '#EEF2FF', darkBg: '#1B1F36', accent: '#4F46E5', text: 'TOS' },
-    custom: { bg: '#F4F4F5', darkBg: '#27272A', accent: '#52525B', text: 'S3' },
+  const palette: Record<StorageProviderBrandId, { bg: string; accent: string; soft: string; badge: string }> = {
+    local: { bg: '#ECFEFF', accent: '#0891B2', soft: '#A5F3FC', badge: '本地' },
+    aws: { bg: '#FFF7ED', accent: '#EA580C', soft: '#FDBA74', badge: 'S3' },
+    'cloudflare-r2': { bg: '#FFF7ED', accent: '#F97316', soft: '#FED7AA', badge: 'R2' },
+    minio: { bg: '#FEF2F2', accent: '#DC2626', soft: '#FCA5A5', badge: 'MN' },
+    'tencent-cos': { bg: '#EFF6FF', accent: '#2563EB', soft: '#93C5FD', badge: 'COS' },
+    'aliyun-oss': { bg: '#FFF7ED', accent: '#EA580C', soft: '#FDBA74', badge: 'OSS' },
+    'volcengine-tos': { bg: '#EEF2FF', accent: '#4F46E5', soft: '#A5B4FC', badge: 'TOS' },
+    custom: { bg: '#F0F9FF', accent: '#0284C7', soft: '#7DD3FC', badge: 'S3' },
   };
   const item = palette[provider] ?? palette.custom;
 
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" className={cn('shrink-0', className)}>
-      <rect width="32" height="32" rx="8" fill={item.bg} className="dark:opacity-90" />
-      <rect x="4" y="4" width="24" height="24" rx="6" fill={item.accent} fillOpacity="0.12" />
-      <text
-        x="16"
-        y="19.5"
-        textAnchor="middle"
-        fill={item.accent}
-        fontSize={item.text.length >= 3 ? '8.5' : '10'}
-        fontWeight="700"
-        fontFamily="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif"
-      >
-        {item.text}
-      </text>
+      <rect width="32" height="32" rx="8.5" fill={item.bg} className="dark:opacity-90" />
+      {provider === 'local' ? (
+        <>
+          <rect x="7" y="9" width="18" height="6.2" rx="2.2" fill={item.accent} />
+          <rect x="7" y="17.2" width="18" height="6.2" rx="2.2" fill={item.soft} />
+          <circle cx="21.5" cy="12.1" r="1.2" fill="#FFFFFF" />
+          <circle cx="21.5" cy="20.3" r="1.2" fill={item.accent} />
+        </>
+      ) : (
+        <>
+          <path
+            d="M11.2 21.8H21.2C23.5 21.8 25.2 20.1 25.2 17.9C25.2 15.9 23.7 14.3 21.8 14.1C21.2 11.4 18.8 9.4 15.9 9.4C12.7 9.4 10.1 11.8 9.9 14.9C8.1 15.3 6.8 16.9 6.8 18.7C6.8 20.5 8.5 21.8 11.2 21.8Z"
+            fill={item.soft}
+          />
+          <rect x="10" y="14.5" width="12" height="8.5" rx="2.5" fill={item.accent} />
+          <text
+            x="16"
+            y="20.3"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            fontSize={item.badge.length >= 3 ? '5.6' : '6.6'}
+            fontWeight="700"
+            fontFamily="ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif"
+          >
+            {item.badge}
+          </text>
+        </>
+      )}
     </svg>
   );
 }

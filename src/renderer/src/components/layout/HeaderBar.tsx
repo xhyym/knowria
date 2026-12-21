@@ -1,7 +1,7 @@
 import { ListTodo, PanelLeftOpen, PanelRight, Plus, Search } from 'lucide-react';
 import { Button, Tag, Tooltip } from 'tdesign-react';
 import { cn } from '../../lib/cn';
-import { ProductIcon } from '../icons/ProductIcon';
+import { AdminMiniIcon } from '../icons/AdminIcons';
 
 interface HeaderBarProps {
   isSidebarOpen: boolean;
@@ -45,12 +45,12 @@ export function HeaderBar({
       className={cn(
         'drag-region flex h-[52px] shrink-0 items-center justify-between bg-canvas/90 px-6 backdrop-blur-md transition-colors',
         !isQuietEmptyChat && 'border-b border-line/80',
-        isMacDesktop && !isSidebarOpen && 'pl-[82px]',
+        isMacDesktop && !isSidebarOpen && 'pl-[82px] md:pl-6',
       )}
     >
       <div className="flex min-w-0 items-center gap-2.5">
         {!isSidebarOpen && (
-          <div className="no-drag flex items-center gap-1">
+          <div className="no-drag flex items-center gap-1 md:hidden">
             <Tooltip content="展开侧边栏">
               <Button
                 variant="text"
@@ -84,7 +84,7 @@ export function HeaderBar({
           <Tag
             size="small"
             variant="light"
-            icon={<ProductIcon name="knowledge" size={12} />}
+            icon={<AdminMiniIcon kind="knowledge" size={14} />}
             className="hidden sm:inline-flex"
           >
             {subtitle}
@@ -126,6 +126,7 @@ export function HeaderBar({
               size="small"
               onClick={onOpenCommandPalette}
               aria-label="快速跳转"
+              className="md:hidden"
               icon={<Search size={15.5} className="text-secondary" />}
             />
           </Tooltip>

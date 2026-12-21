@@ -193,6 +193,16 @@ async function synthesizeSpeech(config: AudioSpeechConfig, text: string, options
 
 type ChatStreamDelta = { type: 'reasoning' | 'delta'; delta: string } | { type: 'tool_call'; toolCall: ModelToolCall };
 
+function buildThinkingParams(model: string, enableThinking?: boolean): Record<string, unknown> {
+  if (enableThinking === undefined) return {};
+  const normalized = model.trim().toLowerCase();
+  // OpenAI 推理系列（o1 / o3 / o4 / gpt-5 / codex）使用 reasoning_effort，其余兼容接口使用 enable_thinking
+  if (/(^|[/:_-])(o1|o3|o4|gpt-5|codex)/u.test(normalized)) {
+    return { reasoning_effort: enableThinking ? 'high' : 'low' };
+  }
+  return { enable_thinking: enableThinking };
+}
+
 async function* streamChatCompletion(config: ProviderEndpointConfig, messages: ModelChatMessage[], options: { enableThinking?: boolean; signal?: AbortSignal; tools?: ModelToolDefinition[] } = {}): AsyncGenerator<ChatStreamDelta> {
   const toolCalls = new Map<number, ModelToolCall>();
   const response = await fetch(`${normalizeBase(config.baseUrl)}/chat/completions`, {
@@ -207,7 +217,7 @@ async function* streamChatCompletion(config: ProviderEndpointConfig, messages: M
         ...(message.toolCalls ? { tool_calls: message.toolCalls.map(toolCall => ({ id: toolCall.id, type: 'function', function: { name: toolCall.name, arguments: toolCall.arguments } })) } : {}),
       })),
       stream: true,
-      ...(options.enableThinking === undefined ? {} : { enable_thinking: options.enableThinking }),
+      ...buildThinkingParams(config.model, options.enableThinking),
       ...(options.tools?.length ? {
         tools: options.tools.map(tool => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })),
         tool_choice: 'auto',

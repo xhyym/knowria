@@ -23,9 +23,11 @@ import type {
   ComposerAttachment,
   GlobalModelSettings,
   BackgroundTask,
+  HarnessMessageTrace,
   HarnessRunDetail,
   HarnessToolConfirmationRequest,
   HarnessTaskMode,
+  HarnessTraceStep,
   KnowledgeBase,
   RemoteModelInfo,
   WorkspaceRecord,
@@ -211,13 +213,12 @@ function WorkspaceApp() {
   const [selectedKnowledgeBaseId, setSelectedKnowledgeBaseId] = useState<string | null>(
     null,
   );
-  const [ragOnly, setRagOnly] = useState(false);
-  const [enableThinking, setEnableThinking] = useState(false);
   const [taskMode, setTaskMode] = useState<HarnessTaskMode>('answer');
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [pendingConfirmation, setPendingConfirmation] = useState<HarnessToolConfirmationRequest | null>(null);
+  const [messageTraces, setMessageTraces] = useState<Record<string, HarnessMessageTrace>>({});
 
   const [activeCitations, setActiveCitations] = useState<CitationItem[]>([]);
   const [isCitationDrawerOpen, setIsCitationDrawerOpen] = useState(false);
@@ -336,8 +337,7 @@ function WorkspaceApp() {
     setActiveThreadId(null);
     setMessages([]);
     setSelectedKnowledgeBaseId(null);
-    setRagOnly(false);
-      setTaskMode('answer');
+    setTaskMode('answer');
     setSelectedNoteId(null);
   }, []);
 
@@ -782,18 +782,32 @@ function WorkspaceApp() {
 
     const finalizeStream = () => {
       stopStreamAnimation();
+      const completedAt = Date.now();
       if (finalDoneEvent) {
         const done = finalDoneEvent;
         setActiveThreadId(done.thread.id);
         setMessages((prev) =>
           prev.map((msg) => (msg.id === tempAssistantId ? done.message : msg)),
         );
+        setMessageTraces((prev) => {
+          const trace = prev[tempAssistantId];
+          if (!trace) return prev;
+          const next = { ...prev };
+          delete next[tempAssistantId];
+          next[done.message.id] = { ...trace, finishedAt: completedAt };
+          return next;
+        });
         setThreads((prev) => [
           done.thread,
           ...prev.filter((t) => t.id !== done.thread.id),
         ].slice(0, SIDEBAR_THREAD_PAGE_SIZE));
       } else if (streamErrorText) {
         const err = streamErrorText;
+        setMessageTraces((prev) => {
+          const trace = prev[tempAssistantId];
+          if (!trace) return prev;
+          return { ...prev, [tempAssistantId]: { ...trace, finishedAt: completedAt } };
+        });
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === tempAssistantId
@@ -855,17 +869,110 @@ function WorkspaceApp() {
 
     streamRafRef.current = window.requestAnimationFrame(tickPacer);
 
+    const TOOL_DISPLAY_LABELS: Record<string, string> = {
+      list_knowledge_bases: '查看工作区知识库',
+      list_documents: '浏览知识库资料清单',
+      read_document_overview: '精读单篇文档',
+      search_knowledge_base: '检索知识库证据',
+      search_notes: '搜索个人笔记',
+      create_note: '保存内容为笔记',
+    };
+
+    const RETRIEVAL_MODE_LABELS: Record<string, string> = {
+      hybrid: '混合检索',
+      vector: '向量检索',
+      keyword: '全文检索',
+    };
+
+    const upsertTraceStep = (updater: (steps: HarnessTraceStep[]) => HarnessTraceStep[], runId?: string) => {
+      setMessageTraces((prev) => {
+        const current = prev[tempAssistantId] ?? {
+          runId: runId ?? currentRunId ?? undefined,
+          startedAt: Date.now(),
+          steps: [],
+        };
+        return {
+          ...prev,
+          [tempAssistantId]: {
+            ...current,
+            ...(runId ? { runId } : {}),
+            steps: updater(current.steps),
+          },
+        };
+      });
+    };
+
+    setMessageTraces((prev) => ({
+      ...prev,
+      [tempAssistantId]: { startedAt: Date.now(), steps: [] },
+    }));
+
     try {
       const handleEvent = (event: import('./types/workspace').ChatStreamEvent): void => {
           if (event.type === 'meta') {
             currentRunId = event.runId;
             setActiveThreadId(event.threadId);
+            upsertTraceStep((steps) => steps, event.runId);
             if (event.resumeAnswer !== undefined || event.resumeReasoning !== undefined) {
               setMessages((prev) => prev.map((msg) => msg.id === tempAssistantId
                 ? { ...msg, content: event.resumeAnswer ?? msg.content, reasoning: event.resumeReasoning ?? msg.reasoning }
                 : msg));
             }
+          } else if (event.type === 'retrieval_trace') {
+            const modeLabel = RETRIEVAL_MODE_LABELS[event.retrievalMode] ?? '混合检索';
+            const rerankSuffix = event.usedRerankerModel ? ` · 重排` : '';
+            const querySnippet = event.query ? `「${event.query.slice(0, 26)}${event.query.length > 26 ? '…' : ''}」` : '';
+            const stepId = `retrieval-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            upsertTraceStep((steps) => [
+              ...steps,
+              {
+                id: stepId,
+                kind: 'retrieval',
+                title: `知识库${modeLabel}${querySnippet}`,
+                detail: `${event.usedEmbeddingModel || 'Embedding'}${rerankSuffix}`,
+                status: 'succeeded',
+                durationMs: event.timingMs,
+              },
+            ]);
+          } else if (event.type === 'model_route') {
+            if (event.phase === 'retry' || event.phase === 'fallback') {
+              const stepId = `route-${event.phase}-${event.attempt}-${event.model}`;
+              upsertTraceStep((steps) => [
+                ...steps.filter((s) => s.id !== stepId),
+                {
+                  id: stepId,
+                  kind: 'route',
+                  title: event.phase === 'fallback' ? `切换备用模型：${event.model}` : `模型第 ${event.attempt} 次重试`,
+                  detail: event.reason,
+                  status: 'succeeded',
+                },
+              ]);
+            }
           } else if (event.type === 'tool_execution') {
+            const toolLabel = TOOL_DISPLAY_LABELS[event.toolName] ?? event.toolName;
+            const mappedStatus: HarnessTraceStep['status'] =
+              event.status === 'started' ? 'running' : event.status;
+            upsertTraceStep((steps) => {
+              const existingIdx = steps.findIndex((s) => s.id === `tool-${event.toolCallId}`);
+              const nextStep: HarnessTraceStep = {
+                id: `tool-${event.toolCallId}`,
+                kind: 'tool',
+                toolName: event.toolName,
+                title: toolLabel,
+                detail:
+                  event.status === 'awaiting_confirmation'
+                    ? '等待你确认写入操作'
+                    : event.message,
+                status: mappedStatus,
+                ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+              };
+              if (existingIdx >= 0) {
+                const copy = [...steps];
+                copy[existingIdx] = nextStep;
+                return copy;
+              }
+              return [...steps, nextStep];
+            });
             if (event.status === 'awaiting_confirmation' && event.confirmationId && currentRunId) {
               currentConfirmationCallId = event.toolCallId;
               setPendingConfirmation({
@@ -880,6 +987,20 @@ function WorkspaceApp() {
               currentConfirmationCallId = null;
               confirmationRequestRef.current = null;
               setPendingConfirmation(null);
+            }
+          } else if (event.type === 'citation_validation') {
+            if (event.validation.checkedReferenceCount > 0) {
+              upsertTraceStep((steps) => [
+                ...steps.filter((s) => s.id !== 'citation-validation'),
+                {
+                  id: 'citation-validation',
+                  kind: 'citation_check',
+                  title: event.validation.valid
+                    ? `引用校验通过（${event.validation.checkedReferenceCount} 处溯源）`
+                    : `检测到 ${event.validation.invalidIndexes.length} 处未命中编号`,
+                  status: event.validation.valid ? 'succeeded' : 'failed',
+                },
+              ]);
             }
           } else if (event.type === 'citations') {
             setActiveCitations(event.citations);
@@ -911,8 +1032,7 @@ function WorkspaceApp() {
             message: content || '请分析附加的文件内容。',
             knowledgeBaseId: knowledgeBaseIdToUse,
             model: modelToUse,
-            ragOnly,
-            enableThinking,
+            enableThinking: taskMode === 'research',
             taskMode,
             attachments: sentAttachments.map((file) => ({ name: file.name, content: file.content })),
           },
@@ -1039,6 +1159,7 @@ function WorkspaceApp() {
           activeAdminSection={activeAdminSection}
           activeTaskCount={activeBackgroundTaskCount}
           theme={theme}
+          onOpen={() => setIsSidebarOpen(true)}
           onClose={() => setIsSidebarOpen(false)}
           onBackToWorkspace={() => backToWorkspace()}
           onSelectAdminSection={(section) => {
@@ -1063,6 +1184,7 @@ function WorkspaceApp() {
           themePackId={themePackId}
           showSidebarCharm={mascotMounts.sidebarCharm}
           isStreaming={isStreaming}
+          onOpen={() => setIsSidebarOpen(true)}
           onClose={() => setIsSidebarOpen(false)}
           onOpenAdmin={() => void openAdminConsole('overview')}
           onOpenWardrobe={() => setIsWardrobeOpen(true)}
@@ -1089,9 +1211,7 @@ function WorkspaceApp() {
         />
       )}
 
-      <main
-        className={`canvas-sheet relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas md:my-2 md:mr-2 md:rounded-2xl ${!isSidebarOpen ? 'md:ml-2' : ''}`}
-      >
+      <main className="canvas-sheet relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas md:my-2 md:mr-2 md:rounded-2xl">
         <HeaderBar
           isSidebarOpen={isSidebarOpen}
           isMacDesktop={isMacDesktop}
@@ -1121,8 +1241,6 @@ function WorkspaceApp() {
             attachments={attachments}
             knowledgeBases={knowledgeBases}
             selectedKnowledgeBaseId={selectedKnowledgeBaseId}
-            ragOnly={ragOnly}
-            enableThinking={enableThinking}
             taskMode={taskMode}
             availableModels={availableModels}
             selectedModel={selectedChatModel || globalSettings.chat.model}
@@ -1130,13 +1248,9 @@ function WorkspaceApp() {
             isCitationDrawerOpen={isCitationDrawerOpen}
             activeCitationIndex={activeCitationIndex}
             pendingConfirmation={pendingConfirmation}
+            messageTraces={messageTraces}
             onDraftChange={setDraft}
-            onSelectKnowledgeBase={(knowledgeBaseId) => {
-              setSelectedKnowledgeBaseId(knowledgeBaseId);
-              if (!knowledgeBaseId) setRagOnly(false);
-            }}
-            onToggleRagOnly={() => setRagOnly((prev) => !prev)}
-            onToggleThinking={() => setEnableThinking((previous) => !previous)}
+            onSelectKnowledgeBase={setSelectedKnowledgeBaseId}
             onSelectTaskMode={setTaskMode}
             onSelectModel={setSelectedChatModel}
             onAddAttachments={(files) =>

@@ -43,14 +43,19 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
         return [{ name: attachment.name, ...(typeof attachment.content === 'string' ? { content: attachment.content } : {}) }];
       })
       : [];
+    const taskMode: 'answer' | 'research' | 'summary' = replay
+      ? replay.taskMode
+      : body.taskMode === 'research' || body.taskMode === 'summary'
+        ? body.taskMode
+        : 'answer';
     const input = {
       ...(replay?.threadId ? { threadId: replay.threadId } : typeof body.threadId === 'string' ? { threadId: body.threadId } : {}),
       message: replay?.message ?? stringValue(body.message),
       ...(replay?.knowledgeBaseId ? { knowledgeBaseId: replay.knowledgeBaseId } : typeof body.knowledgeBaseId === 'string' ? { knowledgeBaseId: body.knowledgeBaseId } : {}),
       ...(replay?.model ? { model: replay.model } : typeof body.model === 'string' ? { model: body.model } : {}),
-      enableThinking: replay ? replay.enableThinking : body.enableThinking === true,
+      enableThinking: replay ? replay.enableThinking : typeof body.enableThinking === 'boolean' ? body.enableThinking : taskMode === 'research',
       ragOnly: replay ? replay.ragOnly : body.ragOnly === true,
-      taskMode: replay ? replay.taskMode : body.taskMode === 'research' || body.taskMode === 'summary' ? body.taskMode : 'answer',
+      taskMode,
       attachments: replay ? replay.attachments : attachments,
       ...(replay?.resumeCheckpoint ? { resumeCheckpoint: replay.resumeCheckpoint } : {}),
       signal: abortController.signal,

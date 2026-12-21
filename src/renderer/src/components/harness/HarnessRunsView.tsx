@@ -1,5 +1,4 @@
 import {
-  Activity,
   AlertCircle,
   CheckCircle2,
   Clock3,
@@ -14,6 +13,7 @@ import { Alert, Button, Tag } from 'tdesign-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { HarnessRun, HarnessRunDetail, HarnessRunEvent } from '../../types/workspace';
+import { AdminMiniIcon, AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
 
 interface HarnessRunsViewProps {
   onRunAction: (runId: string, action: 'resume' | 'retry') => Promise<void>;
@@ -96,12 +96,15 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center justify-between border-b border-line px-6 py-5 sm:px-8">
-        <div>
-          <h1 className="text-heading font-semibold text-ink">运行记录</h1>
-          <p className="mt-1 text-body text-secondary">
-            查看每次对话的模型路由、检索轨迹、工具调用和检查点恢复状态。
-          </p>
+      <header className="flex shrink-0 items-center justify-between border-b border-line px-6 py-5">
+        <div className="flex items-center gap-3">
+          <AdminModuleIcon kind="harness" size={40} />
+          <div>
+            <h1 className="text-heading font-semibold text-ink">运行审计</h1>
+            <p className="mt-0.5 text-body text-secondary">
+              查看每次对话的模型路由、检索轨迹、工具调用和检查点恢复状态。
+            </p>
+          </div>
         </div>
         <Button
           variant="outline"
@@ -124,8 +127,8 @@ export function HarnessRunsView({ onRunAction }: HarnessRunsViewProps) {
         <aside className="max-h-60 shrink-0 overflow-y-auto border-b border-line bg-sidebar/35 p-3 lg:max-h-none lg:w-[310px] lg:border-r lg:border-b-0">
           {runs.length === 0 && !isLoading ? (
             <div className="flex h-full min-h-36 flex-col items-center justify-center px-5 text-center">
-              <Activity size={24} className="text-muted" />
-              <p className="mt-2.5 text-body font-medium text-ink">还没有运行记录</p>
+              <AdminModuleIcon kind="harness" size={42} />
+              <p className="mt-3 text-body font-medium text-ink">还没有运行记录</p>
               <p className="mt-1 text-body-sm text-muted">
                 发起一轮对话后，完整执行轨迹会展示在这里。
               </p>
@@ -303,6 +306,37 @@ function formatDate(value: string): string {
       });
 }
 
+const HARNESS_TOOL_LABELS: Record<string, string> = {
+  list_knowledge_bases: '列出工作区知识库',
+  list_documents: '浏览知识库文档',
+  read_document_overview: '精读文档内容',
+  search_knowledge_base: '知识库混合检索',
+  search_notes: '搜索工作区笔记',
+  create_note: '新建工作区笔记',
+};
+
+function eventIconKind(event: HarnessRunEvent['event']): AdminIconKind {
+  switch (event.type) {
+    case 'meta':
+    case 'model_route':
+    case 'reasoning':
+    case 'delta':
+      return 'chat-model';
+    case 'retrieval_trace':
+      return 'knowledge';
+    case 'tool_execution':
+      return 'webhook';
+    case 'citations':
+      return 'notes';
+    case 'citation_validation':
+      return 'shield';
+    case 'done':
+      return 'tasks';
+    case 'error':
+      return 'harness';
+  }
+}
+
 function describeEvent(
   event: HarnessRunEvent['event'],
 ): { title: string; detail?: string; isError?: boolean } {
@@ -326,7 +360,7 @@ function describeEvent(
       };
     case 'tool_execution':
       return {
-        title: `${event.toolName} · ${toolStatus(event.status)}`,
+        title: `${HARNESS_TOOL_LABELS[event.toolName] ?? event.toolName} · ${toolStatus(event.status)}`,
         detail: event.message ?? event.confirmationSummary,
         isError: event.status === 'failed' || event.status === 'denied',
       };
@@ -362,17 +396,9 @@ function EventRow({ item, isLast }: { item: HarnessRunEvent; isLast: boolean }) 
   const description = describeEvent(item.event);
   return (
     <li className="relative flex gap-3">
-      <div className="flex w-4 shrink-0 flex-col items-center">
-        <span
-          className={`mt-2 h-2 w-2 rounded-full ${
-            description.isError
-              ? 'bg-red-500'
-              : item.event.type === 'done'
-                ? 'bg-status'
-                : 'bg-brand/60'
-          }`}
-        />
-        {!isLast && <span className="mt-1 w-px flex-1 bg-line" />}
+      <div className="flex w-6 shrink-0 flex-col items-center">
+        <AdminMiniIcon kind={eventIconKind(item.event)} size={22} className="mt-1.5" />
+        {!isLast && <span className="mt-1.5 w-px flex-1 bg-line" />}
       </div>
       <div className="mb-2 min-w-0 flex-1 rounded-xl border border-line bg-surface px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">

@@ -2,7 +2,6 @@ import {
   ArrowUp,
   AtSign,
   BookOpen,
-  Brain,
   Check,
   ChevronDown,
   Compass,
@@ -10,7 +9,6 @@ import {
   MessageCircle,
   Mic,
   Paperclip,
-  ShieldCheck,
   Sparkles,
   Square,
   X,
@@ -87,9 +85,9 @@ const TASK_MODES: Array<{
   description: string;
   icon: typeof MessageCircle;
 }> = [
-  { value: 'answer', label: '问答', description: '快速直接回答并标注出处', icon: MessageCircle },
-  { value: 'research', label: '研究', description: '扩大召回并支持多轮深挖', icon: Compass },
-  { value: 'summary', label: '摘要', description: '大窗口结构化提炼重点', icon: FileSearch },
+  { value: 'answer', label: '问答', description: '轻量直答并标注出处，响应更快', icon: MessageCircle },
+  { value: 'research', label: '深度研究', description: '自动开启深度思考，扩大检索并多轮深挖', icon: Compass },
+  { value: 'summary', label: '摘要', description: '大窗口召回，提炼结构化重点', icon: FileSearch },
 ];
 
 interface ChatComposerProps {
@@ -97,8 +95,6 @@ interface ChatComposerProps {
   isStreaming: boolean;
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
-  ragOnly: boolean;
-  enableThinking: boolean;
   taskMode: HarnessTaskMode;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
@@ -108,8 +104,6 @@ interface ChatComposerProps {
   externalFeedback?: string | null;
   onChange: (value: string) => void;
   onSelectKnowledgeBase: (kbId: string | null) => void;
-  onToggleRagOnly: () => void;
-  onToggleThinking: () => void;
   onSelectTaskMode: (mode: HarnessTaskMode) => void;
   onSelectModel: (modelId: string) => void;
   onAddAttachments: (files: ComposerAttachment[]) => void;
@@ -129,8 +123,6 @@ export function ChatComposer({
   isStreaming,
   knowledgeBases,
   selectedKnowledgeBaseId,
-  ragOnly,
-  enableThinking,
   taskMode,
   availableModels,
   selectedModel,
@@ -140,8 +132,6 @@ export function ChatComposer({
   externalFeedback = null,
   onChange,
   onSelectKnowledgeBase,
-  onToggleRagOnly,
-  onToggleThinking,
   onSelectTaskMode,
   onSelectModel,
   onAddAttachments,
@@ -485,30 +475,15 @@ export function ChatComposer({
         </div>
       )}
 
-      {/* 顶部按需显示的上下文挂载条（知识库 + 仅资料开关 + 附件） */}
+      {/* 顶部按需显示的上下文挂载条（知识库 + 附件） */}
       {hasContextBar && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-4 py-2.5">
           {selectedKb && (
             <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-subtle/80 py-1 pr-1.5 pl-1.5 text-body-sm text-ink">
               <KnowledgeBaseIcon name={selectedKb.name} id={selectedKb.id} icon={selectedKb.icon} size="sm" className="!h-5 !w-5 !rounded-full" />
-              <span className="max-w-[160px] truncate font-medium">
+              <span className="max-w-[180px] truncate font-medium">
                 {selectedKb.name}
               </span>
-              <span className="mx-0.5 h-3 w-px bg-line-strong" />
-              <button
-                type="button"
-                onClick={onToggleRagOnly}
-                title="开启后仅依据该知识库原文作答，防幻觉"
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-label transition-colors',
-                  ragOnly
-                    ? 'bg-accent font-medium text-accent-fg'
-                    : 'text-secondary hover:bg-hover hover:text-ink',
-                )}
-              >
-                <ShieldCheck size={11.5} />
-                <span>{ragOnly ? '仅依据资料' : '防幻觉'}</span>
-              </button>
               <button
                 type="button"
                 onClick={() => onSelectKnowledgeBase(null)}
@@ -635,29 +610,13 @@ export function ChatComposer({
             )}
           </div>
 
-          {/* 深度思考 */}
-          <button
-            type="button"
-            onClick={onToggleThinking}
-            aria-pressed={enableThinking}
-            className={cn(
-              'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-body-sm transition-colors',
-              enableThinking
-                ? 'border-brand/30 bg-brand-soft font-medium text-brand'
-                : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
-            )}
-          >
-            <Brain size={14} strokeWidth={1.85} />
-            <span>深度思考</span>
-          </button>
-
-          {/* 场景模式 */}
+          {/* 场景模式（问答 / 深度研究 / 摘要，深度研究自动开启深度思考） */}
           <Dropdown
             options={modeDropdownOptions}
             onClick={(opt) => onSelectTaskMode(opt.value as HarnessTaskMode)}
             trigger="click"
             placement="top-left"
-            minColumnWidth={220}
+            minColumnWidth={252}
           >
             <button
               type="button"

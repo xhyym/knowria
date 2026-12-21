@@ -3,9 +3,15 @@ import type { CreateNoteRequest, RetrievedChunk, RetrieveResponse } from '../../
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ModelToolCall, ModelToolDefinition } from '../models/types.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { retrieveKnowledgeBase } from '../application/retrieval-service.ts';
+import { assertDocumentAccess, assertKnowledgeBaseAccess, type RequestContext } from '../application/access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { createNoteFromInput } from '../application/note-service.ts';
+import { listDocumentChunks, listKnowledgeBaseDocumentsPage, readDocumentForReader } from '../application/document-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { listKnowledgeBaseSummaries } from '../application/knowledge-base-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { createNoteFromInput, listWorkspaceNotePage, readWorkspaceNote } from '../application/note-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { retrieveKnowledgeBase } from '../application/retrieval-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { WorkspaceRole } from '../repositories/workspace-repository.ts';
 
@@ -15,6 +21,7 @@ export interface HarnessToolContext {
   workspaceId: string;
   userId: string;
   role: WorkspaceRole;
+  isInstanceAdmin?: boolean;
   canWriteWorkspace: boolean;
   knowledgeBaseId?: string;
   signal?: AbortSignal;
@@ -30,6 +37,7 @@ export interface HarnessToolResult {
 export interface HarnessToolRegistration {
   definition: ModelToolDefinition;
   permission: 'read' | 'write';
+  scope?: 'knowledge_base' | 'workspace';
   confirmation: 'none' | 'required';
   previewConfirmation?: (input: Record<string, unknown>) => string;
   execute: (input: Record<string, unknown>, context: HarnessToolContext) => Promise<HarnessToolResult>;
@@ -42,32 +50,274 @@ export class HarnessToolAuthorizationError extends Error {
   }
 }
 
-const searchKnowledgeBaseTool: HarnessToolRegistration = {
+function toRequestContext(context: HarnessToolContext): RequestContext {
+  return {
+    userId: context.userId,
+    workspaceId: context.workspaceId,
+    role: context.role,
+    isInstanceAdmin: Boolean(context.isInstanceAdmin),
+  };
+}
+
+/** 1. 列出当前工作区可访问的所有知识库 */
+const listKnowledgeBasesTool: HarnessToolRegistration = {
   definition: {
-    name: 'search_knowledge_base',
-    description: '在当前会话已选择的知识库中补充检索资料。仅在现有上下文不足以回答时调用。',
+    name: 'list_knowledge_bases',
+    description: '列出当前工作区中用户有权限访问的所有知识库及其文档数与简介。当用户询问有哪些知识库、或未指定具体知识库需要跨库查找时调用。',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  permission: 'read',
+  scope: 'workspace',
+  confirmation: 'none',
+  async execute(_input, context) {
+    const kbs = await listKnowledgeBaseSummaries(toRequestContext(context));
+    const items = kbs.slice(0, 30).map((kb) => ({
+      id: kb.id,
+      name: kb.name,
+      description: kb.description,
+      documentCount: kb.documentCount,
+      chunkCount: kb.chunkCount,
+    }));
+    return {
+      content: JSON.stringify({ knowledgeBases: items }),
+      summary: `发现 ${items.length} 个可访问知识库`,
+    };
+  },
+};
+
+/** 2. 列出指定知识库内的文档清单 */
+const listDocumentsTool: HarnessToolRegistration = {
+  definition: {
+    name: 'list_documents',
+    description: '列出指定知识库（或当前已挂载知识库）中的文档列表，支持按标题关键词筛选。当用户询问知识库里有哪些文档、或需要定位特定文档 ID 以便精读时调用。',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: '用于补充检索的简短问题' },
-        topK: { type: 'integer', minimum: 1, maximum: 5, description: '最多返回的资料片段数' },
+        knowledgeBaseId: { type: 'string', description: '目标知识库 ID（省略时使用当前会话挂载的知识库）' },
+        query: { type: 'string', description: '按文件名/标题筛选的可选关键词' },
+        limit: { type: 'integer', minimum: 1, maximum: 20, description: '返回文档数量上限，默认 12' },
+      },
+      additionalProperties: false,
+    },
+  },
+  permission: 'read',
+  scope: 'workspace',
+  confirmation: 'none',
+  async execute(input, context) {
+    const reqCtx = toRequestContext(context);
+    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 200) : '';
+    const limit = typeof input.limit === 'number' && Number.isInteger(input.limit)
+      ? Math.max(1, Math.min(20, input.limit))
+      : 12;
+
+    const explicitKbId = typeof input.knowledgeBaseId === 'string' && input.knowledgeBaseId.trim()
+      ? input.knowledgeBaseId.trim()
+      : context.knowledgeBaseId;
+
+    if (explicitKbId) {
+      await assertKnowledgeBaseAccess(reqCtx, explicitKbId, 'read');
+      const page = await listKnowledgeBaseDocumentsPage(explicitKbId, { offset: 0, limit, query });
+      const items = page.items.map((doc) => ({
+        documentId: doc.id,
+        knowledgeBaseId: explicitKbId,
+        title: doc.title,
+        mimeType: doc.mimeType,
+        status: doc.status,
+        chunkCount: doc.chunkCount,
+        folderPath: doc.folderPath || undefined,
+        tags: doc.tags.length > 0 ? doc.tags : undefined,
+        summary: doc.summary ? doc.summary.slice(0, 240) : undefined,
+      }));
+      return {
+        content: JSON.stringify({ knowledgeBaseId: explicitKbId, total: page.total, documents: items }),
+        summary: query ? `按「${query}」找到 ${items.length} 篇资料` : `读取到 ${items.length}/${page.total} 篇资料清单`,
+      };
+    }
+
+    // 未指定知识库且当前会话未挂载时，自动汇总可访问知识库下的文档，避免首轮报错浪费往返
+    const accessibleKbs = await listKnowledgeBaseSummaries(reqCtx);
+    const targetKbs = accessibleKbs.filter((kb) => kb.documentCount > 0).slice(0, 5);
+    const pages = await Promise.all(
+      targetKbs.map(async (kb) => {
+        const page = await listKnowledgeBaseDocumentsPage(kb.id, { offset: 0, limit, query });
+        return page.items.map((doc) => ({
+          documentId: doc.id,
+          knowledgeBaseId: kb.id,
+          knowledgeBaseName: kb.name,
+          title: doc.title,
+          mimeType: doc.mimeType,
+          status: doc.status,
+          chunkCount: doc.chunkCount,
+          folderPath: doc.folderPath || undefined,
+          tags: doc.tags.length > 0 ? doc.tags : undefined,
+          summary: doc.summary ? doc.summary.slice(0, 240) : undefined,
+        }));
+      }),
+    );
+    const combined = pages.flat().slice(0, limit);
+    return {
+      content: JSON.stringify({
+        scannedKnowledgeBases: targetKbs.map((kb) => ({ id: kb.id, name: kb.name })),
+        total: combined.length,
+        documents: combined,
+      }),
+      summary: query
+        ? `跨 ${targetKbs.length} 个知识库按「${query}」找到 ${combined.length} 篇资料`
+        : `跨 ${targetKbs.length} 个知识库读取到 ${combined.length} 篇资料`,
+    };
+  },
+};
+
+/** 3. 精读单篇文档的摘要、关键词与关键切片 */
+const readDocumentOverviewTool: HarnessToolRegistration = {
+  definition: {
+    name: 'read_document_overview',
+    description: '读取某篇具体文档的元数据、自动摘要、关键词及前若干段原文切片，用于精读指定文档。调用前可通过 list_documents 或检索结果获得 documentId。',
+    parameters: {
+      type: 'object',
+      properties: {
+        documentId: { type: 'string', description: '要读取的文档 ID' },
+        maxChunks: { type: 'integer', minimum: 1, maximum: 6, description: '读取的切片数量，默认 4' },
+      },
+      required: ['documentId'],
+      additionalProperties: false,
+    },
+  },
+  permission: 'read',
+  scope: 'workspace',
+  confirmation: 'none',
+  async execute(input, context) {
+    const documentId = typeof input.documentId === 'string' ? input.documentId.trim() : '';
+    if (!documentId) throw new Error('documentId 不能为空');
+    await assertDocumentAccess(toRequestContext(context), documentId, 'read');
+    const reader = await readDocumentForReader(documentId);
+    if (!reader) throw new Error('目标文档不存在或已被删除');
+    const doc = reader.document;
+    const maxChunks = typeof input.maxChunks === 'number' && Number.isInteger(input.maxChunks)
+      ? Math.max(1, Math.min(6, input.maxChunks))
+      : 4;
+    const allChunks = await listDocumentChunks(doc.id);
+    const enabledChunks = allChunks.filter((c) => c.enabled).slice(0, maxChunks);
+
+    const retrievedChunks: RetrievedChunk[] = enabledChunks.map((chunk) => ({
+      chunkId: chunk.id,
+      documentId: doc.id,
+      documentTitle: doc.title,
+      knowledgeBaseId: doc.knowledgeBaseId,
+      chunkIndex: chunk.chunkIndex,
+      content: chunk.content,
+      finalScore: 0.92,
+      sources: ['keyword'],
+    }));
+
+    const payload = {
+      documentId: doc.id,
+      title: doc.title,
+      summary: doc.summary || undefined,
+      keywords: doc.keywords.length > 0 ? doc.keywords : undefined,
+      totalChunks: allChunks.length,
+      chunks: enabledChunks.map((c) => ({
+        chunkIndex: c.chunkIndex,
+        content: c.content.slice(0, 1600),
+      })),
+    };
+    return {
+      content: JSON.stringify(payload),
+      summary: `已精读《${doc.title}》（${enabledChunks.length}/${allChunks.length} 切片）`,
+      retrievedChunks,
+    };
+  },
+};
+
+/** 4. 在知识库中进行混合语义 + 词法补充检索（支持跨库指定 knowledgeBaseId） */
+const searchKnowledgeBaseTool: HarnessToolRegistration = {
+  definition: {
+    name: 'search_knowledge_base',
+    description: '在指定知识库（或当前会话已挂载的知识库）中进行混合语义+全文补充检索。当现有上下文不足、需要验证细节或跨库查证时调用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '用于补充检索的精准查询词或简短问题' },
+        knowledgeBaseId: { type: 'string', description: '可选：目标知识库 ID（省略时使用当前会话挂载的知识库）' },
+        topK: { type: 'integer', minimum: 1, maximum: 6, description: '最多返回的资料片段数，默认 4' },
       },
       required: ['query'],
       additionalProperties: false,
     },
   },
   permission: 'read',
+  scope: 'workspace',
   confirmation: 'none',
   async execute(input, context) {
-    if (!context.knowledgeBaseId) throw new Error('当前 Harness 运行没有可访问的知识库');
+    const reqCtx = toRequestContext(context);
+    let targetKbId = (typeof input.knowledgeBaseId === 'string' && input.knowledgeBaseId.trim())
+      ? input.knowledgeBaseId.trim()
+      : context.knowledgeBaseId;
+    if (!targetKbId) {
+      const kbs = await listKnowledgeBaseSummaries(reqCtx);
+      const nonEmpty = [...kbs].filter((kb) => kb.documentCount > 0).sort((a, b) => b.documentCount - a.documentCount);
+      targetKbId = nonEmpty[0]?.id ?? kbs[0]?.id;
+    }
+    if (!targetKbId) {
+      throw new Error('当前工作区暂无可检索的知识库');
+    }
+    await assertKnowledgeBaseAccess(reqCtx, targetKbId, 'read');
     const query = typeof input.query === 'string' ? input.query.trim() : '';
     if (!query || query.length > 1000) throw new Error('补充检索问题必须为 1 到 1000 个字符');
-    if (input.topK !== undefined && (typeof input.topK !== 'number' || !Number.isInteger(input.topK))) throw new Error('topK 必须是整数');
-    const topK = typeof input.topK === 'number' ? Math.max(1, Math.min(5, input.topK)) : 3;
+    if (input.topK !== undefined && (typeof input.topK !== 'number' || !Number.isInteger(input.topK))) {
+      throw new Error('topK 必须是整数');
+    }
+    const topK = typeof input.topK === 'number' ? Math.max(1, Math.min(6, input.topK)) : 4;
     const timeoutSignal = AbortSignal.timeout(60_000);
     const signal = context.signal ? AbortSignal.any([context.signal, timeoutSignal]) : timeoutSignal;
-    const retrieved = await retrieveKnowledgeBase(context.knowledgeBaseId, { query, topK, useReranker: true }, { signal });
+    const retrieved = await retrieveKnowledgeBase(targetKbId, { query, topK, useReranker: true }, { signal });
     return formatRetrievalResult(retrieved);
+  },
+};
+
+/** 5. 检索当前工作区的个人/团队笔记 */
+const searchNotesTool: HarnessToolRegistration = {
+  definition: {
+    name: 'search_notes',
+    description: '搜索当前工作区的笔记（匹配标题与正文，或留空列出最近更新的笔记）。当用户提到“我之前的笔记”、“会议纪要”或需要结合已有笔记回答时调用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '可选搜索关键词；留空则返回最近更新的笔记' },
+        limit: { type: 'integer', minimum: 1, maximum: 8, description: '返回笔记数量上限，默认 5' },
+      },
+      additionalProperties: false,
+    },
+  },
+  permission: 'read',
+  scope: 'workspace',
+  confirmation: 'none',
+  async execute(input, context) {
+    const reqCtx = toRequestContext(context);
+    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 200) : '';
+    const limit = typeof input.limit === 'number' && Number.isInteger(input.limit)
+      ? Math.max(1, Math.min(8, input.limit))
+      : 5;
+    const page = await listWorkspaceNotePage(reqCtx, { offset: 0, limit, query });
+    const detailed = await Promise.all(
+      page.items.map(async (summary) => {
+        const full = await readWorkspaceNote(summary.id, reqCtx);
+        return {
+          noteId: summary.id,
+          title: summary.title,
+          updatedAt: summary.updatedAt,
+          content: (full?.content ?? summary.contentPreview).slice(0, 1800),
+        };
+      }),
+    );
+    return {
+      content: JSON.stringify({ query: query || undefined, total: page.total, notes: detailed }),
+      summary: query ? `搜索笔记「${query}」命中 ${detailed.length} 篇` : `读取到最近 ${detailed.length} 篇笔记`,
+    };
   },
 };
 
@@ -80,6 +330,7 @@ function readNoteInput(input: Record<string, unknown>): CreateNoteRequest {
   return { title, content: input.content };
 }
 
+/** 6. 将内容保存为工作区笔记（写入操作，需人工确认） */
 const createNoteTool: HarnessToolRegistration = {
   definition: {
     name: 'create_note',
@@ -95,6 +346,7 @@ const createNoteTool: HarnessToolRegistration = {
     },
   },
   permission: 'write',
+  scope: 'workspace',
   confirmation: 'required',
   previewConfirmation(input) {
     const note = readNoteInput(input);
@@ -103,18 +355,17 @@ const createNoteTool: HarnessToolRegistration = {
   async execute(input, context) {
     if (!context.canWriteWorkspace) throw new HarnessToolAuthorizationError('当前运行没有工作区写入权限');
     const noteInput = readNoteInput(input);
-    const note = await createNoteFromInput({ ...noteInput, sourceThreadId: context.threadId }, {
-      userId: context.userId,
-      workspaceId: context.workspaceId,
-      role: context.role,
-      isInstanceAdmin: false,
-    });
+    const note = await createNoteFromInput({ ...noteInput, sourceThreadId: context.threadId }, toRequestContext(context));
     return { content: JSON.stringify({ noteId: note.id, title: note.title }), summary: `已保存笔记“${note.title}”` };
   },
 };
 
 const registeredTools = new Map<string, HarnessToolRegistration>([
+  [listKnowledgeBasesTool.definition.name, listKnowledgeBasesTool],
+  [listDocumentsTool.definition.name, listDocumentsTool],
+  [readDocumentOverviewTool.definition.name, readDocumentOverviewTool],
   [searchKnowledgeBaseTool.definition.name, searchKnowledgeBaseTool],
+  [searchNotesTool.definition.name, searchNotesTool],
   [createNoteTool.definition.name, createNoteTool],
 ]);
 
@@ -128,8 +379,12 @@ export function registerHarnessTool(tool: HarnessToolRegistration): void {
 /** 仅向模型公开当前运行具备权限的工具。 */
 export function listAvailableHarnessTools(context: HarnessToolContext): ModelToolDefinition[] {
   return [...registeredTools.values()]
-    .filter(tool => tool.permission === 'read' ? context.knowledgeBaseId !== undefined : context.canWriteWorkspace)
-    .map(tool => tool.definition);
+    .filter((tool) => {
+      if (tool.permission === 'write') return context.canWriteWorkspace;
+      if (tool.scope === 'knowledge_base') return context.knowledgeBaseId !== undefined;
+      return true;
+    })
+    .map((tool) => tool.definition);
 }
 
 export function requiresHarnessToolConfirmation(toolName: string): boolean {
@@ -156,7 +411,9 @@ export async function executeHarnessTool(call: ModelToolCall, context: HarnessTo
   if (!tool) throw new HarnessToolAuthorizationError(`工具未注册：${call.name}`);
   if (tool.confirmation === 'required' && !confirmationGranted) throw new HarnessToolAuthorizationError(`工具调用需要用户确认，当前没有可用的确认记录：${call.name}`);
   if (tool.permission === 'write' && !context.canWriteWorkspace) throw new HarnessToolAuthorizationError(`当前运行没有写入权限：${call.name}`);
-  if (tool.permission === 'read' && !context.knowledgeBaseId) throw new HarnessToolAuthorizationError(`当前运行没有知识库读取权限：${call.name}`);
+  if (tool.permission === 'read' && tool.scope === 'knowledge_base' && !context.knowledgeBaseId) {
+    throw new HarnessToolAuthorizationError(`当前运行没有知识库读取权限：${call.name}`);
+  }
   const argumentsValue = parseHarnessToolInput(call);
   return tool.execute(argumentsValue, context);
 }
@@ -190,7 +447,7 @@ function formatRetrievalResult(retrieval: RetrieveResponse): HarnessToolResult {
   }
   return {
     content,
-    summary: `补充检索返回 ${includedSnippetCount} 个资料片段`,
+    summary: `补充检索「${retrieval.query.slice(0, 24)}」返回 ${includedSnippetCount} 个片段`,
     retrievedChunks: retrieval.chunks.slice(0, includedSnippetCount),
     retrieval,
   };

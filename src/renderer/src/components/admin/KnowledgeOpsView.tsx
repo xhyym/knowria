@@ -1,8 +1,9 @@
-import { ArrowUpRight, Database, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
-import { Tag } from 'tdesign-react';
+import { cn } from '../../lib/cn';
 import { api } from '../../lib/api';
 import type { GlobalModelSettings, KnowledgeBase } from '../../types/workspace';
+import { AdminModuleIcon } from '../icons/AdminIcons';
 import { KnowledgeBaseIcon } from '../icons/KnowledgeBaseIcon';
 
 interface KnowledgeOpsViewProps {
@@ -30,6 +31,12 @@ export function KnowledgeOpsView({
 }: KnowledgeOpsViewProps) {
   const [reindexingId, setReindexingId] = useState<string | null>(null);
 
+  const totalDocs = knowledgeBases.reduce((sum, kb) => sum + kb.documentCount, 0);
+  const totalChunks = knowledgeBases.reduce((sum, kb) => sum + kb.chunkCount, 0);
+  const customModelKbs = knowledgeBases.filter(
+    (kb) => !kb.rag.useGlobalEmbedding || !kb.rag.useGlobalReranker,
+  ).length;
+
   const handleReindex = async (kb: KnowledgeBase) => {
     if (!canWrite || reindexingId) return;
     setReindexingId(kb.id);
@@ -47,16 +54,50 @@ export function KnowledgeOpsView({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="w-full space-y-5">
-        <div>
-          <h1 className="text-heading font-semibold text-ink">知识库运维总览</h1>
-          <p className="mt-1 text-body text-muted">
-            统一排查当前工作区下各知识库的 Embedding 模型、向量维度、Reranker 覆写策略与切分参数，支持单库一键重建索引。
-          </p>
+        <div className="flex items-center gap-3">
+          <AdminModuleIcon kind="knowledge" size={40} />
+          <div>
+            <h1 className="text-heading font-semibold text-ink">知识库运维总览</h1>
+            <p className="mt-0.5 text-body text-muted">
+              统一排查当前工作区下各知识库的 Embedding 模型、向量维度、Reranker 覆写策略与切分参数，支持单库一键重建索引。
+            </p>
+          </div>
+        </div>
+
+        {/* 运维指标概览 */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3">
+          <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
+            <AdminModuleIcon kind="knowledge" size={32} />
+            <div>
+              <div className="text-label text-muted">知识库 / 文档总数</div>
+              <div className="mt-0.5 text-body-lg font-semibold tabular-nums text-ink">
+                {knowledgeBases.length} 库 · {totalDocs} 篇
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
+            <AdminModuleIcon kind="embedding-model" size={32} />
+            <div>
+              <div className="text-label text-muted">向量切片总量</div>
+              <div className="mt-0.5 text-body-lg font-semibold tabular-nums text-ink">
+                {totalChunks} 个切片
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
+            <AdminModuleIcon kind="reranker-model" size={32} />
+            <div>
+              <div className="text-label text-muted">独立模型覆写库</div>
+              <div className="mt-0.5 text-body-lg font-semibold tabular-nums text-ink">
+                {customModelKbs} / {knowledgeBases.length}
+              </div>
+            </div>
+          </div>
         </div>
 
         {knowledgeBases.length === 0 ? (
-          <div className="rounded-xl border border-line bg-surface px-6 py-12 text-center">
-            <Database size={28} className="mx-auto text-muted" />
+          <div className="flex flex-col items-center rounded-xl border border-line bg-surface px-6 py-12 text-center">
+            <AdminModuleIcon kind="knowledge" size={44} />
             <p className="mt-3 text-body font-medium text-ink">当前工作区暂无知识库</p>
             <p className="mt-1 text-body-sm text-muted">
               返回工作台的「知识库」页面创建第一个知识库并上传文档。
@@ -103,15 +144,22 @@ export function KnowledgeOpsView({
                         </div>
                       </td>
                       <td className="px-4 py-3.5 align-top tabular-nums text-secondary">
-                        <div>{kb.documentCount} 篇文档</div>
+                        <div className="font-medium text-ink">{kb.documentCount} 篇文档</div>
                         <div className="mt-0.5 text-label text-muted">{kb.chunkCount} 个切片</div>
                       </td>
                       <td className="px-4 py-3.5 align-top">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-body-sm text-ink">{embModel}</span>
-                          <Tag size="small" variant="light">
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-caption font-medium',
+                              kb.rag.useGlobalEmbedding
+                                ? 'bg-subtle text-secondary'
+                                : 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+                            )}
+                          >
                             {kb.rag.useGlobalEmbedding ? '全局' : '独立'}
-                          </Tag>
+                          </span>
                         </div>
                         <div className="mt-0.5 text-label tabular-nums text-muted">
                           维度：{embDim > 0 ? `${embDim}d` : '默认'}
@@ -120,13 +168,22 @@ export function KnowledgeOpsView({
                       <td className="px-4 py-3.5 align-top">
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-body-sm text-ink">{rerankModel}</span>
-                          <Tag size="small" variant="light">
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-caption font-medium',
+                              kb.rag.useGlobalReranker
+                                ? 'bg-subtle text-secondary'
+                                : 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+                            )}
+                          >
                             {kb.rag.useGlobalReranker ? '全局' : '独立'}
-                          </Tag>
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-3.5 align-top text-label tabular-nums text-secondary">
-                        <div>{RETRIEVAL_MODE_LABELS[kb.rag.retrievalMode] ?? kb.rag.retrievalMode} · Top {kb.rag.topK}</div>
+                        <div className="font-medium text-ink">
+                          {RETRIEVAL_MODE_LABELS[kb.rag.retrievalMode] ?? kb.rag.retrievalMode} · Top {kb.rag.topK}
+                        </div>
                         <div className="mt-0.5 text-muted">
                           切分 {kb.rag.chunkSize} / 重叠 {kb.rag.chunkOverlap}
                         </div>
@@ -141,7 +198,7 @@ export function KnowledgeOpsView({
                               className="inline-flex h-7 items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 text-label text-secondary transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
                             >
                               {reindexingId === kb.id ? (
-                                <Loader2 size={12.5} className="animate-spin" />
+                                <Loader2 size={12.5} className="animate-spin text-amber-600" />
                               ) : (
                                 <RefreshCw size={12.5} />
                               )}

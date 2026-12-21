@@ -140,3 +140,20 @@ export interface ComposerAttachment {
   content?: string;
   sizeBytes?: number;
 }
+
+export interface HarnessTraceStep {
+  id: string;
+  kind: 'retrieval' | 'tool' | 'route' | 'citation_check';
+  title: string;
+  detail?: string;
+  status: 'running' | 'succeeded' | 'failed' | 'denied' | 'awaiting_confirmation';
+  durationMs?: number;
+  toolName?: string;
+}
+
+export interface HarnessMessageTrace {
+  runId?: string;
+  startedAt: number;
+  finishedAt?: number;
+  steps: HarnessTraceStep[];
+}

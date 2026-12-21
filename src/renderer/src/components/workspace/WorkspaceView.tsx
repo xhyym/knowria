@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertTriangle, Check, Clipboard, Crown, Link2, Plus, RefreshCw, Shield, UserMinus, UsersRound } from 'lucide-react';
+import { AdminModuleIcon } from '../icons/AdminIcons';
 import { confirmAction } from '../ui/ConfirmDialogHost';
 import { api } from '../../lib/api';
 import { SYNC_COMPLETED_EVENT } from '../../lib/sync-client';
@@ -280,15 +281,20 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
       <div className="w-full">
-        <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-caption font-semibold uppercase tracking-[0.14em] text-muted">Knowria 空间</p>
-            <h1 className="mt-1.5 text-display-sm font-semibold tracking-[-0.035em] text-ink">团队与空间</h1>
-            <p className="mt-2 max-w-[620px] text-body-sm leading-6 text-secondary">个人内容保存在个人空间。团队空间让成员共享知识库、笔记和对话，并按角色控制操作权限。</p>
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <AdminModuleIcon kind="workspace" size={40} />
+            <div>
+              <h1 className="text-heading font-semibold text-ink">团队与同步</h1>
+              <p className="mt-0.5 max-w-[640px] text-body text-muted">
+                管理个人与团队工作区、成员角色权限，以及跨设备离线同步与冲突处理。
+              </p>
+            </div>
           </div>
           {currentWorkspace && (
-            <div className="rounded-full border border-line bg-surface px-3 py-1.5 text-caption text-secondary">
-              当前空间 <span className="ml-1 font-medium text-ink">{currentWorkspace.name}</span>
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/25 bg-blue-500/10 px-3 py-1 text-body-sm text-blue-700 dark:text-blue-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+              <span>当前空间：{currentWorkspace.name}</span>
             </div>
           )}
         </header>
@@ -316,9 +322,10 @@ export function WorkspaceView({ workspaces, activeWorkspaceId, notice, onSelectW
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-2.5">
-                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${workspace.kind === 'team' ? 'bg-accent text-accent-fg' : 'bg-subtle text-secondary'}`}>
-                        {workspace.kind === 'team' ? <UsersRound size={15} /> : <Crown size={15} />}
-                      </span>
+                      <AdminModuleIcon
+                        kind={workspace.kind === 'team' ? 'workspace' : 'notes'}
+                        size={32}
+                      />
                       <span className="min-w-0">
                         <span className="block truncate text-body-sm font-medium text-ink">{workspace.name}</span>
                         <span className="mt-0.5 block text-micro text-muted">{workspace.kind === 'team' ? '团队空间' : '个人空间'}</span>

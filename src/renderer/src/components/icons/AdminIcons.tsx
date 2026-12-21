@@ -1,0 +1,352 @@
+import { cn } from '../../lib/cn';
+
+export type AdminIconKind =
+  | 'overview'
+  | 'channels'
+  | 'workspace'
+  | 'models'
+  | 'knowledge'
+  | 'notes'
+  | 'storage'
+  | 'tasks'
+  | 'harness'
+  | 'appearance'
+  | 'chat-model'
+  | 'embedding-model'
+  | 'reranker-model'
+  | 'sync'
+  | 'shield'
+  | 'webhook'
+  | 'import'
+  | 'reindex'
+  | 'migrate'
+  | 'mascot';
+
+interface AdminIconProps {
+  kind: AdminIconKind;
+  size?: number;
+  className?: string;
+}
+
+interface Palette {
+  bg: string;
+  darkBg: string;
+  fg: string;
+  soft: string;
+}
+
+const PALETTES: Record<AdminIconKind, Palette> = {
+  overview: { bg: '#EEF2FF', darkBg: '#1E2242', fg: '#4F46E5', soft: '#A5B4FC' },
+  channels: { bg: '#E6F9F3', darkBg: '#122E27', fg: '#0D9488', soft: '#5EEAD4' },
+  workspace: { bg: '#EFF6FF', darkBg: '#16243B', fg: '#2563EB', soft: '#93C5FD' },
+  models: { bg: '#F3EEFF', darkBg: '#251D3D', fg: '#7C3AED', soft: '#C4B5FD' },
+  knowledge: { bg: '#FEF3C7', darkBg: '#302512', fg: '#D97706', soft: '#FCD34D' },
+  notes: { bg: '#FFF1EC', darkBg: '#331E18', fg: '#EA580C', soft: '#FDBA74' },
+  storage: { bg: '#ECFEFF', darkBg: '#112A30', fg: '#0891B2', soft: '#67E8F9' },
+  tasks: { bg: '#ECFDF5', darkBg: '#122B20', fg: '#059669', soft: '#6EE7B7' },
+  harness: { bg: '#FFF1F2', darkBg: '#33181D', fg: '#E11D48', soft: '#FDA4AF' },
+  appearance: { bg: '#FDF2F8', darkBg: '#311929', fg: '#DB2777', soft: '#F9A8D4' },
+  'chat-model': { bg: '#EEF2FF', darkBg: '#1D2240', fg: '#4F46E5', soft: '#A5B4FC' },
+  'embedding-model': { bg: '#ECFDF5', darkBg: '#122B20', fg: '#059669', soft: '#6EE7B7' },
+  'reranker-model': { bg: '#FFFBEB', darkBg: '#302412', fg: '#D97706', soft: '#FCD34D' },
+  sync: { bg: '#F0F9FF', darkBg: '#132738', fg: '#0284C7', soft: '#7DD3FC' },
+  shield: { bg: '#ECFDF5', darkBg: '#122B20', fg: '#059669', soft: '#6EE7B7' },
+  webhook: { bg: '#F5F3FF', darkBg: '#241B3A', fg: '#7C3AED', soft: '#C4B5FD' },
+  import: { bg: '#EFF6FF', darkBg: '#16243B', fg: '#2563EB', soft: '#93C5FD' },
+  reindex: { bg: '#FEF3C7', darkBg: '#302512', fg: '#D97706', soft: '#FCD34D' },
+  migrate: { bg: '#ECFEFF', darkBg: '#112A30', fg: '#0891B2', soft: '#67E8F9' },
+  mascot: { bg: '#FFF7ED', darkBg: '#302014', fg: '#EA580C', soft: '#FDBA74' },
+};
+
+function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
+  switch (kind) {
+    case 'overview':
+      return (
+        <>
+          <rect x="7.5" y="7.5" width="9" height="9" rx="2.4" fill={fg} />
+          <rect x="19.5" y="7.5" width="9" height="6" rx="2.2" fill={soft} />
+          <rect x="19.5" y="16" width="9" height="12.5" rx="2.4" fill={fg} fillOpacity="0.85" />
+          <rect x="7.5" y="19.5" width="9" height="9" rx="2.4" fill={soft} />
+        </>
+      );
+    case 'channels':
+      return (
+        <>
+          <path
+            d="M9 11.5C9 9.84 10.34 8.5 12 8.5H24C25.66 8.5 27 9.84 27 11.5V19.5C27 21.16 25.66 22.5 24 22.5H16.5L11.5 26.5V22.5H12C10.34 22.5 9 21.16 9 19.5V11.5Z"
+            fill={soft}
+          />
+          <rect x="11.5" y="11" width="13" height="9" rx="3" fill={fg} />
+          <circle cx="15.5" cy="15.5" r="1.4" fill="#FFFFFF" />
+          <circle cx="20.5" cy="15.5" r="1.4" fill="#FFFFFF" />
+          <path d="M18 8.5V6.5" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+        </>
+      );
+    case 'workspace':
+      return (
+        <>
+          <circle cx="14.5" cy="14" r="3.6" fill={fg} />
+          <path d="M8.5 25.5C8.5 22.19 11.19 19.5 14.5 19.5C17.81 19.5 20.5 22.19 20.5 25.5" fill={fg} />
+          <circle cx="23" cy="15.2" r="2.7" fill={soft} />
+          <path d="M19.8 25.5C20.2 22.8 21.9 20.8 24.1 20.8C26.2 20.8 27.6 22.5 27.8 25.5" fill={soft} />
+        </>
+      );
+    case 'models':
+      return (
+        <>
+          <rect x="11" y="11" width="14" height="14" rx="3.5" fill={fg} />
+          <rect x="14.5" y="14.5" width="7" height="7" rx="1.8" fill={soft} />
+          <path
+            d="M15 7.5V10.5M21 7.5V10.5M15 25.5V28.5M21 25.5V28.5M7.5 15H10.5M7.5 21H10.5M25.5 15H28.5M25.5 21H28.5"
+            stroke={fg}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case 'knowledge':
+      return (
+        <>
+          <path d="M18 8.5L28 13.5L18 18.5L8 13.5L18 8.5Z" fill={fg} />
+          <path d="M8 18.5L18 23.5L28 18.5" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M8 23L18 28L28 23" stroke={soft} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    case 'notes':
+      return (
+        <>
+          <rect x="9.5" y="7.5" width="17" height="21" rx="3.2" fill={soft} />
+          <path d="M13 13.5H23M13 18H23M13 22.5H19" stroke={fg} strokeWidth="2.1" strokeLinecap="round" />
+          <circle cx="23.5" cy="23.5" r="3.5" fill={fg} />
+        </>
+      );
+    case 'storage':
+      return (
+        <>
+          <rect x="8.5" y="9" width="19" height="7.5" rx="2.6" fill={fg} />
+          <rect x="8.5" y="19.5" width="19" height="7.5" rx="2.6" fill={soft} />
+          <circle cx="23.5" cy="12.75" r="1.4" fill="#FFFFFF" />
+          <circle cx="23.5" cy="23.25" r="1.4" fill={fg} />
+          <path d="M12.5 12.75H18M12.5 23.25H18" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+        </>
+      );
+    case 'tasks':
+      return (
+        <>
+          <rect x="9" y="8" width="18" height="20" rx="3.2" fill={soft} />
+          <path d="M13.5 14.5L15.6 16.6L20 12.2" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M13.5 21.5H22.5" stroke={fg} strokeWidth="2.2" strokeLinecap="round" />
+        </>
+      );
+    case 'harness':
+      return (
+        <>
+          <rect x="8" y="8" width="20" height="20" rx="5" fill={soft} fillOpacity="0.55" />
+          <path
+            d="M8.5 18.5H13L15.8 11.5L19.8 24.5L22.5 18.5H27.5"
+            stroke={fg}
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case 'appearance':
+      return (
+        <>
+          <circle cx="18" cy="18" r="9.5" fill={soft} />
+          <path d="M18 8.5A9.5 9.5 0 0 1 27.5 18H18V8.5Z" fill={fg} />
+          <circle cx="14" cy="15" r="1.8" fill={fg} />
+          <circle cx="14.5" cy="21" r="1.6" fill="#FFFFFF" />
+          <circle cx="21" cy="21.5" r="1.8" fill={fg} />
+        </>
+      );
+    case 'chat-model':
+      return (
+        <>
+          <path
+            d="M9 12.5C9 10.29 10.79 8.5 13 8.5H23C25.21 8.5 27 10.29 27 12.5V19.5C27 21.71 25.21 23.5 23 23.5H16L11 27V23.5C9.9 23.5 9 22.6 9 21.5V12.5Z"
+            fill={fg}
+          />
+          <circle cx="14.2" cy="16" r="1.5" fill={soft} />
+          <circle cx="18" cy="16" r="1.5" fill="#FFFFFF" />
+          <circle cx="21.8" cy="16" r="1.5" fill={soft} />
+        </>
+      );
+    case 'embedding-model':
+      return (
+        <>
+          <path d="M12 12L24 12M12 12L18 24M24 12L18 24" stroke={soft} strokeWidth="2.2" strokeLinecap="round" />
+          <circle cx="12" cy="12" r="3.2" fill={fg} />
+          <circle cx="24" cy="12" r="3.2" fill={fg} />
+          <circle cx="18" cy="24" r="3.4" fill={fg} />
+        </>
+      );
+    case 'reranker-model':
+      return (
+        <>
+          <rect x="9" y="10" width="18" height="3.8" rx="1.9" fill={fg} />
+          <rect x="11.5" y="16.2" width="13" height="3.8" rx="1.9" fill={fg} fillOpacity="0.78" />
+          <rect x="14" y="22.4" width="8" height="3.8" rx="1.9" fill={soft} />
+        </>
+      );
+    case 'sync':
+      return (
+        <>
+          <path d="M11 16.5C11.6 12.5 14.8 9.8 18.6 9.8C21.3 9.8 23.6 11.2 24.9 13.3" stroke={fg} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M22.2 13.5H25.5V10.2" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M25 19.5C24.4 23.5 21.2 26.2 17.4 26.2C14.7 26.2 12.4 24.8 11.1 22.7" stroke={soft} strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M13.8 22.5H10.5V25.8" stroke={soft} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    case 'shield':
+      return (
+        <>
+          <path d="M18 8L26 11.2V17.8C26 22.8 22.5 26.2 18 28C13.5 26.2 10 22.8 10 17.8V11.2L18 8Z" fill={fg} />
+          <path d="M14.5 18L17 20.5L22 15" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    case 'webhook':
+      return (
+        <>
+          <path d="M19.5 8.5L11.5 19.5H17.5L16.5 27.5L24.5 16.5H18.5L19.5 8.5Z" fill={fg} />
+          <circle cx="25.5" cy="11" r="2.2" fill={soft} />
+        </>
+      );
+    case 'import':
+      return (
+        <>
+          <rect x="9" y="20" width="18" height="7" rx="2.4" fill={soft} />
+          <path d="M18 9V20.5M13.8 16.5L18 20.7L22.2 16.5" stroke={fg} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    case 'reindex':
+      return (
+        <>
+          <circle cx="18" cy="18" r="8.5" fill={soft} fillOpacity="0.55" />
+          <path d="M23.2 14.8A6.2 6.2 0 1 0 23.6 20.6" stroke={fg} strokeWidth="2.3" strokeLinecap="round" />
+          <path d="M20.5 15.2H24V11.7" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    case 'migrate':
+      return (
+        <>
+          <rect x="7.5" y="12.5" width="8.5" height="11" rx="2.4" fill={soft} />
+          <rect x="20" y="12.5" width="8.5" height="11" rx="2.4" fill={fg} />
+          <path d="M14 18H22M19.5 15.3L22.2 18L19.5 20.7" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      );
+    case 'mascot':
+      return (
+        <>
+          <path d="M11 14L13 9.5L16.5 12.2H19.5L23 9.5L25 14V21.5C25 24.5 22 26.5 18 26.5C14 26.5 11 24.5 11 21.5V14Z" fill={fg} />
+          <circle cx="15.2" cy="18.2" r="1.4" fill="#FFFFFF" />
+          <circle cx="20.8" cy="18.2" r="1.4" fill="#FFFFFF" />
+          <path d="M16.5 21.2C17.3 22 18.7 22 19.5 21.2" stroke={soft} strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      );
+  }
+}
+
+/** 管理后台专用双色矢量 SVG 图标徽标（适配浅/深色模式） */
+export function AdminModuleIcon({ kind, size = 34, className }: AdminIconProps) {
+  const palette = PALETTES[kind];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+      className={cn('shrink-0', className)}
+    >
+      <rect width="36" height="36" rx="9.5" fill={palette.bg} className="dark:hidden" />
+      <rect width="36" height="36" rx="9.5" fill={palette.darkBg} className="hidden dark:block" />
+      {renderGlyph(kind, palette.fg, palette.soft)}
+    </svg>
+  );
+}
+
+/** 迷你双色图标（适合管理端侧边栏与行内标签） */
+export function AdminMiniIcon({ kind, size = 18, className }: AdminIconProps) {
+  const palette = PALETTES[kind];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+      className={cn('shrink-0', className)}
+    >
+      <rect width="36" height="36" rx="10" fill={palette.bg} className="dark:hidden" />
+      <rect width="36" height="36" rx="10" fill={palette.darkBg} className="hidden dark:block" />
+      {renderGlyph(kind, palette.fg, palette.soft)}
+    </svg>
+  );
+}
+
+/** 浅色 / 深色界面预览微型窗口插画（用于外观设置页） */
+export function ThemeModePreviewSvg({ mode }: { mode: 'light' | 'dark' }) {
+  const isDark = mode === 'dark';
+  const frameBg = isDark ? '#191919' : '#FFFFFF';
+  const sidebarBg = isDark ? '#202020' : '#F7F7F5';
+  const border = isDark ? '#2F2F2F' : '#E6E5E0';
+  const lineStrong = isDark ? '#3F3F46' : '#D4D3CE';
+  const lineSoft = isDark ? '#2D2D30' : '#ECEBE7';
+  const accent = isDark ? '#6366F1' : '#4F46E5';
+  const accentSoft = isDark ? '#312E81' : '#E0E7FF';
+
+  return (
+    <svg
+      viewBox="0 0 180 104"
+      fill="none"
+      aria-hidden="true"
+      className="h-auto w-full rounded-lg border border-line"
+    >
+      <rect width="180" height="104" rx="8" fill={frameBg} />
+      {/* 左侧栏 */}
+      <rect width="48" height="104" rx="8" fill={sidebarBg} />
+      <rect x="40" width="8" height="104" fill={sidebarBg} />
+      <line x1="48" y1="0" x2="48" y2="104" stroke={border} strokeWidth="1" />
+      {/* 红黄绿窗口点 */}
+      <circle cx="11" cy="11" r="2.2" fill="#FF5F56" />
+      <circle cx="18.5" cy="11" r="2.2" fill="#FFBD2E" />
+      <circle cx="26" cy="11" r="2.2" fill="#27C93F" />
+      {/* 侧边栏条目 */}
+      <rect x="8" y="23" width="32" height="7" rx="2.5" fill={accentSoft} />
+      <circle cx="12.5" cy="26.5" r="1.8" fill={accent} />
+      <rect x="17" y="25.2" width="18" height="2.6" rx="1.3" fill={accent} />
+
+      <rect x="10" y="36" width="26" height="3" rx="1.5" fill={lineStrong} />
+      <rect x="10" y="45" width="22" height="3" rx="1.5" fill={lineSoft} />
+      <rect x="10" y="54" width="28" height="3" rx="1.5" fill={lineSoft} />
+      <rect x="10" y="63" width="19" height="3" rx="1.5" fill={lineSoft} />
+
+      {/* 右侧主画布 */}
+      <rect x="60" y="14" width="44" height="5.5" rx="2.5" fill={lineStrong} />
+      <rect x="60" y="24" width="76" height="3.2" rx="1.6" fill={lineSoft} />
+      {/* 指标卡 */}
+      <rect x="60" y="35" width="34" height="24" rx="4.5" fill={sidebarBg} stroke={border} strokeWidth="0.9" />
+      <circle cx="68" cy="43" r="3" fill="#10B981" fillOpacity="0.22" />
+      <circle cx="68" cy="43" r="1.5" fill="#10B981" />
+      <rect x="65" y="50" width="18" height="3.5" rx="1.5" fill={lineStrong} />
+
+      <rect x="99" y="35" width="34" height="24" rx="4.5" fill={sidebarBg} stroke={border} strokeWidth="0.9" />
+      <circle cx="107" cy="43" r="3" fill="#F59E0B" fillOpacity="0.22" />
+      <circle cx="107" cy="43" r="1.5" fill="#F59E0B" />
+      <rect x="104" y="50" width="16" height="3.5" rx="1.5" fill={lineStrong} />
+
+      <rect x="138" y="35" width="32" height="24" rx="4.5" fill={sidebarBg} stroke={border} strokeWidth="0.9" />
+      <circle cx="146" cy="43" r="3" fill={accent} fillOpacity="0.25" />
+      <circle cx="146" cy="43" r="1.5" fill={accent} />
+      <rect x="143" y="50" width="15" height="3.5" rx="1.5" fill={lineStrong} />
+
+      {/* 底部列表卡片 */}
+      <rect x="60" y="66" width="110" height="27" rx="5" fill={sidebarBg} stroke={border} strokeWidth="0.9" />
+      <rect x="68" y="74" width="48" height="3.5" rx="1.75" fill={lineStrong} />
+      <rect x="68" y="82" width="76" height="3" rx="1.5" fill={lineSoft} />
+      <rect x="148" y="75" width="14" height="8" rx="3" fill={accent} />
+    </svg>
+  );
+}

@@ -1,21 +1,14 @@
 import {
-  Activity,
   ArrowLeft,
-  Bot,
-  Cpu,
-  Database,
-  HardDrive,
-  LayoutDashboard,
-  ListTodo,
   Moon,
-  Palette,
   PanelLeftClose,
+  PanelLeftOpen,
   Sun,
-  UsersRound,
 } from 'lucide-react';
 import { Button, Tooltip } from 'tdesign-react';
 import { cn } from '../../lib/cn';
 import type { AdminSection, ThemeMode } from '../../types/workspace';
+import { AdminMiniIcon, AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
 
 interface AdminSidebarProps {
   isOpen: boolean;
@@ -24,6 +17,7 @@ interface AdminSidebarProps {
   activeAdminSection: AdminSection;
   activeTaskCount: number;
   theme: ThemeMode;
+  onOpen: () => void;
   onClose: () => void;
   onBackToWorkspace: () => void;
   onSelectAdminSection: (section: AdminSection) => void;
@@ -35,7 +29,7 @@ interface NavGroup {
   items: Array<{
     id: AdminSection;
     label: string;
-    icon: typeof LayoutDashboard;
+    iconKind: AdminIconKind;
     badge?: number;
     adminOnly?: boolean;
   }>;
@@ -48,33 +42,32 @@ export function AdminSidebar({
   activeAdminSection,
   activeTaskCount,
   theme,
+  onOpen,
   onClose,
   onBackToWorkspace,
   onSelectAdminSection,
   onToggleTheme,
 }: AdminSidebarProps) {
-  if (!isOpen) return null;
-
   const groups: NavGroup[] = [
     {
       label: '总览',
       items: [
-        { id: 'overview', label: '系统概览', icon: LayoutDashboard },
+        { id: 'overview', label: '系统概览', iconKind: 'overview' },
       ],
     },
     {
       label: '接入与团队',
       items: [
-        { id: 'channels', label: '渠道集成', icon: Bot },
-        { id: 'workspace', label: '团队与同步', icon: UsersRound },
+        { id: 'channels', label: '渠道集成', iconKind: 'channels' },
+        { id: 'workspace', label: '团队与同步', iconKind: 'workspace' },
       ],
     },
     {
       label: 'AI 与数据',
       items: [
-        { id: 'models', label: '模型服务', icon: Cpu, adminOnly: true },
-        { id: 'knowledge-ops', label: '知识库运维', icon: Database },
-        { id: 'storage', label: '存储与迁移', icon: HardDrive, adminOnly: true },
+        { id: 'models', label: '模型服务', iconKind: 'models', adminOnly: true },
+        { id: 'knowledge-ops', label: '知识库运维', iconKind: 'knowledge' },
+        { id: 'storage', label: '存储与迁移', iconKind: 'storage', adminOnly: true },
       ],
     },
     {
@@ -83,14 +76,108 @@ export function AdminSidebar({
         {
           id: 'tasks',
           label: '任务中心',
-          icon: ListTodo,
+          iconKind: 'tasks',
           badge: activeTaskCount > 0 ? activeTaskCount : undefined,
         },
-        { id: 'harness', label: '运行审计', icon: Activity },
-        { id: 'appearance', label: '外观与更新', icon: Palette },
+        { id: 'harness', label: '运行审计', iconKind: 'harness' },
+        { id: 'appearance', label: '外观与更新', iconKind: 'appearance' },
       ],
     },
   ];
+
+  // 收起态：桌面端显示 60px 窄图标轨，方便一键切换管理模块
+  if (!isOpen) {
+    const visibleItems = groups.flatMap((group) =>
+      group.items.filter((item) => !item.adminOnly || canManageInstance),
+    );
+    return (
+      <aside className="hidden h-full w-[60px] shrink-0 flex-col items-center border-r border-line bg-sidebar select-none md:flex">
+        {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
+
+        <div
+          className={cn(
+            'drag-region flex shrink-0 flex-col items-center gap-1.5 pt-2.5 pb-2',
+            isMacDesktop && 'pt-1',
+          )}
+        >
+          <Tooltip content="展开侧边栏" placement="right">
+            <button
+              type="button"
+              onClick={onOpen}
+              aria-label="展开侧边栏"
+              className="no-drag flex h-9 w-9 items-center justify-center rounded-xl text-secondary transition-colors hover:bg-hover hover:text-ink"
+            >
+              <PanelLeftOpen size={17} strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+
+          <Tooltip content="返回工作台" placement="right">
+            <button
+              type="button"
+              onClick={onBackToWorkspace}
+              aria-label="返回工作台"
+              className="no-drag flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface text-secondary transition-colors hover:bg-hover hover:text-ink"
+            >
+              <ArrowLeft size={16} strokeWidth={1.85} />
+            </button>
+          </Tooltip>
+        </div>
+
+        <div className="my-1 h-px w-7 bg-line" />
+
+        <nav
+          aria-label="管理后台快捷导航"
+          className="min-h-0 flex-1 space-y-1 overflow-y-auto py-1.5"
+        >
+          {visibleItems.map((item) => {
+            const isActive = activeAdminSection === item.id;
+            return (
+              <Tooltip
+                key={item.id}
+                content={item.badge ? `${item.label} (${item.badge})` : item.label}
+                placement="right"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectAdminSection(item.id)}
+                  aria-label={item.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    'relative flex h-9 w-9 items-center justify-center rounded-xl transition-all',
+                    isActive
+                      ? 'bg-active shadow-xs ring-1 ring-line-strong'
+                      : 'hover:bg-hover',
+                  )}
+                >
+                  <AdminMiniIcon kind={item.iconKind} size={20} />
+                  {item.badge !== undefined && (
+                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-sidebar" />
+                  )}
+                </button>
+              </Tooltip>
+            );
+          })}
+        </nav>
+
+        <div className="flex flex-col items-center border-t border-line py-2.5">
+          <Tooltip content={theme === 'dark' ? '切换浅色模式' : '切换深色模式'} placement="right">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+              className="flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+            >
+              {theme === 'dark' ? (
+                <Sun size={16} strokeWidth={1.8} className="text-amber-400" />
+              ) : (
+                <Moon size={16} strokeWidth={1.8} className="text-indigo-500" />
+              )}
+            </button>
+          </Tooltip>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col border-r border-line bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
@@ -125,12 +212,15 @@ export function AdminSidebar({
         </Tooltip>
       </div>
 
-      {/* 管理后台标识条 */}
-      <div className="px-4 pt-1 pb-3">
-        <div className="rounded-xl border border-line bg-surface px-3 py-2">
-          <div className="text-body-sm font-semibold text-ink">Knowria 管理后台</div>
-          <div className="mt-0.5 text-label text-muted">
-            {canManageInstance ? '实例管理员 · 私有化与运维' : '工作区运维视图'}
+      {/* 管理后台标识卡 */}
+      <div className="px-3.5 pt-1 pb-3">
+        <div className="flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5">
+          <AdminModuleIcon kind="overview" size={32} />
+          <div className="min-w-0">
+            <div className="truncate text-body-sm font-semibold text-ink">Knowria 控制台</div>
+            <div className="mt-0.5 truncate text-label text-muted">
+              {canManageInstance ? '实例管理员 · 运维配置' : '工作区运维视图'}
+            </div>
           </div>
         </div>
       </div>
@@ -145,12 +235,11 @@ export function AdminSidebar({
 
           return (
             <div key={group.label}>
-              <div className="px-3 pb-1.5 text-label font-medium text-muted">
+              <div className="px-2.5 pb-1.5 text-label font-medium text-muted">
                 {group.label}
               </div>
               <div className="space-y-0.5">
                 {visibleItems.map((item) => {
-                  const Icon = item.icon;
                   const isActive = activeAdminSection === item.id;
                   return (
                     <button
@@ -158,16 +247,23 @@ export function AdminSidebar({
                       type="button"
                       onClick={() => onSelectAdminSection(item.id)}
                       className={cn(
-                        'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
+                        'group flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-body transition-colors',
                         isActive
                           ? 'bg-active font-medium text-ink'
                           : 'text-secondary hover:bg-hover hover:text-ink',
                       )}
                     >
-                      <Icon size={15.5} strokeWidth={1.75} />
+                      <AdminMiniIcon
+                        kind={item.iconKind}
+                        size={20}
+                        className={cn(
+                          'transition-transform duration-150',
+                          isActive ? 'scale-100 opacity-100' : 'opacity-85 group-hover:opacity-100',
+                        )}
+                      />
                       <span className="truncate">{item.label}</span>
                       {item.badge !== undefined && (
-                        <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption tabular-nums text-secondary">
+                        <span className="ml-auto rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
                           {item.badge}
                         </span>
                       )}
@@ -180,9 +276,12 @@ export function AdminSidebar({
         })}
       </nav>
 
-      {/* 底部：浅/深色切换 */}
+      {/* 底部：实例状态与浅/深色切换 */}
       <div className="flex items-center justify-between border-t border-line px-4 py-2.5">
-        <span className="text-label text-muted">路由：/admin</span>
+        <span className="inline-flex items-center gap-1.5 text-label text-muted">
+          <span className="h-2 w-2 rounded-full bg-emerald-500" />
+          <span>{canManageInstance ? '控制台已连接' : '只读管理视图'}</span>
+        </span>
         <Tooltip content={theme === 'dark' ? '切换浅色模式' : '切换深色模式'} placement="top">
           <Button
             variant="text"
@@ -192,9 +291,9 @@ export function AdminSidebar({
             aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
             icon={
               theme === 'dark' ? (
-                <Sun size={15.5} strokeWidth={1.8} className="text-secondary" />
+                <Sun size={15.5} strokeWidth={1.8} className="text-amber-400" />
               ) : (
-                <Moon size={15.5} strokeWidth={1.8} className="text-secondary" />
+                <Moon size={15.5} strokeWidth={1.8} className="text-indigo-500" />
               )
             }
           />
