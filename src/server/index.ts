@@ -5,6 +5,10 @@ import { extname, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { handleSharedKnowledgeRoute } from './routes/shared-knowledge.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { handlePublicMcpOrOpenApiRequest } from './mcp/server.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { handlePublicMcpOAuthCallback } from './routes/mcp.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { loadEnvConfig } from './env.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { applyCors, configureAllowedOrigins, errorMessage, HttpInputError, isAllowedOrigin, sendJson } from './http.ts';
@@ -207,6 +211,14 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse,
     }
     if (requestUrl.pathname.startsWith('/api/shared/knowledge-bases/')) {
       const handled = await handleSharedKnowledgeRoute(request, response, requestUrl.pathname);
+      if (handled) return;
+    }
+    if (requestUrl.pathname === '/api/mcp' || requestUrl.pathname === '/api/v1/retrieve') {
+      const handled = await handlePublicMcpOrOpenApiRequest(request, response, requestUrl.pathname);
+      if (handled) return;
+    }
+    if (requestUrl.pathname === '/api/integrations/mcp-servers/oauth/callback') {
+      const handled = await handlePublicMcpOAuthCallback(request, response, requestUrl);
       if (handled) return;
     }
     if (rendererRoot && !requestUrl.pathname.startsWith('/api')) {

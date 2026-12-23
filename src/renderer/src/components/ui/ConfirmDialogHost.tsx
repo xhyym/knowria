@@ -1,7 +1,9 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/cn';
+import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '../../lib/motion';
 
 export interface ConfirmActionOptions {
   title: string;
@@ -76,25 +78,33 @@ export function ConfirmDialogHost() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [request]);
 
-  if (!request || typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
 
-  const isDanger = Boolean(request.danger);
-  const confirmText = request.confirmText ?? (isDanger ? '确认删除' : '确定');
-  const cancelText = request.cancelText ?? '取消';
+  const isDanger = Boolean(request?.danger);
+  const confirmText = request?.confirmText ?? (isDanger ? '确认删除' : '确定');
+  const cancelText = request?.cancelText ?? '取消';
 
   return createPortal(
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="knowria-confirm-title"
-      aria-describedby={request.description ? 'knowria-confirm-desc' : undefined}
-      className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
-      onClick={() => settle(false)}
-    >
-      <div
-        onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-[420px] overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
-      >
+    <AnimatePresence>
+      {request && (
+        <motion.div
+          key="confirm-dialog-backdrop"
+          variants={MODAL_BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="knowria-confirm-title"
+          aria-describedby={request.description ? 'knowria-confirm-desc' : undefined}
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+          onClick={() => settle(false)}
+        >
+          <motion.div
+            variants={MODAL_PANEL_VARIANTS}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-[420px] overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
+          >
         <div className="flex items-start gap-3.5 px-5 pb-4 pt-5">
           <div
             className={cn(
@@ -152,8 +162,10 @@ export function ConfirmDialogHost() {
             {confirmText}
           </button>
         </div>
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     window.document.body,
   );
 }

@@ -20,7 +20,11 @@ export type AdminIconKind =
   | 'import'
   | 'reindex'
   | 'migrate'
-  | 'mascot';
+  | 'mascot'
+  | 'finance'
+  | 'legal'
+  | 'education'
+  | 'engineering';
 
 interface AdminIconProps {
   kind: AdminIconKind;
@@ -56,6 +60,10 @@ const PALETTES: Record<AdminIconKind, Palette> = {
   reindex: { bg: '#FEF3C7', darkBg: '#302512', fg: '#D97706', soft: '#FCD34D' },
   migrate: { bg: '#ECFEFF', darkBg: '#112A30', fg: '#0891B2', soft: '#67E8F9' },
   mascot: { bg: '#FFF7ED', darkBg: '#302014', fg: '#EA580C', soft: '#FDBA74' },
+  finance: { bg: '#FFFBEB', darkBg: '#302410', fg: '#D97706', soft: '#FCD34D' },
+  legal: { bg: '#EEF2FF', darkBg: '#1C2040', fg: '#4338CA', soft: '#A5B4FC' },
+  education: { bg: '#ECFDF5', darkBg: '#102B22', fg: '#059669', soft: '#6EE7B7' },
+  engineering: { bg: '#F0F9FF', darkBg: '#122738', fg: '#0284C7', soft: '#7DD3FC' },
 };
 
 function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
@@ -243,6 +251,41 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
           <circle cx="15.2" cy="18.2" r="1.4" fill="#FFFFFF" />
           <circle cx="20.8" cy="18.2" r="1.4" fill="#FFFFFF" />
           <path d="M16.5 21.2C17.3 22 18.7 22 19.5 21.2" stroke={soft} strokeWidth="1.7" strokeLinecap="round" />
+        </>
+      );
+    case 'finance':
+      return (
+        <>
+          <rect x="8.5" y="19" width="4.5" height="8.5" rx="1.6" fill={soft} />
+          <rect x="15.75" y="14.5" width="4.5" height="13" rx="1.6" fill={fg} fillOpacity="0.82" />
+          <rect x="23" y="9.5" width="4.5" height="18" rx="1.6" fill={fg} />
+          <circle cx="11.5" cy="11.5" r="3" fill={fg} />
+        </>
+      );
+    case 'legal':
+      return (
+        <>
+          <path d="M18 8.5V26.5M12.5 26.5H23.5M10 12.5H26" stroke={fg} strokeWidth="2.1" strokeLinecap="round" />
+          <path d="M10.5 12.5L8 19.5C8 21.1 9.3 22 10.8 22C12.3 22 13.5 21.1 13.5 19.5L11 12.5Z" fill={soft} />
+          <path d="M25.5 12.5L23 19.5C23 21.1 24.3 22 25.8 22C27.3 22 28.5 21.1 28.5 19.5L26 12.5Z" fill={soft} />
+          <circle cx="18" cy="10" r="2.2" fill={fg} />
+        </>
+      );
+    case 'education':
+      return (
+        <>
+          <path d="M18 9L29 14.5L18 20L7 14.5L18 9Z" fill={fg} />
+          <path d="M12 17.5V23C12 24.8 14.7 26.5 18 26.5C21.3 26.5 24 24.8 24 23V17.5" fill={soft} />
+          <path d="M27 15.5V22.5" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="27" cy="23.5" r="1.6" fill={fg} />
+        </>
+      );
+    case 'engineering':
+      return (
+        <>
+          <path d="M14 12.5L8.5 18L14 23.5" stroke={fg} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M22 12.5L27.5 18L22 23.5" stroke={fg} strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M19.8 10.5L16.2 25.5" stroke={soft} strokeWidth="2.3" strokeLinecap="round" />
         </>
       );
   }

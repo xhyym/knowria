@@ -1,5 +1,7 @@
+import { motion } from 'framer-motion';
 import { BookOpen, Eye, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { DRAWER_RIGHT_VARIANTS } from '../../lib/motion';
 import type { CitationItem } from '../../types/workspace';
 import { FileTypeIcon } from '../icons/FileTypeIcon';
 
@@ -19,7 +21,13 @@ export function CitationDrawer({
   onClose,
 }: CitationDrawerProps) {
   return (
-    <aside className="flex h-full w-[min(390px,90vw)] shrink-0 flex-col border-l border-line bg-sidebar/55">
+    <motion.aside
+      variants={DRAWER_RIGHT_VARIANTS}
+      initial="hidden"
+      animate="visible"
+      exit="exit"
+      className="flex h-full w-[min(390px,90vw)] shrink-0 flex-col border-l border-line bg-sidebar/55"
+    >
       <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line px-4">
         <div className="flex items-center gap-2 text-body-sm font-semibold text-ink">
           <BookOpen size={15} className="text-secondary" />
@@ -127,6 +135,6 @@ export function CitationDrawer({
           );
         })}
       </div>
-    </aside>
+    </motion.aside>
   );
 }

@@ -121,10 +121,10 @@ export function AdminOverviewView({
   }> = [
     {
       section: 'channels',
-      title: '企微 / 飞书 / 钉钉渠道集成',
-      description: '配置企业内部 IM 机器人、事件回调与默认知识库绑定，支持员工在群内直接查资料。',
+      title: 'MCP 扩展与对外接入',
+      description: '按场景接入办公（飞书/钉钉/企微）、财务、法务、教育等 MCP 扩展，并签发 API Key 对外开放知识库。',
       iconKind: 'channels',
-      tag: 'B 端接入',
+      tag: '双向 MCP',
       tagTone: 'bg-teal-500/12 text-teal-700 dark:text-teal-300',
     },
     {

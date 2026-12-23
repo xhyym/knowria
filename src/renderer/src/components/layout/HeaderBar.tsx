@@ -1,7 +1,6 @@
-import { ListTodo, PanelLeftOpen, PanelRight, Plus, Search } from 'lucide-react';
+import { BookOpen, ListTodo, PanelLeftOpen, PanelRight, Plus, Search } from 'lucide-react';
 import { Button, Tag, Tooltip } from 'tdesign-react';
 import { cn } from '../../lib/cn';
-import { AdminMiniIcon } from '../icons/AdminIcons';
 
 interface HeaderBarProps {
   isSidebarOpen: boolean;
@@ -84,7 +83,7 @@ export function HeaderBar({
           <Tag
             size="small"
             variant="light"
-            icon={<AdminMiniIcon kind="knowledge" size={14} />}
+            icon={<BookOpen size={12.5} strokeWidth={1.75} />}
             className="hidden sm:inline-flex"
           >
             {subtitle}

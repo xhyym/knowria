@@ -24,6 +24,7 @@ import type {
   ComposerAttachment,
   HarnessTaskMode,
   KnowledgeBase,
+  McpServerRecord,
   RemoteModelInfo,
 } from '../../types/workspace';
 import { FileTypeIcon } from '../icons/FileTypeIcon';
@@ -95,6 +96,7 @@ interface ChatComposerProps {
   isStreaming: boolean;
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
+  linkedExtensions?: McpServerRecord[];
   taskMode: HarnessTaskMode;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
@@ -111,6 +113,7 @@ interface ChatComposerProps {
   audioTranscriptionEnabled: boolean;
   onTranscribeAudio: (audio: Blob, fileName: string, signal?: AbortSignal) => Promise<string>;
   onOpenSettings: () => void;
+  onOpenExtensions?: () => void;
   themePackId?: ThemePackId;
   showMascotPerch?: boolean;
   onOpenWardrobe?: () => void;
@@ -123,6 +126,7 @@ export function ChatComposer({
   isStreaming,
   knowledgeBases,
   selectedKnowledgeBaseId,
+  linkedExtensions = [],
   taskMode,
   availableModels,
   selectedModel,
@@ -139,6 +143,7 @@ export function ChatComposer({
   audioTranscriptionEnabled,
   onTranscribeAudio,
   onOpenSettings,
+  onOpenExtensions,
   themePackId = 'celadon-cat',
   showMascotPerch = false,
   onOpenWardrobe,
@@ -426,7 +431,8 @@ export function ChatComposer({
     };
   });
 
-  const hasContextBar = Boolean(selectedKb) || attachments.length > 0;
+  const hasContextBar =
+    Boolean(selectedKb) || attachments.length > 0 || linkedExtensions.length > 0;
   const feedbackToShow = externalFeedback || attachmentFeedback;
 
   return (
@@ -493,6 +499,22 @@ export function ChatComposer({
                 <X size={12} />
               </button>
             </div>
+          )}
+
+          {linkedExtensions.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenExtensions}
+              title={`当前对话已联动：${linkedExtensions.map((item) => item.name).join('、')}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/[0.08] px-2.5 py-1 text-caption font-medium text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="max-w-[180px] truncate">
+                {linkedExtensions.length === 1
+                  ? `已联动：${linkedExtensions[0]!.name}`
+                  : `已联动 ${linkedExtensions.length} 项能力`}
+              </span>
+            </button>
           )}
 
           {attachments.map((file, index) => (

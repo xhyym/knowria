@@ -431,6 +431,54 @@ export const documentMindmaps = pgTable('document_mindmaps', {
   index('idx_document_mindmaps_kb').on(table.knowledgeBaseId, table.updatedAt.desc()),
 ]);
 
+export const mcpServers = pgTable('mcp_servers', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  category: text('category').notNull().default('custom'),
+  transport: text('transport').notNull(),
+  authType: text('auth_type').notNull().default('none'),
+  oauthStatus: text('oauth_status').notNull().default('unauthenticated'),
+  oauthExpiresAt: text('oauth_expires_at'),
+  oauthScope: text('oauth_scope'),
+  oauthClientId: text('oauth_client_id'),
+  enabled: integer('enabled').notNull().default(1),
+  endpointUrl: text('endpoint_url'),
+  command: text('command'),
+  argsJson: text('args_json').notNull().default('[]'),
+  headerNamesJson: text('header_names_json').notNull().default('[]'),
+  envKeysJson: text('env_keys_json').notNull().default('[]'),
+  boundKnowledgeBaseIdsJson: text('bound_knowledge_base_ids_json').notNull().default('[]'),
+  enabledToolsJson: text('enabled_tools_json').notNull().default('[]'),
+  requireConfirmation: integer('require_confirmation').notNull().default(1),
+  discoveredToolsJson: text('discovered_tools_json').notNull().default('[]'),
+  lastConnectedAt: text('last_connected_at'),
+  lastError: text('last_error'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  index('idx_mcp_servers_workspace').on(table.workspaceId, table.updatedAt.desc()),
+]);
+
+export const apiKeys = pgTable('api_keys', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  keyPrefix: text('key_prefix').notNull(),
+  keyHash: text('key_hash').notNull(),
+  scope: text('scope').notNull().default('read'),
+  allowedKnowledgeBaseIdsJson: text('allowed_knowledge_base_ids_json').notNull().default('[]'),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at'),
+  revokedAt: text('revoked_at'),
+  lastUsedAt: text('last_used_at'),
+}, table => [
+  index('idx_api_keys_workspace').on(table.workspaceId, table.createdAt.desc()),
+  index('idx_api_keys_hash').on(table.keyHash),
+]);
+
 export const postgresDrizzleSchema = {
   appSettings,
   users,
@@ -464,6 +512,8 @@ export const postgresDrizzleSchema = {
   syncRemoteReceipts,
   syncDevices,
   syncDeviceCursors,
+  mcpServers,
+  apiKeys,
 };
 
 export type KnowledgeBaseRow = typeof knowledgeBases.$inferSelect;

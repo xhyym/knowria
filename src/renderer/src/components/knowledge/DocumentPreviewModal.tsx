@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
   Code2,
@@ -21,6 +22,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Mouse
 import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
+import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '../../lib/motion';
 import type { KnowledgeDocument, KnowledgeGalleryImage } from '../../types/workspace';
 import { FileTypeIcon, getFileTypeLabel, resolveFileIconKind, type FileIconKind } from '../icons/FileTypeIcon';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
@@ -1474,14 +1476,18 @@ export function DocumentPreviewModal({
 
   return createPortal(
     <Fragment>
-      <div
+      <motion.div
+        variants={MODAL_BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
         role="dialog"
         aria-modal="true"
         aria-label={`预览文档 ${doc.title}`}
         className="fixed inset-0 z-[85] flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-5"
         onClick={onClose}
       >
-        <div
+        <motion.div
+          variants={MODAL_PANEL_VARIANTS}
           onClick={(event) => event.stopPropagation()}
           className="flex h-[min(90vh,900px)] w-[min(94vw,1220px)] flex-col overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
         >
@@ -1635,39 +1641,47 @@ export function DocumentPreviewModal({
               </div>
             )}
           </div>
-        </div>
-      </div>
+        </motion.div>
+      </motion.div>
 
       {/* 内嵌插图点击放大浮层 */}
-      {zoomedImage && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="放大查看图片"
-          className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
-          onClick={() => setZoomedImage(null)}
-        >
-          <button
-            type="button"
+      <AnimatePresence>
+        {zoomedImage && (
+          <motion.div
+            key="zoomed-image-backdrop"
+            variants={MODAL_BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            role="dialog"
+            aria-modal="true"
+            aria-label="放大查看图片"
+            className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-black/80 p-6 backdrop-blur-sm"
             onClick={() => setZoomedImage(null)}
-            aria-label="关闭大图"
-            className="absolute right-5 top-5 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
           >
-            <X size={18} />
-          </button>
-          <img
-            src={zoomedImage.src}
-            alt={zoomedImage.title || '文档插图'}
-            onClick={(event) => event.stopPropagation()}
-            className="max-h-[84vh] max-w-[90vw] rounded-lg object-contain shadow-2xl"
-          />
-          {zoomedImage.title && (
-            <p className="mt-3 max-w-[80vw] truncate rounded-full bg-black/50 px-4 py-1.5 text-label text-white/90">
-              {zoomedImage.title}
-            </p>
-          )}
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setZoomedImage(null)}
+              aria-label="关闭大图"
+              className="absolute right-5 top-5 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+            >
+              <X size={18} />
+            </button>
+            <motion.img
+              variants={MODAL_PANEL_VARIANTS}
+              src={zoomedImage.src}
+              alt={zoomedImage.title || '文档插图'}
+              onClick={(event) => event.stopPropagation()}
+              className="max-h-[84vh] max-w-[90vw] rounded-lg object-contain shadow-2xl"
+            />
+            {zoomedImage.title && (
+              <p className="mt-3 max-w-[80vw] truncate rounded-full bg-black/50 px-4 py-1.5 text-label text-white/90">
+                {zoomedImage.title}
+              </p>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </Fragment>,
     window.document.body,
   );

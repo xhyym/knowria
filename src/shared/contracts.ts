@@ -742,3 +742,143 @@ export type MindMapStreamEvent<TRecord = DocumentMindMapRecord | KnowledgeMindMa
   | { type: 'progress'; progress: MindMapGenerationProgress }
   | { type: 'done'; mindMap: TRecord }
   | { type: 'error'; message: string };
+
+/** MCP 外部扩展按业务领域分类（覆盖办公、财务、法务、教育、研发与自定义场景）。 */
+export type McpDomainCategory = 'office' | 'finance' | 'legal' | 'education' | 'engineering' | 'custom';
+
+/** MCP 传输协议：Streamable HTTP 或本机 Stdio 子进程。 */
+export type McpTransportType = 'http' | 'stdio';
+
+/** MCP 身份认证方式：免密直连、密钥/Token 或 OAuth 2.1 账号授权登录。 */
+export type McpAuthType = 'none' | 'token' | 'oauth';
+
+/** OAuth 2.1 授权状态。 */
+export type McpOAuthStatus = 'unauthenticated' | 'authorized' | 'expired';
+
+/** 外部 MCP Server 暴露的单条工具定义。 */
+export interface McpDiscoveredTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** 工作区已配置的外部 MCP Server 记录（敏感 Header/Env/OAuth Token 值仅存加密凭据库，此处只返回元数据）。 */
+export interface McpServerRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  description: string;
+  category: McpDomainCategory;
+  transport: McpTransportType;
+  authType: McpAuthType;
+  oauthStatus: McpOAuthStatus;
+  oauthExpiresAt?: string | null;
+  oauthScope?: string | null;
+  oauthClientId?: string | null;
+  enabled: boolean;
+  endpointUrl?: string;
+  command?: string;
+  args: string[];
+  headerNames: string[];
+  envKeys: string[];
+  /** 为空表示工作区全局可用；非空时仅在挂载对应知识库时自动注入对话。 */
+  boundKnowledgeBaseIds: string[];
+  /** 为空表示启用全部已发现工具；非空时仅启用勾选白名单工具以防 Token 膨胀。 */
+  enabledTools: string[];
+  /** 调用该外部 MCP 工具前是否需要用户点击确认弹窗。 */
+  requireConfirmation: boolean;
+  discoveredTools: McpDiscoveredTool[];
+  lastConnectedAt?: string | null;
+  lastError?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateMcpServerRequest {
+  name: string;
+  description?: string;
+  category: McpDomainCategory;
+  transport: McpTransportType;
+  authType?: McpAuthType;
+  oauthClientId?: string;
+  oauthClientSecret?: string;
+  oauthScope?: string;
+  enabled?: boolean;
+  endpointUrl?: string;
+  command?: string;
+  args?: string[];
+  headers?: Record<string, string>;
+  env?: Record<string, string>;
+  boundKnowledgeBaseIds?: string[];
+  enabledTools?: string[];
+  requireConfirmation?: boolean;
+}
+
+export interface UpdateMcpServerRequest {
+  name?: string;
+  description?: string;
+  category?: McpDomainCategory;
+  transport?: McpTransportType;
+  authType?: McpAuthType;
+  oauthClientId?: string;
+  oauthClientSecret?: string;
+  oauthScope?: string;
+  enabled?: boolean;
+  endpointUrl?: string;
+  command?: string;
+  args?: string[];
+  /** 仅在显式提供时覆盖更新对应加密凭据；未提供则保留原凭据。 */
+  headers?: Record<string, string>;
+  env?: Record<string, string>;
+  boundKnowledgeBaseIds?: string[];
+  enabledTools?: string[];
+  requireConfirmation?: boolean;
+}
+
+export interface McpOAuthStartResult {
+  authorizationUrl: string;
+  state: string;
+  redirectUri: string;
+  authorizationServer?: string;
+}
+
+export interface McpServerTestResult {
+  ok: boolean;
+  serverName?: string;
+  serverVersion?: string;
+  tools: McpDiscoveredTool[];
+  durationMs: number;
+  error?: string;
+}
+
+/** 对外开放（Knowria MCP Server / OpenAPI）API Key 权限范围。 */
+export type ApiKeyScope = 'read' | 'read_write';
+
+/** 对外开放 API Key 持久化元数据（不返回明文密钥）。 */
+export interface ApiKeyRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  keyPrefix: string;
+  scope: ApiKeyScope;
+  /** 为空表示可访问当前工作区全部知识库；非空时仅限访问指定知识库。 */
+  allowedKnowledgeBaseIds: string[];
+  createdBy: string;
+  createdAt: string;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  lastUsedAt?: string | null;
+}
+
+export interface CreateApiKeyRequest {
+  name: string;
+  scope?: ApiKeyScope;
+  allowedKnowledgeBaseIds?: string[];
+  expiresInDays?: number | null;
+}
+
+export interface CreatedApiKeyResult {
+  apiKey: ApiKeyRecord;
+  /** 仅在创建瞬间返回一次明文 Bearer 密钥，服务端只存 SHA-256 哈希。 */
+  secretKey: string;
+}

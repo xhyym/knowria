@@ -35,6 +35,7 @@ import type {
   HarnessToolConfirmationRequest,
   KnowledgeBase,
   KnowledgeDocument,
+  McpServerRecord,
   RemoteModelInfo,
 } from '../../types/workspace';
 import { AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
@@ -53,6 +54,7 @@ interface ChatWorkspaceProps {
   attachments: ComposerAttachment[];
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
+  linkedExtensions?: McpServerRecord[];
   taskMode: HarnessTaskMode;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
@@ -72,6 +74,7 @@ interface ChatWorkspaceProps {
   audioSpeechEnabled: boolean;
   onSynthesizeSpeech: (text: string, signal?: AbortSignal) => Promise<Blob>;
   onOpenSettings: () => void;
+  onOpenExtensions?: () => void;
   onOpenKnowledgeBase: (tab?: 'documents' | 'retrieve' | 'config') => void;
   onOpenNotes: () => void;
   onSaveAsNote: (message: ChatMessage) => Promise<boolean>;
@@ -233,6 +236,7 @@ export function ChatWorkspace({
   attachments,
   knowledgeBases,
   selectedKnowledgeBaseId,
+  linkedExtensions = [],
   taskMode,
   availableModels,
   selectedModel,
@@ -252,6 +256,7 @@ export function ChatWorkspace({
   audioSpeechEnabled,
   onSynthesizeSpeech,
   onOpenSettings,
+  onOpenExtensions,
   onOpenKnowledgeBase,
   onSaveAsNote,
   onInspectCitation,
@@ -636,6 +641,7 @@ export function ChatWorkspace({
               attachments={attachments}
               knowledgeBases={knowledgeBases}
               selectedKnowledgeBaseId={selectedKnowledgeBaseId}
+              linkedExtensions={linkedExtensions}
               taskMode={taskMode}
               availableModels={availableModels}
               selectedModel={selectedModel}
@@ -649,6 +655,7 @@ export function ChatWorkspace({
               audioTranscriptionEnabled={audioTranscriptionEnabled}
               onTranscribeAudio={onTranscribeAudio}
               onOpenSettings={onOpenSettings}
+              onOpenExtensions={onOpenExtensions}
               themePackId={themePackId}
               showMascotPerch={showMascotPerch}
               onOpenWardrobe={onOpenWardrobe}
@@ -1161,6 +1168,7 @@ export function ChatWorkspace({
                 attachments={attachments}
                 knowledgeBases={knowledgeBases}
                 selectedKnowledgeBaseId={selectedKnowledgeBaseId}
+                linkedExtensions={linkedExtensions}
                 taskMode={taskMode}
                 availableModels={availableModels}
                 selectedModel={selectedModel}
@@ -1175,6 +1183,7 @@ export function ChatWorkspace({
                 audioTranscriptionEnabled={audioTranscriptionEnabled}
                 onTranscribeAudio={onTranscribeAudio}
                 onOpenSettings={onOpenSettings}
+              onOpenExtensions={onOpenExtensions}
                 themePackId={themePackId}
                 showMascotPerch={showMascotPerch}
                 onOpenWardrobe={onOpenWardrobe}
@@ -1193,15 +1202,18 @@ export function ChatWorkspace({
         </div>
       </div>
 
-      {isCitationDrawerOpen && activeCitations.length > 0 && (
-        <CitationDrawer
-          citations={activeCitations}
-          activeIndex={activeCitationIndex}
-          onSelectIndex={(index) => onInspectCitation(activeCitations, index)}
-          onPreviewDocument={(citation) => void handleOpenCitationPreview(citation)}
-          onClose={onCloseCitationDrawer}
-        />
-      )}
+      <AnimatePresence>
+        {isCitationDrawerOpen && activeCitations.length > 0 && (
+          <CitationDrawer
+            key="citation-drawer"
+            citations={activeCitations}
+            activeIndex={activeCitationIndex}
+            onSelectIndex={(index) => onInspectCitation(activeCitations, index)}
+            onPreviewDocument={(citation) => void handleOpenCitationPreview(citation)}
+            onClose={onCloseCitationDrawer}
+          />
+        )}
+      </AnimatePresence>
 
       {/* 对话引用直连的多格式文档预览弹窗 */}
       <DocumentPreviewModal

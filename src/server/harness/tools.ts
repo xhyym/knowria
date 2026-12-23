@@ -13,6 +13,8 @@ import { createNoteFromInput, listWorkspaceNotePage, readWorkspaceNote } from '.
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { retrieveKnowledgeBase } from '../application/retrieval-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { executeScopedExternalMcpTool, type ScopedExternalMcpTool } from '../application/mcp-integration-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { WorkspaceRole } from '../repositories/workspace-repository.ts';
 
 export interface HarnessToolContext {
@@ -24,6 +26,7 @@ export interface HarnessToolContext {
   isInstanceAdmin?: boolean;
   canWriteWorkspace: boolean;
   knowledgeBaseId?: string;
+  externalMcpTools?: ScopedExternalMcpTool[];
   signal?: AbortSignal;
 }
 
@@ -376,37 +379,85 @@ export function registerHarnessTool(tool: HarnessToolRegistration): void {
   registeredTools.set(tool.definition.name, tool);
 }
 
-/** 仅向模型公开当前运行具备权限的工具。 */
+function findExternalMcpTool(toolName: string, context?: Pick<HarnessToolContext, 'externalMcpTools'>): ScopedExternalMcpTool | undefined {
+  return context?.externalMcpTools?.find(item => item.qualifiedName === toolName);
+}
+
+/** 仅向模型公开当前运行具备权限的内置工具 + 匹配当前工作区/知识库作用域的外部 MCP 工具。 */
 export function listAvailableHarnessTools(context: HarnessToolContext): ModelToolDefinition[] {
-  return [...registeredTools.values()]
+  const builtin = [...registeredTools.values()]
     .filter((tool) => {
       if (tool.permission === 'write') return context.canWriteWorkspace;
       if (tool.scope === 'knowledge_base') return context.knowledgeBaseId !== undefined;
       return true;
     })
     .map((tool) => tool.definition);
+
+  const external: ModelToolDefinition[] = (context.externalMcpTools ?? []).map((item) => ({
+    name: item.qualifiedName,
+    description: `[扩展·${item.serverName}] ${item.tool.description || item.tool.name}`,
+    parameters: item.tool.inputSchema && typeof item.tool.inputSchema === 'object'
+      ? item.tool.inputSchema
+      : { type: 'object', properties: {} },
+  }));
+
+  return [...builtin, ...external];
 }
 
-export function requiresHarnessToolConfirmation(toolName: string): boolean {
+export function requiresHarnessToolConfirmation(toolName: string, context?: Pick<HarnessToolContext, 'externalMcpTools'>): boolean {
+  const external = findExternalMcpTool(toolName, context);
+  if (external) return external.requireConfirmation;
   return registeredTools.get(toolName)?.confirmation === 'required';
 }
 
-export function isHarnessToolWrite(toolName: string): boolean {
+export function isHarnessToolWrite(toolName: string, context?: Pick<HarnessToolContext, 'externalMcpTools'>): boolean {
+  const external = findExternalMcpTool(toolName, context);
+  if (external) return external.requireConfirmation;
   return registeredTools.get(toolName)?.permission === 'write';
 }
 
 /** 校验需要人工确认的工具参数并生成可直接展示给发起者的操作摘要。 */
-export function describeHarnessToolConfirmation(call: ModelToolCall): { toolName: string; summary: string } {
+export function describeHarnessToolConfirmation(call: ModelToolCall, context?: Pick<HarnessToolContext, 'externalMcpTools'>): { toolName: string; summary: string } {
+  const external = findExternalMcpTool(call.name, context);
+  if (external) {
+    const input = parseHarnessToolInput(call);
+    const previewArgs = JSON.stringify(input, null, 2);
+    return {
+      toolName: external.qualifiedName,
+      summary: `调用外部 MCP 扩展「${external.serverName}」的工具 ${external.tool.name}\n参数：\n${previewArgs.slice(0, 1200)}`,
+    };
+  }
   const tool = registeredTools.get(call.name);
   if (!tool || tool.confirmation !== 'required' || !tool.previewConfirmation) throw new HarnessToolAuthorizationError(`工具没有可确认的操作摘要：${call.name}`);
   const input = parseHarnessToolInput(call);
   return { toolName: tool.definition.name, summary: tool.previewConfirmation(input) };
 }
 
-/** 校验工具名、确认策略、权限范围和参数，再执行注册工具。 */
+/** 校验工具名、确认策略、权限范围和参数，再执行注册工具或外部 MCP 工具。 */
 export async function executeHarnessTool(call: ModelToolCall, context: HarnessToolContext, confirmationGranted = false): Promise<HarnessToolResult> {
   if (!call.id || call.id.length > 200) throw new Error('模型工具调用 ID 无效');
   if (call.arguments.length > 16_000) throw new Error('模型工具调用参数超过 16 KiB 限制');
+  const external = findExternalMcpTool(call.name, context);
+  if (external) {
+    if (external.requireConfirmation && !confirmationGranted) {
+      throw new HarnessToolAuthorizationError(`外部 MCP 工具需要用户确认后才能执行：${external.serverName} / ${external.tool.name}`);
+    }
+    const argumentsValue = parseHarnessToolInput(call);
+    const result = await executeScopedExternalMcpTool(
+      context.workspaceId,
+      external.serverId,
+      external.tool.name,
+      argumentsValue,
+      context.signal,
+    );
+    if (result.isError) {
+      throw new Error(`外部扩展「${external.serverName}」返回错误：${result.text.slice(0, 300)}`);
+    }
+    return {
+      content: result.text,
+      summary: `已调用「${external.serverName} · ${external.tool.name}」`,
+    };
+  }
   const tool = registeredTools.get(call.name);
   if (!tool) throw new HarnessToolAuthorizationError(`工具未注册：${call.name}`);
   if (tool.confirmation === 'required' && !confirmationGranted) throw new HarnessToolAuthorizationError(`工具调用需要用户确认，当前没有可用的确认记录：${call.name}`);

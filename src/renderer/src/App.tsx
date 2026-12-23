@@ -1,4 +1,6 @@
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { VIEW_FADE_VARIANTS } from './lib/motion';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
 import { SharedKnowledgeView } from './components/knowledge/SharedKnowledgeView';
 import { CommandPalette } from './components/common/CommandPalette';
@@ -29,6 +31,7 @@ import type {
   HarnessTaskMode,
   HarnessTraceStep,
   KnowledgeBase,
+  McpServerRecord,
   RemoteModelInfo,
   WorkspaceRecord,
 } from './types/workspace';
@@ -48,7 +51,7 @@ const SIDEBAR_THREAD_PAGE_SIZE = 30;
 
 const ADMIN_SECTION_TITLES: Record<AdminSection, string> = {
   overview: '系统概览',
-  channels: '渠道集成',
+  channels: '连接与扩展',
   workspace: '团队与同步',
   models: '模型服务',
   'knowledge-ops': '知识库运维',
@@ -146,6 +149,7 @@ function WorkspaceApp() {
   const [availableModels, setAvailableModels] = useState<RemoteModelInfo[]>([]);
   const [selectedChatModel, setSelectedChatModel] = useState('');
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServerRecord[]>([]);
   const [noteCount, setNoteCount] = useState(0);
   const [backgroundTasks, setBackgroundTasks] = useState<BackgroundTask[]>([]);
   const [taskNotice, setTaskNotice] = useState<string | null>(null);
@@ -1110,6 +1114,21 @@ function WorkspaceApp() {
   const headerSubtitle =
     appMode === 'workspace' && activeSection === 'chat' && activeKb ? activeKb.name : undefined;
 
+  useEffect(() => {
+    if (authPhase !== 'ready') return;
+    let cancelled = false;
+    void api.listMcpServers()
+      .then((list) => {
+        if (!cancelled) setMcpServers(list);
+      })
+      .catch(() => {
+        if (!cancelled) setMcpServers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authPhase, activeWorkspaceId]);
+
   if (authPhase !== 'ready') {
     return (
       <div className="flex h-full min-h-screen w-full items-center justify-center bg-canvas px-5 text-ink">
@@ -1145,11 +1164,18 @@ function WorkspaceApp() {
     );
   }
 
+  const activeLinkedExtensions = mcpServers.filter((server) => {
+    if (!server.enabled || server.discoveredTools.length === 0) return false;
+    if (server.boundKnowledgeBaseIds.length === 0) return true;
+    return Boolean(selectedKnowledgeBaseId && server.boundKnowledgeBaseIds.includes(selectedKnowledgeBaseId));
+  });
+
   const activeBackgroundTaskCount = backgroundTasks.filter(
     (task) => task.status === 'queued' || task.status === 'running',
   ).length;
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex h-full w-full overflow-hidden bg-frame text-ink">
       {appMode === 'admin' ? (
         <AdminSidebar
@@ -1231,6 +1257,15 @@ function WorkspaceApp() {
           onNewChat={handleNewChat}
         />
 
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={appMode === 'admin' ? `admin:${activeAdminSection}` : `workspace:${activeSection}`}
+            variants={VIEW_FADE_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
         {/* 前台工作台视图（个人 & 全员日常使用） */}
         {appMode === 'workspace' && activeSection === 'chat' && (
           <ChatWorkspace
@@ -1241,6 +1276,7 @@ function WorkspaceApp() {
             attachments={attachments}
             knowledgeBases={knowledgeBases}
             selectedKnowledgeBaseId={selectedKnowledgeBaseId}
+            linkedExtensions={activeLinkedExtensions}
             taskMode={taskMode}
             availableModels={availableModels}
             selectedModel={selectedChatModel || globalSettings.chat.model}
@@ -1264,6 +1300,7 @@ function WorkspaceApp() {
             audioSpeechEnabled={Boolean(globalSettings.audioSpeech?.baseUrl.trim() && globalSettings.audioSpeech.model.trim() && globalSettings.audioSpeech.voice.trim())}
             onSynthesizeSpeech={api.synthesizeSpeech}
             onOpenSettings={() => openAdminConsole(canManageInstance ? 'models' : 'appearance')}
+            onOpenExtensions={() => openAdminConsole('channels')}
             onOpenKnowledgeBase={(tab = 'documents') => {
               if (!navigateToSection('knowledge')) return;
               setKbInitialTab(tab);
@@ -1363,8 +1400,13 @@ function WorkspaceApp() {
         )}
 
         {appMode === 'admin' && activeAdminSection === 'channels' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载渠道集成…</div>}>
-            <ChannelIntegrationsView knowledgeBases={knowledgeBases} />
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载扩展与接入…</div>}>
+            <ChannelIntegrationsView
+              knowledgeBases={knowledgeBases}
+              canWrite={canWriteWorkspace}
+              onNotify={showActionNotice}
+              onServersChanged={setMcpServers}
+            />
           </Suspense>
         )}
 
@@ -1465,28 +1507,38 @@ function WorkspaceApp() {
             />
           </Suspense>
         )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
-      {(actionNotice || taskNotice) && (
-        <div className="fixed right-4 bottom-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 sm:right-5 sm:bottom-5">
-          {actionNotice && (
-            <div role="alert" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.14)]">
-              <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink">{actionNotice}</p>
-              <button type="button" aria-label="关闭提示" onClick={() => {
-                if (actionNoticeTimerRef.current !== null) window.clearTimeout(actionNoticeTimerRef.current);
-                actionNoticeTimerRef.current = null;
-                setActionNotice(null);
-              }} className="shrink-0 rounded px-1 text-[11px] text-muted hover:bg-hover hover:text-ink">关闭</button>
-            </div>
-          )}
-          {taskNotice && (
-            <div role="status" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.14)]">
-              <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink">{taskNotice}</p>
-              <button type="button" onClick={() => { if (navigateToSection('tasks')) setTaskNotice(null); }} className="shrink-0 text-[11px] font-medium text-accent hover:underline">查看</button>
-            </div>
-          )}
-        </div>
-      )}
+      <AnimatePresence>
+        {(actionNotice || taskNotice) && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed right-4 bottom-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 sm:right-5 sm:bottom-5"
+          >
+            {actionNotice && (
+              <div role="alert" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.14)]">
+                <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink">{actionNotice}</p>
+                <button type="button" aria-label="关闭提示" onClick={() => {
+                  if (actionNoticeTimerRef.current !== null) window.clearTimeout(actionNoticeTimerRef.current);
+                  actionNoticeTimerRef.current = null;
+                  setActionNotice(null);
+                }} className="shrink-0 rounded px-1 text-[11px] text-muted hover:bg-hover hover:text-ink">关闭</button>
+              </div>
+            )}
+            {taskNotice && (
+              <div role="status" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.14)]">
+                <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink">{taskNotice}</p>
+                <button type="button" onClick={() => { if (navigateToSection('tasks')) setTaskNotice(null); }} className="shrink-0 text-[11px] font-medium text-accent hover:underline">查看</button>
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {appMode === 'workspace' &&
         mascotMounts.cornerCompanion &&
@@ -1534,6 +1586,7 @@ function WorkspaceApp() {
 
       <ConfirmDialogHost />
     </div>
+    </MotionConfig>
   );
 }
 

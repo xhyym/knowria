@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/cn';
+import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '../../lib/motion';
 import { FileTypeIcon } from '../icons/FileTypeIcon';
 
 export type UploadModalTab = 'files' | 'text' | 'url';
@@ -528,22 +530,30 @@ export function UploadDocumentsModal({
     pasteTitle,
   ]);
 
-  if (!visible || typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
 
   const showAnimationStage = isBusy || completionSummary !== null;
 
   return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="添加资料"
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
-      <div
-        onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[88vh] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
-      >
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          key="upload-modal-backdrop"
+          variants={MODAL_BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          role="dialog"
+          aria-modal="true"
+          aria-label="添加资料"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+          onClick={onClose}
+        >
+          <motion.div
+            variants={MODAL_PANEL_VARIANTS}
+            onClick={(event) => event.stopPropagation()}
+            className="flex max-h-[88vh] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
+          >
         {/* 弹窗头部 */}
         <header className="flex items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3.5">
           <div className="min-w-0">
@@ -825,8 +835,10 @@ export function UploadDocumentsModal({
             )}
           </div>
         </footer>
-      </div>
-    </div>,
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     window.document.body,
   );
 }

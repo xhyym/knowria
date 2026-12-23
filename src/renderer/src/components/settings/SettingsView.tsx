@@ -1,10 +1,10 @@
-import { Check, Loader2, Pencil, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react';
+import { Check, Cpu, Download, HardDrive, Image, Loader2, Pencil, Plus, RefreshCw, SearchCode, Trash2, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Select, Switch } from 'tdesign-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { GlobalModelSettings, RemoteModelInfo, StorageProviderConfig, UpdateGlobalModelSettings } from '../../types/workspace';
-import { AdminMiniIcon, AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
+import { AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
 import { ModelProviderIcon, StorageProviderIcon } from '../icons/BrandIcons';
 import { DesktopUpdatePanel } from './DesktopUpdatePanel';
 
@@ -346,12 +346,12 @@ export function SettingsView({
   }, [scope, activeSettingsTab]);
 
   const isDesktopApp = Boolean(window.knowriaDesktop);
-  const allTabs: Array<{ id: SettingsTab; label: string; description: string; iconKind: AdminIconKind }> = [
-    { id: 'chat', label: '对话模型', description: 'Chat 主模型与预设', iconKind: 'chat-model' },
-    { id: 'retrieval', label: '向量与重排', description: 'Embedding 与 Reranker', iconKind: 'embedding-model' },
-    { id: 'media', label: '多模态与语音', description: 'OCR、转写与朗读', iconKind: 'appearance' },
-    { id: 'storage', label: '文件存储', description: '本地目录与 S3 迁移', iconKind: 'storage' },
-    ...(isDesktopApp ? [{ id: 'desktop' as const, label: '桌面更新', description: '检查与安装新版本', iconKind: 'sync' as const }] : []),
+  const allTabs: Array<{ id: SettingsTab; label: string; description: string; icon: typeof Cpu; iconKind: AdminIconKind }> = [
+    { id: 'chat', label: '对话模型', description: 'Chat 主模型与预设', icon: Cpu, iconKind: 'chat-model' },
+    { id: 'retrieval', label: '向量与重排', description: 'Embedding 与 Reranker', icon: SearchCode, iconKind: 'embedding-model' },
+    { id: 'media', label: '多模态与语音', description: 'OCR、转写与朗读', icon: Image, iconKind: 'appearance' },
+    { id: 'storage', label: '文件存储', description: '本地目录与 S3 迁移', icon: HardDrive, iconKind: 'storage' },
+    ...(isDesktopApp ? [{ id: 'desktop' as const, label: '桌面更新', description: '检查与安装新版本', icon: Download, iconKind: 'sync' as const }] : []),
   ];
   const settingsTabs =
     scope === 'models'
@@ -374,7 +374,7 @@ export function SettingsView({
             </p>
           </div>
           <nav aria-label="设置分组" className="flex gap-1 overflow-x-auto lg:flex-col">
-            {settingsTabs.map(({ id, label, description, iconKind }) => {
+            {settingsTabs.map(({ id, label, description, icon: Icon }) => {
               const isActive = activeSettingsTab === id;
               return (
                 <button
@@ -388,7 +388,11 @@ export function SettingsView({
                       : 'text-secondary hover:bg-hover hover:text-ink',
                   )}
                 >
-                  <AdminMiniIcon kind={iconKind} size={20} />
+                  <Icon
+                    size={15}
+                    strokeWidth={1.75}
+                    className={cn('shrink-0', isActive ? 'text-ink' : 'text-muted')}
+                  />
                   <div className="min-w-0">
                     <div className="text-body-sm leading-tight">{label}</div>
                     <div className="mt-0.5 hidden truncate text-caption font-normal text-muted lg:block">
@@ -407,7 +411,7 @@ export function SettingsView({
         <div className="w-full max-w-[920px] space-y-5">
           {scope === 'models' && (
             <div className="flex flex-wrap items-center gap-1.5 border-b border-line pb-3">
-              {settingsTabs.map(({ id, label, iconKind }) => {
+              {settingsTabs.map(({ id, label, icon: Icon }) => {
                 const isActive = activeSettingsTab === id;
                 return (
                   <button
@@ -415,13 +419,17 @@ export function SettingsView({
                     type="button"
                     onClick={() => setActiveSettingsTab(id)}
                     className={cn(
-                      'inline-flex h-8.5 items-center gap-2 rounded-lg px-3 text-body-sm transition-colors',
+                      'inline-flex h-8.5 items-center gap-1.5 rounded-lg px-3 text-body-sm transition-colors',
                       isActive
                         ? 'bg-active font-medium text-ink'
                         : 'text-secondary hover:bg-hover hover:text-ink',
                     )}
                   >
-                    <AdminMiniIcon kind={iconKind} size={18} />
+                    <Icon
+                      size={14.5}
+                      strokeWidth={1.75}
+                      className={cn('shrink-0', isActive ? 'text-ink' : 'text-muted')}
+                    />
                     <span>{label}</span>
                   </button>
                 );

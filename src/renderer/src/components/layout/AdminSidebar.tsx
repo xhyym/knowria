@@ -1,14 +1,24 @@
+import { motion } from 'framer-motion';
 import {
+  Activity,
   ArrowLeft,
+  Bot,
+  Cpu,
+  Database,
+  HardDrive,
+  LayoutDashboard,
+  ListTodo,
   Moon,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Sun,
+  UsersRound,
 } from 'lucide-react';
 import { Button, Tooltip } from 'tdesign-react';
 import { cn } from '../../lib/cn';
+import { NAV_PILL_SPRING } from '../../lib/motion';
 import type { AdminSection, ThemeMode } from '../../types/workspace';
-import { AdminMiniIcon, AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
 
 interface AdminSidebarProps {
   isOpen: boolean;
@@ -29,7 +39,7 @@ interface NavGroup {
   items: Array<{
     id: AdminSection;
     label: string;
-    iconKind: AdminIconKind;
+    icon: typeof LayoutDashboard;
     badge?: number;
     adminOnly?: boolean;
   }>;
@@ -52,22 +62,22 @@ export function AdminSidebar({
     {
       label: '总览',
       items: [
-        { id: 'overview', label: '系统概览', iconKind: 'overview' },
+        { id: 'overview', label: '系统概览', icon: LayoutDashboard },
       ],
     },
     {
-      label: '接入与团队',
+      label: '扩展与团队',
       items: [
-        { id: 'channels', label: '渠道集成', iconKind: 'channels' },
-        { id: 'workspace', label: '团队与同步', iconKind: 'workspace' },
+        { id: 'channels', label: '连接与扩展', icon: Bot },
+        { id: 'workspace', label: '团队与同步', icon: UsersRound },
       ],
     },
     {
       label: 'AI 与数据',
       items: [
-        { id: 'models', label: '模型服务', iconKind: 'models', adminOnly: true },
-        { id: 'knowledge-ops', label: '知识库运维', iconKind: 'knowledge' },
-        { id: 'storage', label: '存储与迁移', iconKind: 'storage', adminOnly: true },
+        { id: 'models', label: '模型服务', icon: Cpu, adminOnly: true },
+        { id: 'knowledge-ops', label: '知识库运维', icon: Database },
+        { id: 'storage', label: '存储与迁移', icon: HardDrive, adminOnly: true },
       ],
     },
     {
@@ -76,23 +86,39 @@ export function AdminSidebar({
         {
           id: 'tasks',
           label: '任务中心',
-          iconKind: 'tasks',
+          icon: ListTodo,
           badge: activeTaskCount > 0 ? activeTaskCount : undefined,
         },
-        { id: 'harness', label: '运行审计', iconKind: 'harness' },
-        { id: 'appearance', label: '外观与更新', iconKind: 'appearance' },
+        { id: 'harness', label: '运行审计', icon: Activity },
+        { id: 'appearance', label: '外观与更新', icon: Palette },
       ],
     },
   ];
 
-  // 收起态：桌面端显示 60px 窄图标轨，方便一键切换管理模块
-  if (!isOpen) {
-    const visibleItems = groups.flatMap((group) =>
-      group.items.filter((item) => !item.adminOnly || canManageInstance),
-    );
-    return (
-      <aside className="hidden h-full w-[60px] shrink-0 flex-col items-center border-r border-line bg-sidebar select-none md:flex">
-        {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
+  const visibleItemsFlat = groups.flatMap((group) =>
+    group.items.filter((item) => !item.adminOnly || canManageInstance),
+  );
+
+  return (
+    <aside
+      className={cn(
+        'h-full shrink-0 flex-col overflow-hidden border-r border-line bg-sidebar select-none transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        isOpen
+          ? 'fixed inset-y-0 left-0 z-40 flex w-[min(288px,86vw)] md:relative md:z-auto md:w-[258px]'
+          : isMacDesktop
+            ? 'hidden items-center md:flex md:w-[76px]'
+            : 'hidden items-center md:flex md:w-[60px]',
+      )}
+    >
+      {!isOpen ? (
+        <motion.div
+          key="admin-rail"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="flex h-full w-full flex-col items-center"
+        >
+        {isMacDesktop && <div className="drag-region h-10 shrink-0" />}
 
         <div
           className={cn(
@@ -105,7 +131,7 @@ export function AdminSidebar({
               type="button"
               onClick={onOpen}
               aria-label="展开侧边栏"
-              className="no-drag flex h-9 w-9 items-center justify-center rounded-xl text-secondary transition-colors hover:bg-hover hover:text-ink"
+              className="no-drag flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <PanelLeftOpen size={17} strokeWidth={1.75} />
             </button>
@@ -129,7 +155,8 @@ export function AdminSidebar({
           aria-label="管理后台快捷导航"
           className="min-h-0 flex-1 space-y-1 overflow-y-auto py-1.5"
         >
-          {visibleItems.map((item) => {
+          {visibleItemsFlat.map((item) => {
+            const Icon = item.icon;
             const isActive = activeAdminSection === item.id;
             return (
               <Tooltip
@@ -143,15 +170,22 @@ export function AdminSidebar({
                   aria-label={item.label}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'relative flex h-9 w-9 items-center justify-center rounded-xl transition-all',
+                    'relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
                     isActive
-                      ? 'bg-active shadow-xs ring-1 ring-line-strong'
-                      : 'hover:bg-hover',
+                      ? 'text-ink'
+                      : 'text-muted hover:bg-hover hover:text-ink',
                   )}
                 >
-                  <AdminMiniIcon kind={item.iconKind} size={20} />
+                  {isActive && (
+                    <motion.span
+                      layoutId="admin-rail-pill"
+                      transition={NAV_PILL_SPRING}
+                      className="absolute inset-0 rounded-xl bg-active"
+                    />
+                  )}
+                  <Icon size={16.5} strokeWidth={1.75} className="relative z-10" />
                   {item.badge !== undefined && (
-                    <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-sidebar" />
+                    <span className="absolute top-1.5 right-1.5 z-10 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-sidebar" />
                   )}
                 </button>
               </Tooltip>
@@ -165,23 +199,26 @@ export function AdminSidebar({
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-              className="flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               {theme === 'dark' ? (
-                <Sun size={16} strokeWidth={1.8} className="text-amber-400" />
+                <Sun size={16.5} strokeWidth={1.75} />
               ) : (
-                <Moon size={16} strokeWidth={1.8} className="text-indigo-500" />
+                <Moon size={16.5} strokeWidth={1.75} />
               )}
             </button>
           </Tooltip>
         </div>
-      </aside>
-    );
-  }
-
-  return (
-    <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col border-r border-line bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
-      {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
+        </motion.div>
+      ) : (
+        <motion.div
+          key="admin-full"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="flex h-full w-full flex-col"
+        >
+      {isMacDesktop && <div className="drag-region h-10 shrink-0" />}
 
       {/* 顶部：返回前台工作台 */}
       <div
@@ -212,21 +249,8 @@ export function AdminSidebar({
         </Tooltip>
       </div>
 
-      {/* 管理后台标识卡 */}
-      <div className="px-3.5 pt-1 pb-3">
-        <div className="flex items-center gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5">
-          <AdminModuleIcon kind="overview" size={32} />
-          <div className="min-w-0">
-            <div className="truncate text-body-sm font-semibold text-ink">Knowria 控制台</div>
-            <div className="mt-0.5 truncate text-label text-muted">
-              {canManageInstance ? '实例管理员 · 运维配置' : '工作区运维视图'}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 分组导航 */}
-      <nav aria-label="管理后台导航" className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+      {/* 分组导航（淡雅单色线性图标） */}
+      <nav aria-label="管理后台导航" className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pt-1 pb-4">
         {groups.map((group) => {
           const visibleItems = group.items.filter(
             (item) => !item.adminOnly || canManageInstance,
@@ -240,6 +264,7 @@ export function AdminSidebar({
               </div>
               <div className="space-y-0.5">
                 {visibleItems.map((item) => {
+                  const Icon = item.icon;
                   const isActive = activeAdminSection === item.id;
                   return (
                     <button
@@ -247,23 +272,30 @@ export function AdminSidebar({
                       type="button"
                       onClick={() => onSelectAdminSection(item.id)}
                       className={cn(
-                        'group flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-body transition-colors',
+                        'group relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
                         isActive
-                          ? 'bg-active font-medium text-ink'
+                          ? 'font-medium text-ink'
                           : 'text-secondary hover:bg-hover hover:text-ink',
                       )}
                     >
-                      <AdminMiniIcon
-                        kind={item.iconKind}
-                        size={20}
+                      {isActive && (
+                        <motion.span
+                          layoutId="admin-nav-pill"
+                          transition={NAV_PILL_SPRING}
+                          className="absolute inset-0 rounded-lg bg-active"
+                        />
+                      )}
+                      <Icon
+                        size={15.5}
+                        strokeWidth={1.75}
                         className={cn(
-                          'transition-transform duration-150',
-                          isActive ? 'scale-100 opacity-100' : 'opacity-85 group-hover:opacity-100',
+                          'relative z-10 shrink-0 transition-colors',
+                          isActive ? 'text-ink' : 'text-muted group-hover:text-secondary',
                         )}
                       />
-                      <span className="truncate">{item.label}</span>
+                      <span className="relative z-10 truncate">{item.label}</span>
                       {item.badge !== undefined && (
-                        <span className="ml-auto rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
+                        <span className="relative z-10 ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption font-medium tabular-nums text-secondary">
                           {item.badge}
                         </span>
                       )}
@@ -291,14 +323,16 @@ export function AdminSidebar({
             aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
             icon={
               theme === 'dark' ? (
-                <Sun size={15.5} strokeWidth={1.8} className="text-amber-400" />
+                <Sun size={15.5} strokeWidth={1.75} className="text-muted" />
               ) : (
-                <Moon size={15.5} strokeWidth={1.8} className="text-indigo-500" />
+                <Moon size={15.5} strokeWidth={1.75} className="text-muted" />
               )
             }
           />
         </Tooltip>
       </div>
+        </motion.div>
+      )}
     </aside>
   );
 }

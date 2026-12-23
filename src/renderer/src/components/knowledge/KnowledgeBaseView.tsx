@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
@@ -36,6 +37,7 @@ import { Button, Dialog, Drawer, Dropdown, MessagePlugin, Select, Switch } from 
 import type { DropdownOption } from 'tdesign-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
+import { NAV_PILL_SPRING, PAGE_TRANSITION } from '../../lib/motion';
 import { FileTypeIcon, getFileTypeLabel } from '../icons/FileTypeIcon';
 import {
   inferKnowledgeBaseIconId,
@@ -2010,7 +2012,13 @@ export function KnowledgeBaseView({
   // =========================================================================
   if (!activeKb) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <motion.div
+        key="kb-overview"
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={PAGE_TRANSITION}
+        className="min-h-0 flex-1 overflow-y-auto px-6 py-5"
+      >
         <div className="w-full space-y-5">
           {/* 单行清爽顶栏 */}
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -2200,7 +2208,7 @@ export function KnowledgeBaseView({
         </div>
 
         {kbFormDialog}
-      </div>
+      </motion.div>
     );
   }
 
@@ -2208,7 +2216,11 @@ export function KnowledgeBaseView({
   // 第 2 级：单知识库详情（整块宽敞大画布，顶部仅 1 组紧凑导航，运维收进右侧抽屉）
   // =========================================================================
   return (
-    <div
+    <motion.div
+      key={`kb-detail-${activeKb.id}`}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={PAGE_TRANSITION}
       className="relative flex min-h-0 flex-1 flex-col bg-canvas"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -2392,20 +2404,27 @@ export function KnowledgeBaseView({
                     type="button"
                     onClick={() => setDocViewMode(id)}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-body-sm transition-colors',
+                      'relative inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-body-sm transition-colors',
                       active
-                        ? 'bg-active font-medium text-ink'
+                        ? 'font-medium text-ink'
                         : 'text-secondary hover:bg-hover hover:text-ink',
                     )}
                   >
-                    {showSpin ? (
-                      <Loader2 size={14} className="animate-spin text-ink" />
-                    ) : (
-                      <Icon size={14.5} strokeWidth={1.75} />
+                    {active && (
+                      <motion.span
+                        layoutId="kb-doc-view-tab-pill"
+                        transition={NAV_PILL_SPRING}
+                        className="absolute inset-0 rounded-lg bg-active"
+                      />
                     )}
-                    <span>{label}</span>
+                    {showSpin ? (
+                      <Loader2 size={14} className="relative z-10 animate-spin text-ink" />
+                    ) : (
+                      <Icon size={14.5} strokeWidth={1.75} className="relative z-10" />
+                    )}
+                    <span className="relative z-10">{label}</span>
                     {count !== undefined && count > 0 && (
-                      <span className="rounded-full bg-subtle px-1.5 py-0.2 text-caption tabular-nums text-muted">
+                      <span className="relative z-10 rounded-full bg-subtle px-1.5 py-0.2 text-caption tabular-nums text-muted">
                         {count}
                       </span>
                     )}
@@ -2568,6 +2587,12 @@ export function KnowledgeBaseView({
             </div>
           )}
 
+          <motion.div
+            key={docViewMode}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={PAGE_TRANSITION}
+          >
           {docViewMode === 'gallery' ? (
             <KnowledgeGalleryView
               images={galleryImages}
@@ -2992,6 +3017,7 @@ export function KnowledgeBaseView({
               )}
             </div>
           )}
+          </motion.div>
 
           {docViewMode === 'list' && !isLoadingDocs && matchingDocumentsCount > DOCUMENTS_PER_PAGE && (
             <nav aria-label="资料分页" className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -3814,6 +3840,6 @@ export function KnowledgeBaseView({
       />
 
       {kbFormDialog}
-    </div>
+    </motion.div>
   );
 }

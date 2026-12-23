@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   Check,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '../../lib/cn';
+import { COLLAPSE_VARIANTS } from '../../lib/motion';
 import type { HarnessMessageTrace, HarnessTraceStep } from '../../types/workspace';
 
 function formatDuration(ms?: number): string {
@@ -101,48 +103,59 @@ export function HarnessTraceCard({
         </div>
       </button>
 
-      {expanded && (
-        <div className="border-t border-line/80 bg-subtle/30 px-3.5 py-2.5">
-          <ol className="space-y-2">
-            {trace.steps.map((step) => (
-              <li key={step.id} className="flex items-start justify-between gap-3 text-caption">
-                <div className="flex min-w-0 items-start gap-2">
-                  <span className="mt-0.5">
-                    <StepIcon step={step} />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'font-medium',
-                          step.status === 'failed' || step.status === 'denied'
-                            ? 'text-rose-600 dark:text-rose-400'
-                            : 'text-ink',
-                        )}
-                      >
-                        {step.title}
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            key="trace-body"
+            variants={COLLAPSE_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            className="overflow-hidden border-t border-line/80 bg-subtle/30"
+          >
+            <div className="px-3.5 py-2.5">
+              <ol className="space-y-2">
+                {trace.steps.map((step) => (
+                  <li key={step.id} className="flex items-start justify-between gap-3 text-caption">
+                    <div className="flex min-w-0 items-start gap-2">
+                      <span className="mt-0.5">
+                        <StepIcon step={step} />
                       </span>
-                      {step.status === 'succeeded' && step.kind === 'tool' && (
-                        <Check size={11.5} className="text-emerald-600 dark:text-emerald-400" />
-                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              'font-medium',
+                              step.status === 'failed' || step.status === 'denied'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-ink',
+                            )}
+                          >
+                            {step.title}
+                          </span>
+                          {step.status === 'succeeded' && step.kind === 'tool' && (
+                            <Check size={11.5} className="text-emerald-600 dark:text-emerald-400" />
+                          )}
+                        </div>
+                        {step.detail && (
+                          <p className="mt-0.5 break-words text-micro leading-relaxed text-muted">
+                            {step.detail}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    {step.detail && (
-                      <p className="mt-0.5 break-words text-micro leading-relaxed text-muted">
-                        {step.detail}
-                      </p>
+                    {step.durationMs !== undefined && step.durationMs > 0 && (
+                      <span className="shrink-0 tabular-nums text-micro text-muted">
+                        {formatDuration(step.durationMs)}
+                      </span>
                     )}
-                  </div>
-                </div>
-                {step.durationMs !== undefined && step.durationMs > 0 && (
-                  <span className="shrink-0 tabular-nums text-micro text-muted">
-                    {formatDuration(step.durationMs)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

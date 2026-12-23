@@ -21,7 +21,13 @@ const macIdentity = process.env.KNOWRIA_MAC_SIGN_IDENTITY?.trim();
 const windowsCertificateFile = process.env.KNOWRIA_WINDOWS_CERTIFICATE_FILE?.trim();
 const windowsCertificatePassword = process.env.KNOWRIA_WINDOWS_CERTIFICATE_PASSWORD;
 const customElectronDistribution = process.env.KNOWRIA_ELECTRON_DIST?.trim();
-const requestedArchitecture = process.argv.includes('--arm64') ? 'arm64' : process.argv.includes('--ia32') ? 'ia32' : 'x64';
+const requestedArchitecture = process.argv.includes('--arm64')
+  ? 'arm64'
+  : process.argv.includes('--ia32')
+    ? 'ia32'
+    : process.argv.includes('--x64')
+      ? 'x64'
+      : process.arch;
 const requestedPlatforms = [
   ...(process.argv.includes('--mac') ? ['darwin'] : []),
   ...(process.argv.includes('--win') ? ['win32'] : []),
@@ -54,9 +60,9 @@ module.exports = {
     target: ['dmg', 'zip'],
     icon: 'assets/brand/generated/knowria-app-icon.icns',
     ...(macIdentity ? { identity: macIdentity } : {}),
-    hardenedRuntime: true,
+    hardenedRuntime: Boolean(macIdentity),
     gatekeeperAssess: false,
-    notarize: true,
+    notarize: Boolean(macIdentity),
   } } : {}),
   ...(singleRequestedPlatform === 'win32' ? { win: {
     target: ['nsis'],

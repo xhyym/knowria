@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   BookOpen,
   FileText,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { MODAL_BACKDROP_VARIANTS, MODAL_PANEL_VARIANTS } from '../../lib/motion';
 import type {
   ActiveSection,
   ChatThreadSummary,
@@ -281,19 +283,23 @@ export function CommandPalette({
     itemElementsRef.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex, items.length]);
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 px-4 pt-[13vh] backdrop-blur-[4px]"
-      onMouseDown={onClose}
-    >
-      <div
-        className="popover-shadow w-full max-w-[560px] overflow-hidden rounded-2xl border border-line-strong bg-elevated"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="command-palette-backdrop"
+          variants={MODAL_BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/35 px-4 pt-[13vh] backdrop-blur-[4px]"
+          onMouseDown={onClose}
+        >
+          <motion.div
+            variants={MODAL_PANEL_VARIANTS}
+            className="popover-shadow w-full max-w-[560px] overflow-hidden rounded-2xl border border-line-strong bg-elevated"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
           <Search size={16} className="shrink-0 text-muted" />
           <input
@@ -356,7 +362,9 @@ export function CommandPalette({
             })
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -1,10 +1,15 @@
+import { motion } from 'framer-motion';
 import {
+  BookOpen,
   ChevronsUpDown,
+  FileText,
+  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
+  SlidersHorizontal,
   Sun,
   Trash2,
   UsersRound,
@@ -13,6 +18,7 @@ import { useMemo } from 'react';
 import { Button, Dropdown, Tag, Tooltip } from 'tdesign-react';
 import type { DropdownOption } from 'tdesign-react';
 import { cn } from '../../lib/cn';
+import { NAV_PILL_SPRING } from '../../lib/motion';
 import type {
   ActiveSection,
   ChatThreadSummary,
@@ -20,7 +26,6 @@ import type {
   WorkspaceRecord,
 } from '../../types/workspace';
 import type { ThemePackId } from '../../themes/types';
-import { AdminMiniIcon, type AdminIconKind } from '../icons/AdminIcons';
 import { SidebarCharmMascot } from '../mascot/MascotMounts';
 
 interface SidebarProps {
@@ -136,19 +141,70 @@ export function Sidebar({
   const navItems: Array<{
     id: ActiveSection;
     label: string;
-    iconKind: AdminIconKind;
+    icon: typeof MessageSquare;
     count?: number;
   }> = [
-    { id: 'chat', label: '智能对话', iconKind: 'chat-model' },
-    { id: 'knowledge', label: '知识库', iconKind: 'knowledge', count: knowledgeBaseCount },
-    { id: 'notes', label: '笔记', iconKind: 'notes', count: noteCount },
+    { id: 'chat', label: '智能对话', icon: MessageSquare },
+    { id: 'knowledge', label: '知识库', icon: BookOpen, count: knowledgeBaseCount },
+    { id: 'notes', label: '笔记', icon: FileText, count: noteCount },
   ];
 
-  // 收起态：桌面端保留 60px 窄图标轨方便一键切换功能，移动端完全隐藏
-  if (!isOpen) {
-    return (
-      <aside className="hidden h-full w-[60px] shrink-0 flex-col items-center border-r border-line bg-sidebar select-none md:flex">
-        {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
+  const workspaceDropdownOptions: DropdownOption[] = [
+    ...workspaces.map((workspace) => ({
+      content: (
+        <div className="flex items-center justify-between gap-3 py-0.5">
+          <span className="max-w-[140px] truncate text-body">{workspace.name}</span>
+          <Tag size="small" variant="light">
+            {workspace.kind === 'team' ? '团队' : '个人'}
+          </Tag>
+        </div>
+      ),
+      value: workspace.id,
+      active: workspace.id === activeWorkspaceId,
+    })),
+    {
+      content: (
+        <div className="flex items-center gap-2 text-body-sm text-secondary">
+          <UsersRound size={14} />
+          <span>管理团队与工作区…</span>
+        </div>
+      ),
+      value: '__manage_workspace__',
+      divider: true,
+    },
+  ];
+
+  const handleWorkspaceDropdown = (data: DropdownOption) => {
+    const val = String(data.value ?? '');
+    if (val === '__manage_workspace__') {
+      onOpenAdmin();
+      return;
+    }
+    if (val) {
+      onSelectWorkspace(val);
+    }
+  };
+
+  return (
+    <aside
+      className={cn(
+        'h-full shrink-0 flex-col overflow-hidden border-r border-line bg-sidebar select-none transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        isOpen
+          ? 'fixed inset-y-0 left-0 z-40 flex w-[min(288px,86vw)] md:relative md:z-auto md:w-[258px]'
+          : isMacDesktop
+            ? 'hidden items-center md:flex md:w-[76px]'
+            : 'hidden items-center md:flex md:w-[60px]',
+      )}
+    >
+      {!isOpen ? (
+        <motion.div
+          key="sidebar-rail"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="flex h-full w-full flex-col items-center"
+        >
+        {isMacDesktop && <div className="drag-region h-10 shrink-0" />}
 
         {/* 顶部：品牌图标 + 展开侧边栏 */}
         <div
@@ -205,8 +261,9 @@ export function Sidebar({
         <div className="my-1.5 h-px w-7 bg-line" />
 
         {/* 核心三大功能切换轨 */}
-        <nav aria-label="核心工作区快捷切换" className="flex flex-col items-center gap-1.5 py-1">
+        <nav aria-label="核心工作区快捷切换" className="flex flex-col items-center gap-1 py-1">
           {navItems.map((item) => {
+            const Icon = item.icon;
             const isActive = activeSection === item.id;
             const tooltipText =
               item.count && item.count > 0 ? `${item.label} (${item.count})` : item.label;
@@ -218,20 +275,20 @@ export function Sidebar({
                   aria-label={item.label}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'relative flex h-10 w-10 items-center justify-center rounded-xl transition-all',
+                    'relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
                     isActive
-                      ? 'bg-active shadow-xs ring-1 ring-line-strong'
-                      : 'hover:bg-hover',
+                      ? 'text-ink'
+                      : 'text-muted hover:bg-hover hover:text-ink',
                   )}
                 >
-                  <AdminMiniIcon
-                    kind={item.iconKind}
-                    size={22}
-                    className={cn(
-                      'transition-transform duration-150',
-                      isActive ? 'scale-100 opacity-100' : 'opacity-85 hover:opacity-100',
-                    )}
-                  />
+                  {isActive && (
+                    <motion.span
+                      layoutId="sidebar-rail-pill"
+                      transition={NAV_PILL_SPRING}
+                      className="absolute inset-0 rounded-xl bg-active"
+                    />
+                  )}
+                  <Icon size={17} strokeWidth={1.75} className="relative z-10" />
                 </button>
               </Tooltip>
             );
@@ -241,7 +298,7 @@ export function Sidebar({
         <div className="flex-1" />
 
         {/* 底部：管理后台 + 浅/深切换 */}
-        <div className="flex flex-col items-center gap-1.5 border-t border-line py-2.5">
+        <div className="flex flex-col items-center gap-1 border-t border-line py-2.5">
           <Tooltip
             content={activeTaskCount > 0 ? `管理后台 (${activeTaskCount} 个运行中任务)` : '管理后台'}
             placement="right"
@@ -250,9 +307,9 @@ export function Sidebar({
               type="button"
               onClick={onOpenAdmin}
               aria-label="管理后台"
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-hover hover:text-ink"
             >
-              <AdminMiniIcon kind="overview" size={20} />
+              <SlidersHorizontal size={16.5} strokeWidth={1.75} />
               {activeTaskCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-sidebar" />
               )}
@@ -264,59 +321,26 @@ export function Sidebar({
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-              className="flex h-9 w-9 items-center justify-center rounded-xl transition-colors hover:bg-hover"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               {theme === 'dark' ? (
-                <Sun size={16} strokeWidth={1.8} className="text-amber-400" />
+                <Sun size={16.5} strokeWidth={1.75} />
               ) : (
-                <Moon size={16} strokeWidth={1.8} className="text-indigo-500" />
+                <Moon size={16.5} strokeWidth={1.75} />
               )}
             </button>
           </Tooltip>
         </div>
-      </aside>
-    );
-  }
-
-  const workspaceDropdownOptions: DropdownOption[] = [
-    ...workspaces.map((workspace) => ({
-      content: (
-        <div className="flex items-center justify-between gap-3 py-0.5">
-          <span className="max-w-[140px] truncate text-body">{workspace.name}</span>
-          <Tag size="small" variant="light">
-            {workspace.kind === 'team' ? '团队' : '个人'}
-          </Tag>
-        </div>
-      ),
-      value: workspace.id,
-      active: workspace.id === activeWorkspaceId,
-    })),
-    {
-      content: (
-        <div className="flex items-center gap-2 text-body-sm text-secondary">
-          <UsersRound size={14} />
-          <span>管理团队与工作区…</span>
-        </div>
-      ),
-      value: '__manage_workspace__',
-      divider: true,
-    },
-  ];
-
-  const handleWorkspaceDropdown = (data: DropdownOption) => {
-    const val = String(data.value ?? '');
-    if (val === '__manage_workspace__') {
-      onOpenAdmin();
-      return;
-    }
-    if (val) {
-      onSelectWorkspace(val);
-    }
-  };
-
-  return (
-    <aside className="fixed inset-y-0 left-0 z-40 flex h-full w-[min(288px,86vw)] shrink-0 flex-col border-r border-line bg-sidebar select-none md:relative md:z-auto md:w-[258px]">
-      {isMacDesktop && <div className="drag-region h-9 shrink-0" />}
+        </motion.div>
+      ) : (
+        <motion.div
+          key="sidebar-full"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="flex h-full w-full flex-col"
+        >
+      {isMacDesktop && <div className="drag-region h-10 shrink-0" />}
 
       {/* 顶栏：工作区切换 + 收起 */}
       <div
@@ -406,9 +430,10 @@ export function Sidebar({
         </Tooltip>
       </div>
 
-      {/* 前台三大核心导航（彩色双色迷你 SVG 徽标） */}
+      {/* 前台三大核心导航（淡雅克制单色线性图标 + 滑移高亮） */}
       <nav aria-label="核心工作区" className="space-y-0.5 px-3">
         {navItems.map((item) => {
+          const Icon = item.icon;
           const isActive = activeSection === item.id;
           return (
             <button
@@ -416,23 +441,30 @@ export function Sidebar({
               type="button"
               onClick={() => onSelectSection(item.id)}
               className={cn(
-                'group flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-body transition-colors',
+                'group relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
                 isActive
-                  ? 'bg-active font-medium text-ink'
+                  ? 'font-medium text-ink'
                   : 'text-secondary hover:bg-hover hover:text-ink',
               )}
             >
-              <AdminMiniIcon
-                kind={item.iconKind}
-                size={20}
+              {isActive && (
+                <motion.span
+                  layoutId="sidebar-nav-pill"
+                  transition={NAV_PILL_SPRING}
+                  className="absolute inset-0 rounded-lg bg-active"
+                />
+              )}
+              <Icon
+                size={16}
+                strokeWidth={1.75}
                 className={cn(
-                  'transition-transform duration-150',
-                  isActive ? 'scale-100 opacity-100' : 'opacity-85 group-hover:opacity-100',
+                  'relative z-10 shrink-0 transition-colors',
+                  isActive ? 'text-ink' : 'text-muted group-hover:text-secondary',
                 )}
               />
-              <span>{item.label}</span>
+              <span className="relative z-10">{item.label}</span>
               {item.count !== undefined && item.count > 0 && (
-                <span className="ml-auto rounded-full bg-subtle px-2 py-0.5 text-label tabular-nums text-muted">
+                <span className="relative z-10 ml-auto rounded-full bg-subtle px-2 py-0.5 text-label tabular-nums text-muted">
                   {item.count}
                 </span>
               )}
@@ -532,12 +564,16 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
+            className="group flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
           >
-            <AdminMiniIcon kind="overview" size={20} />
+            <SlidersHorizontal
+              size={15.5}
+              strokeWidth={1.75}
+              className="shrink-0 text-muted transition-colors group-hover:text-secondary"
+            />
             <span className="truncate">管理后台</span>
             {activeTaskCount > 0 && (
-              <span className="ml-auto rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-caption font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
+              <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption font-medium tabular-nums text-secondary">
                 {activeTaskCount}
               </span>
             )}
@@ -551,15 +587,17 @@ export function Sidebar({
               aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
               icon={
                 theme === 'dark' ? (
-                  <Sun size={16} strokeWidth={1.8} className="text-amber-400" />
+                  <Sun size={16} strokeWidth={1.75} className="text-muted hover:text-ink" />
                 ) : (
-                  <Moon size={16} strokeWidth={1.8} className="text-indigo-500" />
+                  <Moon size={16} strokeWidth={1.75} className="text-muted hover:text-ink" />
                 )
               }
             />
           </Tooltip>
         </div>
       </div>
+        </motion.div>
+      )}
     </aside>
   );
 }

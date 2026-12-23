@@ -1,11 +1,15 @@
 import type {
+  ApiKeyRecord,
   ChatStreamEvent,
   ChatStreamRequest,
   ChatThreadDetail,
   ChatThreadSummary,
   ChatThreadSummaryPage,
   BackgroundTask,
+  CreateApiKeyRequest,
+  CreatedApiKeyResult,
   CreateKnowledgeBaseRequest,
+  CreateMcpServerRequest,
   CreateStorageMigrationRequest,
   CreateNoteRequest,
   DocumentChunk,
@@ -28,6 +32,9 @@ import type {
   KnowledgeGalleryImage,
   KnowledgeGalleryPage,
   KnowledgeMindMapRecord,
+  McpOAuthStartResult,
+  McpServerRecord,
+  McpServerTestResult,
   MindMapGenerationProgress,
   MindMapStreamEvent,
   NoteItem,
@@ -42,6 +49,7 @@ import type {
   SharedKnowledgeAnswer,
   SharedKnowledgeBaseInfo,
   UpdateKnowledgeBaseRequest,
+  UpdateMcpServerRequest,
   UpdateDocumentOrganizationRequest,
   UpdateNoteRequest,
   WorkspaceInvitationRecord,
@@ -61,6 +69,7 @@ import type {
 } from '../types/workspace';
 import { getOidcAccessToken } from './oidc-auth';
 import { getDocumentMimeType, MAX_DOCUMENT_UPLOAD_BYTES } from '../../../shared/document-types';
+import { markErrorAsReported, reportApiError } from './error-reporter';
 
 const API_BASE = '/api';
 const ACTIVE_WORKSPACE_KEY = 'knowria.workspace.active';
@@ -158,50 +167,102 @@ export async function getApiRequestHeaders(workspaceId = activeWorkspaceId): Pro
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...await requestHeaders(),
-      ...(init?.headers ?? {}),
-    },
-  });
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const url = `${API_BASE}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...await requestHeaders(),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (error) {
+    reportApiError({
+      method,
+      url,
+      message: error instanceof Error ? error.message : '网络请求失败，请检查服务是否在线',
+      error,
+    });
+    markErrorAsReported(error);
+    throw error;
+  }
 
   if (!response.ok) {
     if (response.status === 401) authenticationExpiredHandler?.();
     let message = `请求失败 (${response.status})`;
+    let rawDetail: string | undefined;
     try {
-      const data = (await response.json()) as { error?: string; message?: string };
+      const data = (await response.json()) as { error?: string; message?: string; details?: unknown };
       message = data.error || data.message || message;
+      rawDetail = JSON.stringify(data, null, 2);
     } catch {
       const text = await response.text().catch(() => '');
       if (text) {
         message = text;
+        rawDetail = text;
       }
     }
-    throw new ApiRequestError(message, response.status);
+    const apiError = new ApiRequestError(message, response.status);
+    reportApiError({
+      method,
+      url,
+      statusCode: response.status,
+      message,
+      detail: rawDetail && rawDetail !== message ? rawDetail : undefined,
+      error: apiError,
+    });
+    markErrorAsReported(apiError);
+    throw apiError;
   }
 
   return (await response.json()) as T;
 }
 
 async function streamEvents(path: string, payload: object, onEvent: (event: ChatStreamEvent) => void, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...await requestHeaders() },
-    body: JSON.stringify(payload),
-    signal,
-  });
+  const url = `${API_BASE}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...await requestHeaders() },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  } catch (error) {
+    reportApiError({
+      method: 'POST',
+      url,
+      message: error instanceof Error ? error.message : '流式对话连接失败',
+      error,
+    });
+    markErrorAsReported(error);
+    throw error;
+  }
   if (!response.ok || !response.body) {
     if (response.status === 401) authenticationExpiredHandler?.();
     let message = `对话请求失败 (${response.status})`;
+    let rawDetail: string | undefined;
     try {
       const error = (await response.json()) as { error?: string; message?: string };
       message = error.error || error.message || message;
+      rawDetail = JSON.stringify(error, null, 2);
     } catch {
       // 非 JSON 响应继续展示 HTTP 状态码，避免丢失服务端错误上下文。
     }
-    throw new Error(message);
+    const err = new ApiRequestError(message, response.status);
+    reportApiError({
+      method: 'POST',
+      url,
+      statusCode: response.status,
+      message,
+      detail: rawDetail,
+      error: err,
+    });
+    markErrorAsReported(err);
+    throw err;
   }
 
   const reader = response.body.getReader();
@@ -214,7 +275,15 @@ async function streamEvents(path: string, payload: object, onEvent: (event: Chat
         const raw = line.slice(5).trim();
         if (!raw || raw === '[DONE]') continue;
         try {
-          onEvent(JSON.parse(raw) as ChatStreamEvent);
+          const event = JSON.parse(raw) as ChatStreamEvent;
+          if (event.type === 'error' && event.message) {
+            reportApiError({
+              method: 'POST',
+              url,
+              message: event.message,
+            });
+          }
+          onEvent(event);
         } catch {
           // 忽略格式损坏的单帧，保留后续有效事件。
         }
@@ -240,28 +309,53 @@ async function streamMindMapRequest<TRecord>(
   onProgress?: (progress: MindMapGenerationProgress) => void,
   signal?: AbortSignal,
 ): Promise<TRecord> {
+  const url = `${API_BASE}${path}`;
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
     ...(await requestHeaders()),
   };
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({}),
-    ...(signal ? { signal } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    reportApiError({
+      method: 'POST',
+      url,
+      message: error instanceof Error ? error.message : '生成知识导图连接失败',
+      error,
+    });
+    markErrorAsReported(error);
+    throw error;
+  }
 
   if (!response.ok) {
     if (response.status === 401) authenticationExpiredHandler?.();
     let message = `生成知识导图失败（HTTP ${response.status}）`;
+    let rawDetail: string | undefined;
     try {
       const err = (await response.json()) as { error?: string; message?: string };
       message = err.error || err.message || message;
+      rawDetail = JSON.stringify(err, null, 2);
     } catch {
       // 忽略非 JSON 错误体
     }
-    throw new ApiRequestError(message, response.status);
+    const apiError = new ApiRequestError(message, response.status);
+    reportApiError({
+      method: 'POST',
+      url,
+      statusCode: response.status,
+      message,
+      detail: rawDetail,
+      error: apiError,
+    });
+    markErrorAsReported(apiError);
+    throw apiError;
   }
 
   const contentType = response.headers.get('content-type') ?? '';
@@ -288,7 +382,15 @@ async function streamMindMapRequest<TRecord>(
     } else if (payload.type === 'done') {
       result = payload.mindMap;
     } else if (payload.type === 'error') {
-      throw new Error(payload.message || '生成知识导图失败');
+      const streamErr = new Error(payload.message || '生成知识导图失败');
+      reportApiError({
+        method: 'POST',
+        url,
+        message: streamErr.message,
+        error: streamErr,
+      });
+      markErrorAsReported(streamErr);
+      throw streamErr;
     }
   };
 
@@ -765,11 +867,21 @@ export const api = {
         body: file,
       });
     } catch (error) {
-      throw new Error(`上传文件失败：${file.name}`, { cause: error });
+      const uploadErr = new Error(`上传文件失败：${file.name}`, { cause: error });
+      reportApiError({
+        method: 'POST',
+        url: `${API_BASE}/knowledge-bases/${encodeURIComponent(kbId)}/documents/upload`,
+        message: uploadErr.message,
+        detail: error instanceof Error ? error.message : String(error),
+        error: uploadErr,
+      });
+      markErrorAsReported(uploadErr);
+      throw uploadErr;
     }
     if (!response.ok) {
       if (response.status === 401) authenticationExpiredHandler?.();
       let message = `上传文件失败 (${response.status})`;
+      let rawDetail: string | undefined;
       try {
         const data = (await response.json()) as {
           code?: string;
@@ -796,10 +908,21 @@ export const api = {
           };
         }
         message = data.error || data.message || message;
+        rawDetail = JSON.stringify(data, null, 2);
       } catch {
         message = `上传文件失败 (${response.status})`;
       }
-      throw new Error(`${file.name}：${message}`);
+      const uploadErr = new Error(`${file.name}：${message}`);
+      reportApiError({
+        method: 'POST',
+        url: `${API_BASE}/knowledge-bases/${encodeURIComponent(kbId)}/documents/upload`,
+        statusCode: response.status,
+        message: uploadErr.message,
+        detail: rawDetail,
+        error: uploadErr,
+      });
+      markErrorAsReported(uploadErr);
+      throw uploadErr;
     }
     const result = (await response.json()) as BackgroundTask;
     return { status: 'accepted', task: result };
@@ -1242,6 +1365,56 @@ export const api = {
     }
     return { content, sources };
   },
+
+  listMcpServers: () => requestJson<McpServerRecord[]>('/integrations/mcp-servers'),
+
+  createMcpServer: (payload: CreateMcpServerRequest) =>
+    requestJson<McpServerRecord>('/integrations/mcp-servers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateMcpServer: (id: string, payload: UpdateMcpServerRequest) =>
+    requestJson<McpServerRecord>(`/integrations/mcp-servers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteMcpServer: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/integrations/mcp-servers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  testMcpServer: (id: string) =>
+    requestJson<McpServerTestResult>(`/integrations/mcp-servers/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  startMcpServerOAuth: (id: string, redirectOrigin?: string) =>
+    requestJson<McpOAuthStartResult>(`/integrations/mcp-servers/${encodeURIComponent(id)}/oauth/start`, {
+      method: 'POST',
+      body: JSON.stringify(redirectOrigin ? { redirectOrigin } : {}),
+    }),
+
+  disconnectMcpServerOAuth: (id: string) =>
+    requestJson<McpServerRecord>(`/integrations/mcp-servers/${encodeURIComponent(id)}/oauth/disconnect`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  listApiKeys: () => requestJson<ApiKeyRecord[]>('/integrations/api-keys'),
+
+  createApiKey: (payload: CreateApiKeyRequest) =>
+    requestJson<CreatedApiKeyResult>('/integrations/api-keys', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  revokeApiKey: (id: string) =>
+    requestJson<{ revoked: boolean }>(`/integrations/api-keys/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
   async streamChat(
     payload: ChatStreamRequest,

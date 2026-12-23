@@ -100,10 +100,21 @@ CREATE INDEX IF NOT EXISTS idx_document_images_doc ON document_images(document_i
 CREATE TABLE IF NOT EXISTS knowledge_base_mindmaps (knowledge_base_id TEXT PRIMARY KEY, status TEXT NOT NULL, model TEXT NOT NULL, document_count INTEGER NOT NULL DEFAULT 0, summary TEXT NOT NULL DEFAULT '', tree_json TEXT NOT NULL, error_message TEXT, updated_at TEXT NOT NULL, FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS document_mindmaps (document_id TEXT PRIMARY KEY, knowledge_base_id TEXT NOT NULL, status TEXT NOT NULL, model TEXT NOT NULL, chunk_count INTEGER NOT NULL DEFAULT 0, root_title TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', tree_json TEXT NOT NULL, error_message TEXT, updated_at TEXT NOT NULL, FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE, FOREIGN KEY (knowledge_base_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS idx_document_mindmaps_kb ON document_mindmaps(knowledge_base_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS mcp_servers (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'custom', transport TEXT NOT NULL, auth_type TEXT NOT NULL DEFAULT 'none', oauth_status TEXT NOT NULL DEFAULT 'unauthenticated', oauth_expires_at TEXT, oauth_scope TEXT, oauth_client_id TEXT, enabled INTEGER NOT NULL DEFAULT 1, endpoint_url TEXT, command TEXT, args_json TEXT NOT NULL DEFAULT '[]', header_names_json TEXT NOT NULL DEFAULT '[]', env_keys_json TEXT NOT NULL DEFAULT '[]', bound_knowledge_base_ids_json TEXT NOT NULL DEFAULT '[]', enabled_tools_json TEXT NOT NULL DEFAULT '[]', require_confirmation INTEGER NOT NULL DEFAULT 1, discovered_tools_json TEXT NOT NULL DEFAULT '[]', last_connected_at TEXT, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_mcp_servers_workspace ON mcp_servers(workspace_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, key_prefix TEXT NOT NULL, key_hash TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'read', allowed_knowledge_base_ids_json TEXT NOT NULL DEFAULT '[]', created_by TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, revoked_at TEXT, last_used_at TEXT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_api_keys_workspace ON api_keys(workspace_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
 `);
 
 const remoteReceiptColumns = database.prepare('PRAGMA table_info(sync_remote_receipts)').all() as Array<{ name: string }>;
 if (!remoteReceiptColumns.some(column => column.name === 'workspace_id')) database.exec("ALTER TABLE sync_remote_receipts ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''");
+const mcpServerColumns = database.prepare('PRAGMA table_info(mcp_servers)').all() as Array<{ name: string }>;
+if (!mcpServerColumns.some(column => column.name === 'auth_type')) database.exec("ALTER TABLE mcp_servers ADD COLUMN auth_type TEXT NOT NULL DEFAULT 'none'");
+if (!mcpServerColumns.some(column => column.name === 'oauth_status')) database.exec("ALTER TABLE mcp_servers ADD COLUMN oauth_status TEXT NOT NULL DEFAULT 'unauthenticated'");
+if (!mcpServerColumns.some(column => column.name === 'oauth_expires_at')) database.exec('ALTER TABLE mcp_servers ADD COLUMN oauth_expires_at TEXT');
+if (!mcpServerColumns.some(column => column.name === 'oauth_scope')) database.exec('ALTER TABLE mcp_servers ADD COLUMN oauth_scope TEXT');
+if (!mcpServerColumns.some(column => column.name === 'oauth_client_id')) database.exec('ALTER TABLE mcp_servers ADD COLUMN oauth_client_id TEXT');
 database.exec("UPDATE sync_remote_receipts SET workspace_id=COALESCE((SELECT workspace_id FROM sync_changes WHERE sync_changes.change_id=sync_remote_receipts.local_change_id),(SELECT workspace_id FROM sync_conflicts WHERE sync_conflicts.conflict_id=sync_remote_receipts.conflict_id),'') WHERE workspace_id=''");
 
 const documentColumns = database.prepare('PRAGMA table_info(documents)').all() as Array<{ name: string }>;
