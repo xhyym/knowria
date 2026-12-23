@@ -27,6 +27,8 @@ import { handleMediaRoute } from './media.ts';
 import { handleSyncRoute } from './sync.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleMcpIntegrationRoute } from './mcp.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { handleIconAssetRoute } from './icon-assets.ts';
 
 /** 按领域分发 API 请求，返回 false 表示没有匹配的路由。 */
 export async function dispatchApiRequest(request: IncomingMessage, response: ServerResponse, pathname: string, context: RequestContext): Promise<boolean> {
@@ -193,6 +195,7 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
   }
   if (await handleAdminRoute(request, response, pathname, context)) return true;
   if (await handleMcpIntegrationRoute(request, response, pathname, context)) return true;
+  if (await handleIconAssetRoute(request, response, pathname, context)) return true;
   if (await handleMediaRoute(request, response, pathname, context)) return true;
   if (await handleKnowledgeRoute(request, response, pathname, context)) return true;
   if (await handleSyncRoute(request, response, pathname, context)) return true;

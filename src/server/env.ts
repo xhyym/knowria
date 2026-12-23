@@ -55,7 +55,7 @@ export function loadEnvConfig(): EnvConfig {
   const regularValues = parseEnvFile(resolve(process.cwd(), '.env'));
   const values = { ...regularValues, ...localValues };
   const env = (key: string, fallback = ''): string => process.env[key] ?? values[key] ?? fallback;
-  const portValue = Number(env('KNOWRIA_SERVER_PORT', env('PORT', '3879')));
+  const portValue = Number(env('KNOWRIA_SERVER_PORT', env('PORT', '4879')));
   const integer = (key: string, fallback: number): number => {
     const parsed = Number(env(key, String(fallback)));
     return Number.isFinite(parsed) ? parsed : fallback;
@@ -79,7 +79,7 @@ export function loadEnvConfig(): EnvConfig {
   const allowedOriginsValue = env('KNOWRIA_ALLOWED_ORIGINS');
   const allowedOrigins = (allowedOriginsValue
     ? allowedOriginsValue.split(',')
-    : ['http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:5174', 'http://localhost:5174'])
+    : ['http://127.0.0.1:5173', 'http://localhost:5173', 'http://127.0.0.1:5188', 'http://localhost:5188'])
     .map(value => value.trim())
     .filter(Boolean);
   for (const origin of allowedOrigins) {
@@ -108,7 +108,7 @@ export function loadEnvConfig(): EnvConfig {
     return Math.max(5_000, Math.min(300_000, integer(key, 90_000)));
   };
   return {
-    port: Number.isInteger(portValue) && portValue > 0 && portValue <= 65535 ? portValue : 3879,
+    port: Number.isInteger(portValue) && portValue > 0 && portValue <= 65535 ? portValue : 4879,
     host,
     databaseDriver,
     ...(databaseUrl ? { databaseUrl } : {}),

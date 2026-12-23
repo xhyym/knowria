@@ -1,3 +1,4 @@
+import { CustomSvgMarkup, useIconSlotOverride } from '../../lib/icon-registry';
 import { DingTalkIcon, FeishuIcon, WeComIcon } from './BrandIcons';
 
 export type ConnectorBrandId =
@@ -26,7 +27,19 @@ export type ConnectorBrandId =
   | 'sentry'
   | 'figma'
   | 'vercel'
-  | 'amap';
+  | 'amap'
+  | 'tavily'
+  | 'exa'
+  | 'firecrawl'
+  | 'brave'
+  | 'fetch'
+  | 'playwright'
+  | 'google-workspace'
+  | 'obsidian'
+  | 'apple-notes'
+  | 'filesystem'
+  | 'postgres'
+  | 'sqlite';
 
 interface ConnectorBrandIconProps {
   brand: ConnectorBrandId;
@@ -38,6 +51,10 @@ interface ConnectorBrandIconProps {
  * 真实第三方 MCP 服务品牌图标（统一 36×36 圆角徽章比例、扁平精致线条，匹配 Apple × Notion 视觉体系）。
  */
 export function ConnectorBrandIcon({ brand, size = 38, className = '' }: ConnectorBrandIconProps) {
+  const override = useIconSlotOverride(`mcp:${brand}`);
+  if (override) {
+    return <CustomSvgMarkup svg={override.svgContent} size={size} className={className} />;
+  }
   if (brand === 'feishu') return <FeishuIcon size={size} className={className} />;
   if (brand === 'dingtalk') return <DingTalkIcon size={size} className={className} />;
   if (brand === 'wecom') return <WeComIcon size={size} className={className} />;
@@ -243,6 +260,107 @@ export function ConnectorBrandIcon({ brand, size = 38, className = '' }: Connect
             <rect width="36" height="36" rx="10" fill="#1677FF" />
             <path d="M18 9.8L25.4 25.2L18 21.8L10.6 25.2L18 9.8Z" fill="#FFFFFF" />
             <path d="M18 9.8L25.4 25.2L18 21.8V9.8Z" fill="#93C5FD" />
+          </>
+        );
+      case 'tavily':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#2563EB" />
+            <circle cx="16.5" cy="16.5" r="6.2" stroke="#FFFFFF" strokeWidth="2.3" fill="none" />
+            <path d="M21.2 21.2L26 26" stroke="#93C5FD" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="16.5" cy="16.5" r="2.2" fill="#FFFFFF" />
+          </>
+        );
+      case 'exa':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#1D4ED8" />
+            <path d="M11.5 11.5H24.5M11.5 18H21.5M11.5 24.5H24.5M11.5 11.5V24.5" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        );
+      case 'firecrawl':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#EA580C" />
+            <path d="M18.5 9.5C18.5 9.5 24.5 13.8 24.5 19.3C24.5 23 21.6 26 18 26C14.4 26 11.5 23 11.5 19.3C11.5 16.3 13.3 13.8 14.8 12.6C14.7 14.5 15.8 15.8 17 16.2C16.5 13.5 17.5 11.1 18.5 9.5Z" fill="#FFFFFF" />
+            <circle cx="18" cy="21" r="2.4" fill="#FDBA74" />
+          </>
+        );
+      case 'brave':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#FB542B" />
+            <path d="M12.5 11L18 9.2L23.5 11L25.5 17L23 24.2L18 27L13 24.2L10.5 17L12.5 11Z" fill="#FFFFFF" />
+            <path d="M14.5 16.2L18 18.6L21.5 16.2M18 18.6V23" stroke="#FB542B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          </>
+        );
+      case 'fetch':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#0D9488" />
+            <circle cx="18" cy="18" r="8.2" stroke="#FFFFFF" strokeWidth="2" fill="none" />
+            <ellipse cx="18" cy="18" rx="3.8" ry="8.2" stroke="#99F6E4" strokeWidth="1.7" fill="none" />
+            <path d="M10.2 18H25.8" stroke="#FFFFFF" strokeWidth="1.8" />
+          </>
+        );
+      case 'playwright':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#2EAD33" />
+            <rect x="9.5" y="11" width="17" height="14" rx="2.8" stroke="#FFFFFF" strokeWidth="2" fill="none" />
+            <path d="M9.5 15.2H26.5" stroke="#FFFFFF" strokeWidth="1.8" />
+            <path d="M15.8 18.2L21 20.6L15.8 23V18.2Z" fill="#FFFFFF" />
+          </>
+        );
+      case 'google-workspace':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#FFFFFF" stroke="#E5E5E2" />
+            <path d="M11 13.5L18 18.5L25 13.5" stroke="#EA4335" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            <rect x="10.5" y="12.5" width="15" height="11.5" rx="2" stroke="#4285F4" strokeWidth="2" fill="none" />
+            <path d="M10.5 22L15 17.5M25.5 22L21 17.5" stroke="#34A853" strokeWidth="1.9" strokeLinecap="round" />
+          </>
+        );
+      case 'obsidian':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#6D28D9" />
+            <path d="M19.5 9L25.5 16L22 26.5L14 25L10.5 16.5L19.5 9Z" fill="#C4B5FD" />
+            <path d="M19.5 9L25.5 16L18 20L19.5 9Z" fill="#FFFFFF" />
+          </>
+        );
+      case 'apple-notes':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#F59E0B" />
+            <rect x="9.5" y="13.5" width="17" height="13.5" rx="2.5" fill="#FFFFFF" />
+            <path d="M13 17.5H23M13 21H20.5" stroke="#D97706" strokeWidth="1.9" strokeLinecap="round" />
+          </>
+        );
+      case 'filesystem':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#3B82F6" />
+            <path d="M9.5 13.5C9.5 12.1 10.6 11 12 11H15.8L17.8 13.2H24C25.4 13.2 26.5 14.3 26.5 15.7V23.2C26.5 24.6 25.4 25.7 24 25.7H12C10.6 25.7 9.5 24.6 9.5 23.2V13.5Z" fill="#FFFFFF" />
+            <path d="M9.5 16.5H26.5" stroke="#93C5FD" strokeWidth="1.8" />
+          </>
+        );
+      case 'postgres':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#336791" />
+            <ellipse cx="18" cy="13" rx="7.5" ry="3.2" fill="#FFFFFF" />
+            <path d="M10.5 13V22.5C10.5 24.3 13.9 25.7 18 25.7C22.1 25.7 25.5 24.3 25.5 22.5V13" stroke="#FFFFFF" strokeWidth="2.1" fill="none" />
+            <path d="M10.5 17.8C10.5 19.6 13.9 21 18 21C22.1 21 25.5 19.6 25.5 17.8" stroke="#93C5FD" strokeWidth="1.9" fill="none" />
+          </>
+        );
+      case 'sqlite':
+        return (
+          <>
+            <rect width="36" height="36" rx="10" fill="#0F766E" />
+            <ellipse cx="18" cy="13" rx="7.2" ry="3" fill="#99F6E4" />
+            <path d="M10.8 13V22.5C10.8 24.1 14 25.5 18 25.5C22 25.5 25.2 24.1 25.2 22.5V13" stroke="#FFFFFF" strokeWidth="2" fill="none" />
+            <path d="M18 16.5L21 20L18 23.5L15 20L18 16.5Z" fill="#FFFFFF" />
           </>
         );
     }

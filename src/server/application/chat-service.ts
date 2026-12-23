@@ -37,6 +37,7 @@ export interface ChatRunInput {
   enableThinking?: boolean;
   ragOnly?: boolean;
   taskMode?: HarnessTaskMode;
+  disabledMcpServerIds?: string[];
   attachments?: Array<{ name: string; content?: string }>;
   signal?: AbortSignal;
   resumeCheckpoint?: HarnessCheckpoint;
@@ -205,7 +206,9 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
       : input.taskMode === 'summary'
         ? '请将资料压缩成结构化摘要，保留关键事实、条件、时间和差异。'
         : '请直接回答问题，优先给出清晰可执行的结论。';
-    const externalMcpTools = await listScopedExternalMcpTools(input.context.workspaceId, knowledgeBaseId ?? undefined).catch(() => []);
+    const disabledMcpSet = new Set(input.disabledMcpServerIds ?? []);
+    const externalMcpTools = (await listScopedExternalMcpTools(input.context.workspaceId, knowledgeBaseId ?? undefined).catch(() => []))
+      .filter((item) => !disabledMcpSet.has(item.serverId));
     const externalMcpHint = externalMcpTools.length > 0
       ? `\n此外，当前场景还挂载了以下外部 MCP 业务扩展工具，遇到对应领域需求时可主动调用：${[...new Set(externalMcpTools.map(item => `「${item.serverName}」`))].join('、')}。`
       : '';

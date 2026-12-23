@@ -274,7 +274,7 @@ export function ErrorInspectorPanel() {
                   className={cn(
                     'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
                     sourceFilter === 'all'
-                      ? 'bg-ink text-canvas'
+                      ? 'bg-brand text-white'
                       : 'text-secondary hover:bg-hover hover:text-ink',
                   )}
                 >
@@ -290,7 +290,7 @@ export function ErrorInspectorPanel() {
                       className={cn(
                         'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
                         sourceFilter === src
-                          ? 'bg-ink text-canvas'
+                          ? 'bg-brand text-white'
                           : 'text-secondary hover:bg-hover hover:text-ink',
                       )}
                     >

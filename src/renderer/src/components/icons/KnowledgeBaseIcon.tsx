@@ -1,8 +1,9 @@
 import { cn } from '../../lib/cn';
-import type { KnowledgeBaseIconId } from '../../types/workspace';
+import { CustomSvgMarkup, useIconAssetById, useIconAssets, useIconSlotOverride } from '../../lib/icon-registry';
+import type { BuiltinKnowledgeBaseIconId, KnowledgeBaseIconId } from '../../types/workspace';
 
 export interface KnowledgeBaseIconPreset {
-  id: KnowledgeBaseIconId;
+  id: BuiltinKnowledgeBaseIconId;
   label: string;
   bgClass: string;
   strokeClass: string;
@@ -83,11 +84,11 @@ export const KNOWLEDGE_BASE_ICON_PRESETS: readonly KnowledgeBaseIconPreset[] = [
   },
 ] as const;
 
-const PRESET_MAP = new Map<KnowledgeBaseIconId, KnowledgeBaseIconPreset>(
+const PRESET_MAP = new Map<BuiltinKnowledgeBaseIconId, KnowledgeBaseIconPreset>(
   KNOWLEDGE_BASE_ICON_PRESETS.map((item) => [item.id, item]),
 );
 
-export function inferKnowledgeBaseIconId(name: string, id?: string): KnowledgeBaseIconId {
+export function inferKnowledgeBaseIconId(name: string, id?: string): BuiltinKnowledgeBaseIconId {
   const n = name.toLowerCase();
   if (/研发|代码|技术|工程|api|dev|code|tech/iu.test(n)) return 'code';
   if (/产品|需求|设计|架构|规划|prd|product/iu.test(n)) return 'layers';
@@ -109,7 +110,7 @@ export function inferKnowledgeBaseIconId(name: string, id?: string): KnowledgeBa
   return KNOWLEDGE_BASE_ICON_PRESETS[hash % KNOWLEDGE_BASE_ICON_PRESETS.length]!.id;
 }
 
-function OriginalKbSvg({ id, size }: { id: KnowledgeBaseIconId; size: number }) {
+function OriginalKbSvg({ id, size }: { id: BuiltinKnowledgeBaseIconId; size: number }) {
   return (
     <svg
       width={size}
@@ -339,12 +340,12 @@ interface KnowledgeBaseIconProps {
 }
 
 const SIZE_MAP = {
-  sm: { box: 'h-6 w-6 rounded-md', icon: 14 },
-  md: { box: 'h-8 w-8 rounded-lg', icon: 17 },
-  lg: { box: 'h-10 w-10 rounded-xl', icon: 20 },
+  sm: { box: 'h-6 w-6 rounded-md', icon: 14, full: 24 },
+  md: { box: 'h-8 w-8 rounded-lg', icon: 17, full: 32 },
+  lg: { box: 'h-10 w-10 rounded-xl', icon: 20, full: 40 },
 };
 
-/** 12 枚原创极简双色 SVG 知识库徽标（适配 Notion / Apple 原生风，支持新建与编辑时自由挑选）。 */
+/** 12 枚原创极简双色 SVG 知识库徽标（支持资源中心热替换以及 AI 生成自定义图标）。 */
 export function KnowledgeBaseIcon({
   name,
   id,
@@ -352,9 +353,35 @@ export function KnowledgeBaseIcon({
   size = 'md',
   className,
 }: KnowledgeBaseIconProps) {
-  const resolvedId = (icon && PRESET_MAP.has(icon) ? icon : null) ?? inferKnowledgeBaseIconId(name, id);
-  const preset = PRESET_MAP.get(resolvedId) ?? KNOWLEDGE_BASE_ICON_PRESETS[0]!;
+  const customAssetId = typeof icon === 'string' && icon.startsWith('asset:') ? icon.slice(6) : null;
+  const customAsset = useIconAssetById(customAssetId);
+  const resolvedBuiltinId: BuiltinKnowledgeBaseIconId =
+    (icon && !customAssetId && PRESET_MAP.has(icon as BuiltinKnowledgeBaseIconId)
+      ? (icon as BuiltinKnowledgeBaseIconId)
+      : null) ?? inferKnowledgeBaseIconId(name, id);
+  const slotOverride = useIconSlotOverride(`kb:${resolvedBuiltinId}`);
+  const preset = PRESET_MAP.get(resolvedBuiltinId) ?? KNOWLEDGE_BASE_ICON_PRESETS[0]!;
   const dims = SIZE_MAP[size];
+
+  if (customAsset) {
+    return (
+      <CustomSvgMarkup
+        svg={customAsset.svgContent}
+        size={dims.full}
+        className={cn(dims.box, className)}
+      />
+    );
+  }
+
+  if (slotOverride) {
+    return (
+      <CustomSvgMarkup
+        svg={slotOverride.svgContent}
+        size={dims.full}
+        className={cn(dims.box, className)}
+      />
+    );
+  }
 
   return (
     <span
@@ -372,7 +399,7 @@ export function KnowledgeBaseIcon({
   );
 }
 
-/** 知识库原创图标选择器（6×2 网格，新建/编辑知识库弹窗内直接点选）。 */
+/** 知识库原创图标选择器（支持内置 12 枚与资源中心新增/AI 生成的知识库图标）。 */
 export function KnowledgeBaseIconPicker({
   value,
   onChange,
@@ -380,38 +407,88 @@ export function KnowledgeBaseIconPicker({
   value: KnowledgeBaseIconId;
   onChange: (icon: KnowledgeBaseIconId) => void;
 }) {
+  const allAssets = useIconAssets();
+  const customKbAssets = allAssets.filter(
+    (asset) => (asset.category === 'kb' || asset.category === 'custom') && !asset.slotKey,
+  );
+  const slotOverrides = new Map(
+    allAssets.filter((a) => a.slotKey?.startsWith('kb:')).map((a) => [a.slotKey!, a]),
+  );
+
   return (
-    <div className="grid grid-cols-6 gap-2">
-      {KNOWLEDGE_BASE_ICON_PRESETS.map((preset) => {
-        const selected = value === preset.id;
-        return (
-          <button
-            key={preset.id}
-            type="button"
-            onClick={() => onChange(preset.id)}
-            title={preset.label}
-            aria-label={`选择图标：${preset.label}`}
-            aria-pressed={selected}
-            className={cn(
-              'group flex flex-col items-center gap-1 rounded-xl border p-2 transition-all',
-              selected
-                ? 'border-ink bg-subtle/80 shadow-xs'
-                : 'border-line bg-canvas hover:border-line-strong hover:bg-hover/60',
-            )}
-          >
-            <span
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-6 gap-2">
+        {KNOWLEDGE_BASE_ICON_PRESETS.map((preset) => {
+          const selected = value === preset.id;
+          const override = slotOverrides.get(`kb:${preset.id}`);
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => onChange(preset.id)}
+              title={preset.label}
+              aria-label={`选择图标：${preset.label}`}
+              aria-pressed={selected}
               className={cn(
-                'flex h-8 w-8 items-center justify-center rounded-lg transition-transform group-hover:scale-105',
-                preset.bgClass,
-                preset.strokeClass,
+                'group flex flex-col items-center gap-1 rounded-xl border p-2 transition-all',
+                selected
+                  ? 'border-brand bg-brand-soft shadow-xs'
+                  : 'border-line bg-canvas hover:border-line-strong hover:bg-hover/60',
               )}
             >
-              <OriginalKbSvg id={preset.id} size={18} />
-            </span>
-            <span className="max-w-full truncate text-[10.5px] text-secondary">{preset.label}</span>
-          </button>
-        );
-      })}
+              {override ? (
+                <CustomSvgMarkup svg={override.svgContent} size={32} className="rounded-lg transition-transform group-hover:scale-105" />
+              ) : (
+                <span
+                  className={cn(
+                    'flex h-8 w-8 items-center justify-center rounded-lg transition-transform group-hover:scale-105',
+                    preset.bgClass,
+                    preset.strokeClass,
+                  )}
+                >
+                  <OriginalKbSvg id={preset.id} size={18} />
+                </span>
+              )}
+              <span className={cn('max-w-full truncate text-[10.5px]', selected ? 'font-medium text-brand' : 'text-secondary')}>
+                {preset.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {customKbAssets.length > 0 && (
+        <div className="space-y-1.5 border-t border-line pt-2.5">
+          <div className="text-[11px] font-medium text-muted">资源中心自定义 / AI 生成图标</div>
+          <div className="grid grid-cols-6 gap-2">
+            {customKbAssets.map((asset) => {
+              const iconId: KnowledgeBaseIconId = `asset:${asset.id}`;
+              const selected = value === iconId;
+              return (
+                <button
+                  key={asset.id}
+                  type="button"
+                  onClick={() => onChange(iconId)}
+                  title={asset.name}
+                  aria-label={`选择自定义图标：${asset.name}`}
+                  aria-pressed={selected}
+                  className={cn(
+                    'group flex flex-col items-center gap-1 rounded-xl border p-2 transition-all',
+                    selected
+                      ? 'border-brand bg-brand-soft shadow-xs'
+                      : 'border-line bg-canvas hover:border-line-strong hover:bg-hover/60',
+                  )}
+                >
+                  <CustomSvgMarkup svg={asset.svgContent} size={32} className="rounded-lg transition-transform group-hover:scale-105" />
+                  <span className={cn('max-w-full truncate text-[10.5px]', selected ? 'font-medium text-brand' : 'text-secondary')}>
+                    {asset.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

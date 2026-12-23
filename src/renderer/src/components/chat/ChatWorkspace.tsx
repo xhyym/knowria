@@ -55,6 +55,7 @@ interface ChatWorkspaceProps {
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
   linkedExtensions?: McpServerRecord[];
+  disabledMcpServerIds?: string[];
   taskMode: HarnessTaskMode;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
@@ -65,6 +66,7 @@ interface ChatWorkspaceProps {
   messageTraces?: Record<string, HarnessMessageTrace>;
   onDraftChange: (value: string) => void;
   onSelectKnowledgeBase: (kbId: string | null) => void;
+  onToggleChatMcpServer?: (serverId: string) => void;
   onSelectTaskMode: (mode: HarnessTaskMode) => void;
   onSelectModel: (modelId: string) => void;
   onAddAttachments: (files: ComposerAttachment[]) => void;
@@ -237,6 +239,7 @@ export function ChatWorkspace({
   knowledgeBases,
   selectedKnowledgeBaseId,
   linkedExtensions = [],
+  disabledMcpServerIds = [],
   taskMode,
   availableModels,
   selectedModel,
@@ -247,6 +250,7 @@ export function ChatWorkspace({
   messageTraces,
   onDraftChange,
   onSelectKnowledgeBase,
+  onToggleChatMcpServer,
   onSelectTaskMode,
   onSelectModel,
   onAddAttachments,
@@ -642,12 +646,14 @@ export function ChatWorkspace({
               knowledgeBases={knowledgeBases}
               selectedKnowledgeBaseId={selectedKnowledgeBaseId}
               linkedExtensions={linkedExtensions}
+              disabledMcpServerIds={disabledMcpServerIds}
               taskMode={taskMode}
               availableModels={availableModels}
               selectedModel={selectedModel}
               externalFeedback={dropFeedback}
               onChange={onDraftChange}
               onSelectKnowledgeBase={onSelectKnowledgeBase}
+              onToggleChatMcpServer={onToggleChatMcpServer}
               onSelectTaskMode={onSelectTaskMode}
               onSelectModel={onSelectModel}
               onAddAttachments={onAddAttachments}
@@ -1109,57 +1115,75 @@ export function ChatWorkspace({
           }
         >
           <div className="mx-auto max-w-[760px]">
-            {canWrite && pendingConfirmation && (
-              <section
-                aria-labelledby="harness-confirmation-title"
-                className="mb-3 overflow-hidden rounded-2xl border border-amber-400/50 bg-amber-50/80 shadow-sm dark:border-amber-800/70 dark:bg-amber-950/30"
-              >
-                <div className="flex items-start gap-3 px-4 pt-4">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
-                    <ShieldCheck size={17} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h2
-                      id="harness-confirmation-title"
-                      className="text-body font-semibold text-ink"
-                    >
-                      Knowria 请求执行写入操作
-                    </h2>
-                    <p className="mt-0.5 text-body-sm text-secondary">
-                      请核对以下内容，批准后将写入当前工作区。
-                    </p>
+            {canWrite && pendingConfirmation && (() => {
+              const isExternalMcp = pendingConfirmation.toolName.startsWith('mcp_');
+              const summaryLines = pendingConfirmation.summary.split('\n');
+              const headline = isExternalMcp ? summaryLines[0] : null;
+              const payloadBody = isExternalMcp
+                ? summaryLines.slice(1).join('\n').replace(/^参数：\s*/u, '').trim()
+                : pendingConfirmation.summary;
+              return (
+                <section
+                  aria-labelledby="harness-confirmation-title"
+                  className="mb-3 overflow-hidden rounded-2xl border border-amber-400/50 bg-amber-50/80 shadow-sm dark:border-amber-800/70 dark:bg-amber-950/30"
+                >
+                  <div className="flex items-start gap-3 px-4 pt-4">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                      <ShieldCheck size={17} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2
+                          id="harness-confirmation-title"
+                          className="text-body font-semibold text-ink"
+                        >
+                          {isExternalMcp ? '外部 MCP 扩展请求执行工具' : 'Knowria 请求执行写入操作'}
+                        </h2>
+                        {isExternalMcp && (
+                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-micro font-medium text-amber-800 dark:text-amber-200">
+                            外部工具确认
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-body-sm text-secondary">
+                        {headline || '请核对以下内容，批准后将继续执行。'}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <pre className="mx-4 my-3 max-h-48 overflow-auto rounded-xl border border-amber-200/80 bg-white/85 px-3.5 py-3 font-sans text-body-sm leading-6 whitespace-pre-wrap break-words text-ink dark:border-amber-900/70 dark:bg-black/25">
-                  {pendingConfirmation.summary}
-                </pre>
-                {pendingConfirmation.error && (
-                  <p role="alert" className="mx-4 mb-3 text-body-sm text-red-600">
-                    {pendingConfirmation.error}
-                  </p>
-                )}
-                <div className="flex justify-end gap-2 px-4 pb-4">
-                  <Button
-                    variant="outline"
-                    size="small"
-                    disabled={pendingConfirmation.decision !== null}
-                    loading={pendingConfirmation.decision === 'denied'}
-                    onClick={() => onDecideConfirmation('denied')}
-                  >
-                    拒绝
-                  </Button>
-                  <Button
-                    theme="primary"
-                    size="small"
-                    disabled={pendingConfirmation.decision !== null}
-                    loading={pendingConfirmation.decision === 'approved'}
-                    onClick={() => onDecideConfirmation('approved')}
-                  >
-                    确认写入
-                  </Button>
-                </div>
-              </section>
-            )}
+                  <pre className={cn(
+                    'mx-4 my-3 max-h-48 overflow-auto rounded-xl border border-amber-200/80 bg-white/85 px-3.5 py-3 leading-6 whitespace-pre-wrap break-words text-ink dark:border-amber-900/70 dark:bg-black/25',
+                    isExternalMcp ? 'font-mono text-caption' : 'font-sans text-body-sm',
+                  )}>
+                    {payloadBody || '{}'}
+                  </pre>
+                  {pendingConfirmation.error && (
+                    <p role="alert" className="mx-4 mb-3 text-body-sm text-red-600">
+                      {pendingConfirmation.error}
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2 px-4 pb-4">
+                    <Button
+                      variant="outline"
+                      size="small"
+                      disabled={pendingConfirmation.decision !== null}
+                      loading={pendingConfirmation.decision === 'denied'}
+                      onClick={() => onDecideConfirmation('denied')}
+                    >
+                      拒绝本次
+                    </Button>
+                    <Button
+                      theme="primary"
+                      size="small"
+                      disabled={pendingConfirmation.decision !== null}
+                      loading={pendingConfirmation.decision === 'approved'}
+                      onClick={() => onDecideConfirmation('approved')}
+                    >
+                      {isExternalMcp ? '允许执行' : '确认写入'}
+                    </Button>
+                  </div>
+                </section>
+              );
+            })()}
 
             {canWrite ? (
               <ChatComposer
@@ -1169,6 +1193,7 @@ export function ChatWorkspace({
                 knowledgeBases={knowledgeBases}
                 selectedKnowledgeBaseId={selectedKnowledgeBaseId}
                 linkedExtensions={linkedExtensions}
+                disabledMcpServerIds={disabledMcpServerIds}
                 taskMode={taskMode}
                 availableModels={availableModels}
                 selectedModel={selectedModel}
@@ -1176,6 +1201,7 @@ export function ChatWorkspace({
                 placeholder="继续提问，敲 @ 切换知识库…"
                 onChange={onDraftChange}
                 onSelectKnowledgeBase={onSelectKnowledgeBase}
+                onToggleChatMcpServer={onToggleChatMcpServer}
                 onSelectTaskMode={onSelectTaskMode}
                 onSelectModel={onSelectModel}
                 onAddAttachments={onAddAttachments}

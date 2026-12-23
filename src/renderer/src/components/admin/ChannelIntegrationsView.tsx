@@ -3,6 +3,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardPaste,
+  Cloud,
   Copy,
   ExternalLink,
   KeyRound,
@@ -45,12 +47,15 @@ import { McpApiIcon } from '../icons/BrandIcons';
 import { ConnectorBrandIcon } from '../icons/ConnectorBrandIcons';
 import { KnowledgeBaseIcon } from '../icons/KnowledgeBaseIcon';
 import { confirmAction } from '../ui/ConfirmDialogHost';
+import type { ParsedImportedMcpServer } from './mcp-config-importer';
 import {
   CONNECTOR_CATALOG,
   DOMAIN_CATEGORIES,
   DOMAIN_MAP,
   type CatalogConnector,
 } from './mcp-connector-catalog';
+import { McpBailianPlaza } from './McpBailianPlaza';
+import { McpImportDrawer } from './McpImportDrawer';
 
 interface ChannelIntegrationsViewProps {
   knowledgeBases: KnowledgeBase[];
@@ -175,6 +180,7 @@ export function ChannelIntegrationsView({
   onNotify,
   onServersChanged,
 }: ChannelIntegrationsViewProps) {
+  const [storeTab, setStoreTab] = useState<'catalog' | 'bailian'>('catalog');
   const [categoryFilter, setCategoryFilter] = useState<'all' | McpDomainCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [servers, setServers] = useState<McpServerRecord[]>([]);
@@ -184,6 +190,7 @@ export function ChannelIntegrationsView({
   const [authorizingId, setAuthorizingId] = useState<string | null>(null);
   const [pendingAuthUrl, setPendingAuthUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [importDrawerOpen, setImportDrawerOpen] = useState(false);
 
   // 右侧连接/管理抽屉
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -348,6 +355,35 @@ export function ChannelIntegrationsView({
     setPendingAuthUrl(null);
     setShowAdvancedProtocol(true);
     setDrawerForm(createEmptyDrawerForm());
+    setDrawerOpen(true);
+  };
+
+  const openImportedConnector = (parsed: ParsedImportedMcpServer) => {
+    setDrawerError(null);
+    setPendingAuthUrl(null);
+    setShowAdvancedProtocol(true);
+    setDrawerForm({
+      editingId: null,
+      catalogId: null,
+      name: parsed.name,
+      description: parsed.description,
+      category: parsed.category,
+      transport: parsed.transport,
+      authType: parsed.authType,
+      endpointUrl: parsed.endpointUrl ?? '',
+      command: parsed.command ?? 'npx',
+      argsText: parsed.args.join('\n'),
+      credentialValues: {},
+      extraHeadersText: Object.entries(parsed.headers).map(([k, v]) => `${k}: ${v}`).join('\n'),
+      extraEnvText: Object.entries(parsed.env).map(([k, v]) => `${k}=${v}`).join('\n'),
+      oauthClientId: '',
+      oauthClientSecret: '',
+      oauthScope: '',
+      kbScopeMode: 'all',
+      boundKnowledgeBaseIds: [],
+      requireConfirmation: true,
+      enabledTools: [],
+    });
     setDrawerOpen(true);
   };
 
@@ -704,7 +740,7 @@ export function ChannelIntegrationsView({
 
   const origin = typeof window !== 'undefined' && window.location.protocol !== 'file:'
     ? window.location.origin
-    : 'http://127.0.0.1:3879';
+    : 'http://127.0.0.1:4879';
   const mcpEndpointUrl = `${origin}/api/mcp`;
 
   const clientConfigSnippet = useMemo(
@@ -729,8 +765,8 @@ export function ChannelIntegrationsView({
   const activeKeyCount = apiKeys.filter((k) => !k.revokedAt).length;
 
   return (
-    <div className="flex-1 overflow-y-auto bg-canvas">
-      <div className="mx-auto flex w-full max-w-[1060px] flex-col gap-6 px-6 py-7 lg:px-8">
+    <div className="min-h-0 flex-1 overflow-y-auto bg-canvas px-6 py-5">
+      <div className="flex w-full flex-col gap-6">
         {/* 顶部标题区 */}
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -754,14 +790,24 @@ export function ChannelIntegrationsView({
               )}
             </button>
             {canWrite && (
-              <button
-                type="button"
-                onClick={openCustomConnector}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-label font-medium text-accent-fg transition-opacity hover:opacity-90"
-              >
-                <Plus size={14} strokeWidth={2} />
-                <span>自定义连接</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setImportDrawerOpen(true)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3.5 text-label font-medium text-ink transition-colors hover:bg-hover"
+                >
+                  <ClipboardPaste size={14} strokeWidth={1.75} className="text-secondary" />
+                  <span>粘贴导入</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openCustomConnector}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-label font-medium text-accent-fg transition-opacity hover:opacity-90"
+                >
+                  <Plus size={14} strokeWidth={2} />
+                  <span>自定义连接</span>
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -852,6 +898,66 @@ export function ChannelIntegrationsView({
           </section>
         )}
 
+        {/* 视图切换：精选服务 vs 阿里云百炼 MCP 广场 */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
+          <div className="inline-flex items-center gap-1 rounded-xl border border-line bg-subtle p-1">
+            <button
+              type="button"
+              onClick={() => setStoreTab('catalog')}
+              className={cn(
+                'relative rounded-lg px-4 py-1.5 text-label transition-colors',
+                storeTab === 'catalog'
+                  ? 'font-semibold text-ink'
+                  : 'font-medium text-muted hover:text-ink',
+              )}
+            >
+              {storeTab === 'catalog' && (
+                <motion.span
+                  layoutId="mcp-store-tab-pill"
+                  transition={NAV_PILL_SPRING}
+                  className="absolute inset-0 rounded-lg border border-line/80 bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
+                />
+              )}
+              <span className="relative z-10">精选服务 ({CONNECTOR_CATALOG.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStoreTab('bailian')}
+              className={cn(
+                'relative inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-label transition-colors',
+                storeTab === 'bailian'
+                  ? 'font-semibold text-ink'
+                  : 'font-medium text-muted hover:text-ink',
+              )}
+            >
+              {storeTab === 'bailian' && (
+                <motion.span
+                  layoutId="mcp-store-tab-pill"
+                  transition={NAV_PILL_SPRING}
+                  className="absolute inset-0 rounded-lg border border-line/80 bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
+                />
+              )}
+              <Cloud size={14} className="relative z-10" />
+              <span className="relative z-10">百炼广场</span>
+            </button>
+          </div>
+          <span className="hidden text-caption text-muted sm:inline">
+            {storeTab === 'catalog'
+              ? '已验证的常用行业与日常生产力 MCP 服务'
+              : '直连阿里云百炼 MCP 广场，支持中文检索与 One-Key 一键接入'}
+          </span>
+        </div>
+
+        {storeTab === 'bailian' ? (
+          <McpBailianPlaza
+            connectedServers={servers}
+            canWrite={canWrite}
+            onImported={loadAll}
+            onManageExisting={openExistingServer}
+            onNotify={notify}
+          />
+        ) : (
+        <>
         {/* 搜索框 + 行业场景分类筛选 */}
         <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-1">
@@ -860,14 +966,14 @@ export function ChannelIntegrationsView({
               onClick={() => setCategoryFilter('all')}
               className={cn(
                 'relative rounded-lg px-3 py-1.5 text-label font-medium transition-colors',
-                categoryFilter === 'all' ? 'text-ink' : 'text-secondary hover:text-ink',
+                categoryFilter === 'all' ? 'text-brand' : 'text-secondary hover:text-ink',
               )}
             >
               {categoryFilter === 'all' && (
                 <motion.span
                   layoutId="connector-category-pill"
                   transition={NAV_PILL_SPRING}
-                  className="absolute inset-0 rounded-lg bg-active"
+                  className="absolute inset-0 rounded-lg bg-brand-soft"
                 />
               )}
               <span className="relative z-10">全部 ({CONNECTOR_CATALOG.length})</span>
@@ -885,14 +991,14 @@ export function ChannelIntegrationsView({
                   onClick={() => setCategoryFilter(cat.id)}
                   className={cn(
                     'relative rounded-lg px-3 py-1.5 text-label font-medium transition-colors',
-                    active ? 'text-ink' : 'text-secondary hover:text-ink',
+                    active ? 'text-brand' : 'text-secondary hover:text-ink',
                   )}
                 >
                   {active && (
                     <motion.span
                       layoutId="connector-category-pill"
                       transition={NAV_PILL_SPRING}
-                      className="absolute inset-0 rounded-lg bg-active"
+                      className="absolute inset-0 rounded-lg bg-brand-soft"
                     />
                   )}
                   <span className="relative z-10">{cat.label}</span>
@@ -907,13 +1013,13 @@ export function ChannelIntegrationsView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜索服务，如 Notion、天眼查、arXiv…"
-              className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8.5 text-body-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-ink"
+              className="h-9 w-full rounded-lg border border-line bg-surface pr-3 pl-8.5 text-body-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-brand"
             />
           </div>
         </section>
 
         {/* 真实 MCP 连接器商店卡片网格 */}
-        <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <section className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3.5">
           {visibleCatalog.map((item) => {
             const connected = serverByCatalogId.get(item.id);
             const authMeta = authBadgeLabel(connected?.authType ?? item.authType);
@@ -964,7 +1070,7 @@ export function ChannelIntegrationsView({
                         {isOAuthWaiting ? '待授权' : connected.enabled ? '已连接' : '已暂停'}
                       </span>
                     ) : (
-                      <span className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 text-caption font-medium text-ink transition-colors group-hover:border-ink group-hover:bg-ink group-hover:text-canvas">
+                      <span className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 text-caption font-medium text-ink transition-colors group-hover:border-brand group-hover:bg-brand group-hover:text-white">
                         {item.authType === 'oauth' ? (
                           <>
                             <LogIn size={12} strokeWidth={2} />
@@ -1081,10 +1187,27 @@ export function ChannelIntegrationsView({
 
         {visibleCatalog.length === 0 && visibleCustomServers.length === 0 && (
           <div className="rounded-2xl border border-dashed border-line py-12 text-center text-body-sm text-muted">
-            没有找到匹配「{searchQuery}」的服务，点击右上角「自定义连接」可直接接入任意 MCP 服务。
+            没有找到匹配「{searchQuery}」的服务，可以切换到上方「百炼广场」检索更多国内服务，或点击右上角「粘贴导入」接入任意 MCP。
           </div>
         )}
+        </>
+        )}
       </div>
+
+      {/* ========================= 右侧滑出抽屉 0：粘贴 JSON / 命令导入 ========================= */}
+      <McpImportDrawer
+        open={importDrawerOpen}
+        onClose={() => setImportDrawerOpen(false)}
+        onEditSingle={openImportedConnector}
+        onImported={(created) => {
+          setServers((prev) => {
+            const next = [...created, ...prev];
+            onServersChanged?.(next);
+            return next;
+          });
+        }}
+        onNotify={notify}
+      />
 
       {/* ========================= 右侧滑出抽屉 1：连接与管理 ========================= */}
       {typeof window !== 'undefined' &&
@@ -1181,7 +1304,7 @@ export function ChannelIntegrationsView({
                             value={drawerForm.name}
                             onChange={(e) => setDrawerForm((prev) => ({ ...prev, name: e.target.value }))}
                             placeholder="例如：公司内部财务系统 / 自建 ERP"
-                            className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink"
+                            className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand"
                           />
                         </label>
                       )}
@@ -1205,7 +1328,7 @@ export function ChannelIntegrationsView({
                                 className={cn(
                                   'h-8.5 rounded-lg border text-caption font-medium transition-colors',
                                   drawerForm.authType === mode.id
-                                    ? 'border-ink bg-active text-ink'
+                                    ? 'border-brand bg-brand-soft text-brand'
                                     : 'border-line bg-surface text-secondary hover:text-ink',
                                 )}
                               >
@@ -1343,7 +1466,7 @@ export function ChannelIntegrationsView({
                                     }))
                                   }
                                   placeholder={hasSaved ? '已保存，如需更换请输入新值' : field.placeholder}
-                                  className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink"
+                                  className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand"
                                 />
                               </label>
                             );
@@ -1359,7 +1482,7 @@ export function ChannelIntegrationsView({
                             value={drawerForm.endpointUrl}
                             onChange={(e) => setDrawerForm((prev) => ({ ...prev, endpointUrl: e.target.value }))}
                             placeholder="https://mcp.example.com/mcp"
-                            className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 font-mono text-body-sm text-ink outline-none focus:border-ink"
+                            className="h-9.5 w-full rounded-lg border border-line bg-surface px-3 font-mono text-body-sm text-ink outline-none focus:border-brand"
                           />
                         </label>
                       )}
@@ -1399,7 +1522,7 @@ export function ChannelIntegrationsView({
                                       className={cn(
                                         'h-8 rounded-lg border text-caption font-medium',
                                         drawerForm.transport === mode
-                                          ? 'border-ink bg-active text-ink'
+                                          ? 'border-brand bg-brand-soft text-brand'
                                           : 'border-line bg-canvas text-secondary',
                                       )}
                                     >
@@ -1419,7 +1542,7 @@ export function ChannelIntegrationsView({
                                         className={cn(
                                           'rounded-md border px-2 py-1 text-micro font-medium',
                                           drawerForm.category === cat.id
-                                            ? 'border-ink bg-active text-ink'
+                                            ? 'border-brand bg-brand-soft text-brand'
                                             : 'border-line bg-canvas text-secondary',
                                         )}
                                       >
@@ -1437,7 +1560,7 @@ export function ChannelIntegrationsView({
                                         value={drawerForm.endpointUrl}
                                         onChange={(e) => setDrawerForm((prev) => ({ ...prev, endpointUrl: e.target.value }))}
                                         placeholder="https://mcp.example.com/mcp"
-                                        className="h-9 w-full rounded-lg border border-line bg-canvas px-3 font-mono text-caption text-ink outline-none focus:border-ink"
+                                        className="h-9 w-full rounded-lg border border-line bg-canvas px-3 font-mono text-caption text-ink outline-none focus:border-brand"
                                       />
                                     </label>
                                     {drawerForm.authType === 'oauth' ? (
@@ -1449,20 +1572,20 @@ export function ChannelIntegrationsView({
                                           value={drawerForm.oauthClientId}
                                           onChange={(e) => setDrawerForm((prev) => ({ ...prev, oauthClientId: e.target.value }))}
                                           placeholder="自定义 OAuth Client ID（可选）"
-                                          className="h-8.5 w-full rounded-md border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-ink"
+                                          className="h-8.5 w-full rounded-md border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-brand"
                                         />
                                         <input
                                           type="password"
                                           value={drawerForm.oauthClientSecret}
                                           onChange={(e) => setDrawerForm((prev) => ({ ...prev, oauthClientSecret: e.target.value }))}
                                           placeholder="自定义 OAuth Client Secret（可选，加密保存）"
-                                          className="h-8.5 w-full rounded-md border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-ink"
+                                          className="h-8.5 w-full rounded-md border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-brand"
                                         />
                                         <input
                                           value={drawerForm.oauthScope}
                                           onChange={(e) => setDrawerForm((prev) => ({ ...prev, oauthScope: e.target.value }))}
                                           placeholder="自定义 Scope（可选，空格分隔）"
-                                          className="h-8.5 w-full rounded-md border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-ink"
+                                          className="h-8.5 w-full rounded-md border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-brand"
                                         />
                                       </div>
                                     ) : (
@@ -1473,7 +1596,7 @@ export function ChannelIntegrationsView({
                                           value={drawerForm.extraHeadersText}
                                           onChange={(e) => setDrawerForm((prev) => ({ ...prev, extraHeadersText: e.target.value }))}
                                           placeholder="Authorization: Bearer your_token"
-                                          className="w-full rounded-lg border border-line bg-canvas p-2.5 font-mono text-caption text-ink outline-none focus:border-ink"
+                                          className="w-full rounded-lg border border-line bg-canvas p-2.5 font-mono text-caption text-ink outline-none focus:border-brand"
                                         />
                                       </label>
                                     )}
@@ -1487,7 +1610,7 @@ export function ChannelIntegrationsView({
                                           value={drawerForm.command}
                                           onChange={(e) => setDrawerForm((prev) => ({ ...prev, command: e.target.value }))}
                                           placeholder="npx / uvx"
-                                          className="h-9 w-full rounded-lg border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-ink"
+                                          className="h-9 w-full rounded-lg border border-line bg-canvas px-2.5 font-mono text-caption text-ink outline-none focus:border-brand"
                                         />
                                       </label>
                                       <label className="col-span-2 block space-y-1">
@@ -1496,7 +1619,7 @@ export function ChannelIntegrationsView({
                                           rows={2}
                                           value={drawerForm.argsText}
                                           onChange={(e) => setDrawerForm((prev) => ({ ...prev, argsText: e.target.value }))}
-                                          className="w-full rounded-lg border border-line bg-canvas p-2 font-mono text-caption text-ink outline-none focus:border-ink"
+                                          className="w-full rounded-lg border border-line bg-canvas p-2 font-mono text-caption text-ink outline-none focus:border-brand"
                                         />
                                       </label>
                                     </div>
@@ -1507,7 +1630,7 @@ export function ChannelIntegrationsView({
                                         value={drawerForm.extraEnvText}
                                         onChange={(e) => setDrawerForm((prev) => ({ ...prev, extraEnvText: e.target.value }))}
                                         placeholder="API_KEY=..."
-                                        className="w-full rounded-lg border border-line bg-canvas p-2.5 font-mono text-caption text-ink outline-none focus:border-ink"
+                                        className="w-full rounded-lg border border-line bg-canvas p-2.5 font-mono text-caption text-ink outline-none focus:border-brand"
                                       />
                                     </label>
                                   </>
@@ -1534,7 +1657,7 @@ export function ChannelIntegrationsView({
                           className={cn(
                             'rounded-xl border px-3 py-2.5 text-left transition-colors',
                             drawerForm.kbScopeMode === 'all'
-                              ? 'border-ink bg-active text-ink'
+                              ? 'border-brand bg-brand-soft text-brand'
                               : 'border-line bg-surface text-secondary hover:text-ink',
                           )}
                         >
@@ -1547,7 +1670,7 @@ export function ChannelIntegrationsView({
                           className={cn(
                             'rounded-xl border px-3 py-2.5 text-left transition-colors',
                             drawerForm.kbScopeMode === 'selected'
-                              ? 'border-ink bg-active text-ink'
+                              ? 'border-brand bg-brand-soft text-brand'
                               : 'border-line bg-surface text-secondary hover:text-ink',
                           )}
                         >
@@ -1578,7 +1701,7 @@ export function ChannelIntegrationsView({
                                   className={cn(
                                     'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-caption transition-colors',
                                     selected
-                                      ? 'border-ink bg-active font-medium text-ink'
+                                      ? 'border-brand bg-brand-soft font-medium text-brand'
                                       : 'border-line bg-surface text-secondary hover:text-ink',
                                   )}
                                 >
@@ -1834,7 +1957,7 @@ export function ChannelIntegrationsView({
                                 value={keyName}
                                 onChange={(e) => setKeyName(e.target.value)}
                                 placeholder="给密钥起个名字（如：Cursor / 飞书助理）"
-                                className="h-9 w-full rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink"
+                                className="h-9 w-full rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                               />
                               <div className="grid grid-cols-2 gap-1.5">
                                 <button
@@ -1842,7 +1965,7 @@ export function ChannelIntegrationsView({
                                   onClick={() => setKeyScope('read')}
                                   className={cn(
                                     'h-8 rounded-lg border text-caption font-medium',
-                                    keyScope === 'read' ? 'border-ink bg-active text-ink' : 'border-line bg-canvas text-secondary',
+                                    keyScope === 'read' ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-canvas text-secondary',
                                   )}
                                 >
                                   仅查资料（推荐）
@@ -1852,7 +1975,7 @@ export function ChannelIntegrationsView({
                                   onClick={() => setKeyScope('read_write')}
                                   className={cn(
                                     'h-8 rounded-lg border text-caption font-medium',
-                                    keyScope === 'read_write' ? 'border-ink bg-active text-ink' : 'border-line bg-canvas text-secondary',
+                                    keyScope === 'read_write' ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-canvas text-secondary',
                                   )}
                                 >
                                   查资料 + 写笔记
@@ -1864,7 +1987,7 @@ export function ChannelIntegrationsView({
                                   onClick={() => setKeyKbScopeMode('all')}
                                   className={cn(
                                     'h-7.5 rounded-lg border px-2.5 text-micro font-medium',
-                                    keyKbScopeMode === 'all' ? 'border-ink bg-active text-ink' : 'border-line bg-canvas text-secondary',
+                                    keyKbScopeMode === 'all' ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-canvas text-secondary',
                                   )}
                                 >
                                   全部知识库
@@ -1874,7 +1997,7 @@ export function ChannelIntegrationsView({
                                   onClick={() => setKeyKbScopeMode('selected')}
                                   className={cn(
                                     'h-7.5 rounded-lg border px-2.5 text-micro font-medium',
-                                    keyKbScopeMode === 'selected' ? 'border-ink bg-active text-ink' : 'border-line bg-canvas text-secondary',
+                                    keyKbScopeMode === 'selected' ? 'border-brand bg-brand-soft text-brand' : 'border-line bg-canvas text-secondary',
                                   )}
                                 >
                                   指定知识库
@@ -1895,7 +2018,7 @@ export function ChannelIntegrationsView({
                                         }
                                         className={cn(
                                           'flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-caption',
-                                          selected ? 'border-ink bg-active font-medium text-ink' : 'border-line bg-canvas text-secondary',
+                                          selected ? 'border-brand bg-brand-soft font-medium text-brand' : 'border-line bg-canvas text-secondary',
                                         )}
                                       >
                                         <span className="min-w-0 flex-1 truncate">{kb.name}</span>

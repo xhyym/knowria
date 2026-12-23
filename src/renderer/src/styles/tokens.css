@@ -69,50 +69,54 @@
   --radius-composer: 1.375rem;
   --radius-pill: 9999px;
 
-  /* Notion × Apple 原生极简桌面规范：柔和暖灰侧栏 (#F7F7F5) + 纯白内容区 (#FFFFFF) + 温润炭墨主色 */
-  --td-font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC',
-    'Microsoft YaHei UI', 'Microsoft YaHei', Roboto, 'Helvetica Neue', sans-serif;
-  --td-brand-color: #232322;
-  --td-brand-color-hover: #37352f;
-  --td-brand-color-focus: rgba(55, 53, 47, 0.14);
-  --td-brand-color-active: #141413;
-  --td-brand-color-light: #f2f2ef;
-  --td-brand-color-light-hover: #eaeae6;
+  /* 全站系统字体栈（与微信一致的跨平台原生无衬线字体回退） */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+
+  /* 飞书 × 苹果原生桌面规范：净冷浅灰侧栏 (#F5F6F8) + 纯白画布 (#FFFFFF) + 克制飞书蓝 (#3370FF) */
+  --td-font-family: var(--font-sans);
+  --td-brand-color: #3370ff;
+  --td-brand-color-hover: #245bdb;
+  --td-brand-color-focus: rgba(51, 112, 255, 0.18);
+  --td-brand-color-active: #1c4cba;
+  --td-brand-color-light: #eef3ff;
+  --td-brand-color-light-hover: #e1ebff;
   --td-radius-default: 8px;
   --td-radius-medium: var(--radius-card);
   --td-radius-large: var(--radius-panel);
-  --td-bg-color-page: #f7f7f5;
+  --td-bg-color-page: #f5f6f8;
   --td-bg-color-container: #ffffff;
-  --td-bg-color-secondarycontainer: #f2f2ef;
-  --td-text-color-primary: #262624;
-  --td-text-color-secondary: #5f5e5b;
-  --td-text-color-placeholder: #91908c;
-  --td-border-level-1-color: rgba(55, 53, 47, 0.09);
-  --td-border-level-2-color: rgba(55, 53, 47, 0.16);
+  --td-bg-color-secondarycontainer: #eff1f5;
+  --td-text-color-primary: #1f2329;
+  --td-text-color-secondary: #565d6a;
+  --td-text-color-placeholder: #8f959e;
+  --td-border-level-1-color: rgba(31, 35, 41, 0.09);
+  --td-border-level-2-color: rgba(31, 35, 41, 0.16);
 
-  /* Knowria 语义变量（Notion / Apple 浅色原生） */
-  --bg-frame: #f7f7f5;
-  --bg-sidebar: #f7f7f5;
+  /* Knowria 语义变量（飞书浅色桌面规范） */
+  --bg-frame: #f5f6f8;
+  --bg-sidebar: #f5f6f8;
   --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #f2f2ef;
-  --bg-hover: rgba(55, 53, 47, 0.048);
-  --bg-active: rgba(55, 53, 47, 0.085);
-  --bg-user-bubble: #f4f4f1;
-  --text-ink: #262624;
-  --text-secondary: #5f5e5b;
-  --text-muted: #91908c;
-  --border-line: rgba(55, 53, 47, 0.09);
-  --border-line-strong: rgba(55, 53, 47, 0.16);
-  --bg-accent: #232322;
+  --bg-subtle: #eff1f5;
+  --bg-hover: rgba(31, 35, 41, 0.048);
+  --bg-active: rgba(31, 35, 41, 0.075);
+  --bg-user-bubble: #eef3ff;
+  --text-ink: #1f2329;
+  --text-secondary: #565d6a;
+  --text-muted: #8f959e;
+  --border-line: rgba(31, 35, 41, 0.09);
+  --border-line-strong: rgba(31, 35, 41, 0.16);
+  --bg-accent: #3370ff;
   --text-accent-fg: #ffffff;
-  --brand-primary: #232322;
-  --brand-soft: rgba(55, 53, 47, 0.065);
-  --status-emerald: #16a34a;
-  --canvas-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(55, 53, 47, 0.07);
-  --composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.035), 0 8px 24px -10px rgba(0, 0, 0, 0.06);
-  --popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --brand-primary: #3370ff;
+  --brand-soft: rgba(51, 112, 255, 0.095);
+  --status-emerald: #00b42a;
+  --canvas-shadow: 0 1px 2px rgba(31, 35, 41, 0.03), 0 0 0 1px rgba(31, 35, 41, 0.07);
+  --composer-shadow: 0 2px 12px rgba(31, 35, 41, 0.045), 0 8px 24px -10px rgba(31, 35, 41, 0.07);
+  --popover-shadow: 0 8px 24px rgba(31, 35, 41, 0.09), 0 2px 6px rgba(31, 35, 41, 0.04);
   --hero-aura: none;
 }
 
@@ -122,42 +126,42 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  /* Notion × Apple 深色原生规范 */
-  --td-brand-color: #ebebeb;
-  --td-brand-color-hover: #ffffff;
-  --td-brand-color-focus: rgba(255, 255, 255, 0.16);
-  --td-brand-color-active: #d4d4d2;
-  --td-brand-color-light: rgba(255, 255, 255, 0.075);
-  --td-bg-color-page: #191919;
-  --td-bg-color-container: #202020;
-  --td-bg-color-secondarycontainer: #262626;
-  --td-text-color-primary: #ebebeb;
-  --td-text-color-secondary: #a3a3a0;
-  --td-text-color-placeholder: #737370;
+  /* 飞书 × 苹果深色桌面规范 */
+  --td-brand-color: #4e83fd;
+  --td-brand-color-hover: #6695ff;
+  --td-brand-color-focus: rgba(78, 131, 253, 0.24);
+  --td-brand-color-active: #3370ff;
+  --td-brand-color-light: rgba(78, 131, 253, 0.15);
+  --td-bg-color-page: #17191d;
+  --td-bg-color-container: #1e2025;
+  --td-bg-color-secondarycontainer: #262930;
+  --td-text-color-primary: #f2f3f5;
+  --td-text-color-secondary: #a6adb8;
+  --td-text-color-placeholder: #737a87;
   --td-border-level-1-color: rgba(255, 255, 255, 0.08);
-  --td-border-level-2-color: rgba(255, 255, 255, 0.14);
+  --td-border-level-2-color: rgba(255, 255, 255, 0.15);
 
-  --bg-frame: #191919;
-  --bg-sidebar: #191919;
-  --bg-canvas: #1f1f1f;
-  --bg-surface: #252525;
-  --bg-elevated: #2c2c2c;
-  --bg-subtle: #2a2a2a;
+  --bg-frame: #17191d;
+  --bg-sidebar: #17191d;
+  --bg-canvas: #1e2025;
+  --bg-surface: #24272e;
+  --bg-elevated: #2b2f38;
+  --bg-subtle: #282c34;
   --bg-hover: rgba(255, 255, 255, 0.055);
-  --bg-active: rgba(255, 255, 255, 0.095);
-  --bg-user-bubble: #2b2b2b;
-  --text-ink: #ebebeb;
-  --text-secondary: #a3a3a0;
-  --text-muted: #737370;
+  --bg-active: rgba(255, 255, 255, 0.09);
+  --bg-user-bubble: rgba(78, 131, 253, 0.18);
+  --text-ink: #f2f3f5;
+  --text-secondary: #a6adb8;
+  --text-muted: #737a87;
   --border-line: rgba(255, 255, 255, 0.08);
-  --border-line-strong: rgba(255, 255, 255, 0.14);
-  --bg-accent: #ebebeb;
-  --text-accent-fg: #191919;
-  --brand-primary: #ebebeb;
-  --brand-soft: rgba(255, 255, 255, 0.08);
-  --status-emerald: #22c55e;
-  --canvas-shadow: 0 2px 10px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --composer-shadow: 0 4px 18px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --border-line-strong: rgba(255, 255, 255, 0.15);
+  --bg-accent: #4e83fd;
+  --text-accent-fg: #ffffff;
+  --brand-primary: #4e83fd;
+  --brand-soft: rgba(78, 131, 253, 0.16);
+  --status-emerald: #23c343;
+  --canvas-shadow: 0 2px 10px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --composer-shadow: 0 4px 18px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.07);
   --popover-shadow: 0 10px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.28);
   --hero-aura: none;
 }

@@ -479,6 +479,22 @@ export const apiKeys = pgTable('api_keys', {
   index('idx_api_keys_hash').on(table.keyHash),
 ]);
 
+export const iconAssets = pgTable('icon_assets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  category: text('category').notNull().default('custom'),
+  slotKey: text('slot_key'),
+  svgContent: text('svg_content').notNull(),
+  prompt: text('prompt'),
+  modelUsed: text('model_used'),
+  source: text('source').notNull().default('upload'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  index('idx_icon_assets_workspace').on(table.workspaceId, table.updatedAt.desc()),
+]);
+
 export const postgresDrizzleSchema = {
   appSettings,
   users,
@@ -514,6 +530,7 @@ export const postgresDrizzleSchema = {
   syncDeviceCursors,
   mcpServers,
   apiKeys,
+  iconAssets,
 };
 
 export type KnowledgeBaseRow = typeof knowledgeBases.$inferSelect;

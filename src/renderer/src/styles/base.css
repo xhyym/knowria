@@ -17,14 +17,19 @@
   }
 
   body {
-    font-family: var(--td-font-family);
+    font-family: var(--font-sans);
     font-size: var(--font-size-body);
     line-height: 1.6;
     background-color: var(--bg-frame);
     color: var(--text-ink);
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+  }
+
+  [theme-mode='dark'] body,
+  [data-theme='dark'] body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
   }
 
   * {

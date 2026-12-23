@@ -31,7 +31,7 @@ import { mcpIntegrationRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { StoredApiKey } from '../repositories/mcp-integration-repository.ts';
 
-const VALID_CATEGORIES = new Set<McpDomainCategory>(['office', 'finance', 'legal', 'education', 'engineering', 'custom']);
+const VALID_CATEGORIES = new Set<McpDomainCategory>(['office', 'search', 'finance', 'legal', 'education', 'engineering', 'custom']);
 const VALID_AUTH_TYPES = new Set<McpAuthType>(['none', 'token', 'oauth']);
 
 function headersCredentialKey(serverId: string): string {

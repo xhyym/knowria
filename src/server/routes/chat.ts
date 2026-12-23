@@ -56,6 +56,9 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
       enableThinking: replay ? replay.enableThinking : typeof body.enableThinking === 'boolean' ? body.enableThinking : taskMode === 'research',
       ragOnly: replay ? replay.ragOnly : body.ragOnly === true,
       taskMode,
+      ...(Array.isArray(body.disabledMcpServerIds)
+        ? { disabledMcpServerIds: body.disabledMcpServerIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0) }
+        : {}),
       attachments: replay ? replay.attachments : attachments,
       ...(replay?.resumeCheckpoint ? { resumeCheckpoint: replay.resumeCheckpoint } : {}),
       signal: abortController.signal,

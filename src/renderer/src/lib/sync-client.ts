@@ -117,7 +117,7 @@ export function normalizeSyncRemoteBaseUrl(value: string): string {
     throw new Error('云端地址中的路径只能包含字母、数字、点、短横线和下划线');
   }
   if (parsed.origin === window.location.origin
-    || (isLoopback && currentIsLoopback && ['3879', '3880'].includes(parsed.port))
+    || (isLoopback && currentIsLoopback && ['4879', '3880'].includes(parsed.port))
     || (currentDesktopHost && isLoopback && !parsed.port)) {
     throw new Error('云端地址不能指向当前 Knowria 实例');
   }

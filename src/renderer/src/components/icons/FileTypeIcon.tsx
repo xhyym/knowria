@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn';
+import { CustomSvgMarkup, useIconSlotOverride } from '../../lib/icon-registry';
 
 export type FileIconKind =
   | 'pdf'
@@ -679,6 +680,11 @@ export function FileTypeIcon({
   className,
 }: FileTypeIconProps) {
   const resolved = kind ?? resolveFileIconKind({ mimeType, sourceType, title });
+  const override = useIconSlotOverride(`file:${resolved}`);
+
+  if (override) {
+    return <CustomSvgMarkup svg={override.svgContent} size={size} className={className} />;
+  }
 
   return (
     <svg

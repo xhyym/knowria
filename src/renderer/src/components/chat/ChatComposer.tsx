@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
-import { Dropdown, Tag, Tooltip } from 'tdesign-react';
+import { Dropdown, Switch, Tag, Tooltip } from 'tdesign-react';
 import type { DropdownOption } from 'tdesign-react';
 import { MAX_AUDIO_TRANSCRIPTION_BYTES } from '../../../../shared/document-types';
 import { cn } from '../../lib/cn';
@@ -97,6 +97,7 @@ interface ChatComposerProps {
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
   linkedExtensions?: McpServerRecord[];
+  disabledMcpServerIds?: string[];
   taskMode: HarnessTaskMode;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
@@ -106,6 +107,7 @@ interface ChatComposerProps {
   externalFeedback?: string | null;
   onChange: (value: string) => void;
   onSelectKnowledgeBase: (kbId: string | null) => void;
+  onToggleChatMcpServer?: (serverId: string) => void;
   onSelectTaskMode: (mode: HarnessTaskMode) => void;
   onSelectModel: (modelId: string) => void;
   onAddAttachments: (files: ComposerAttachment[]) => void;
@@ -127,6 +129,7 @@ export function ChatComposer({
   knowledgeBases,
   selectedKnowledgeBaseId,
   linkedExtensions = [],
+  disabledMcpServerIds = [],
   taskMode,
   availableModels,
   selectedModel,
@@ -136,6 +139,7 @@ export function ChatComposer({
   externalFeedback = null,
   onChange,
   onSelectKnowledgeBase,
+  onToggleChatMcpServer,
   onSelectTaskMode,
   onSelectModel,
   onAddAttachments,
@@ -150,7 +154,7 @@ export function ChatComposer({
   onSubmit,
   onStopStreaming,
 }: ChatComposerProps) {
-  const [openMenu, setOpenMenu] = useState<'kb' | 'model' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'kb' | 'mcp' | 'model' | null>(null);
   const [modelSearch, setModelSearch] = useState('');
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
@@ -158,6 +162,7 @@ export function ChatComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const mcpMenuRef = useRef<HTMLDivElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -211,7 +216,10 @@ export function ChatComposer({
   useEffect(() => {
     if (!openMenu) return;
     const handlePointerDown = (event: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      const inToolbar = toolbarRef.current?.contains(target);
+      const inMcpMenu = mcpMenuRef.current?.contains(target);
+      if (!inToolbar && !inMcpMenu) {
         setOpenMenu(null);
       }
     };
@@ -501,21 +509,95 @@ export function ChatComposer({
             </div>
           )}
 
-          {linkedExtensions.length > 0 && (
-            <button
-              type="button"
-              onClick={onOpenExtensions}
-              title={`当前对话已联动：${linkedExtensions.map((item) => item.name).join('、')}`}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/[0.08] px-2.5 py-1 text-caption font-medium text-emerald-700 transition-colors hover:bg-emerald-500/15 dark:text-emerald-300"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span className="max-w-[180px] truncate">
-                {linkedExtensions.length === 1
-                  ? `已联动：${linkedExtensions[0]!.name}`
-                  : `已联动 ${linkedExtensions.length} 项能力`}
-              </span>
-            </button>
-          )}
+          {linkedExtensions.length > 0 && (() => {
+            const disabledSet = new Set(disabledMcpServerIds);
+            const activeInChat = linkedExtensions.filter((item) => !disabledSet.has(item.id));
+            const allPaused = activeInChat.length === 0;
+            const label = allPaused
+              ? `扩展已暂停 (${linkedExtensions.length})`
+              : activeInChat.length === 1 && linkedExtensions.length === 1
+                ? `已联动：${activeInChat[0]!.name}`
+                : `已联动 ${activeInChat.length}/${linkedExtensions.length} 项扩展`;
+
+            return (
+              <div ref={mcpMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu((m) => (m === 'mcp' ? null : 'mcp'))}
+                  title="点击按当前对话临时开关 MCP 扩展"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors',
+                    allPaused
+                      ? 'border-line bg-subtle text-muted hover:text-ink'
+                      : 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      allPaused ? 'bg-muted' : 'bg-emerald-500',
+                    )}
+                  />
+                  <span className="max-w-[190px] truncate">{label}</span>
+                  <ChevronDown size={11.5} className="opacity-70" />
+                </button>
+
+                {openMenu === 'mcp' && (
+                  <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-2">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-micro font-medium text-muted">本轮对话可用扩展</span>
+                      {onOpenExtensions && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenExtensions();
+                          }}
+                          className="text-micro font-medium text-secondary hover:text-ink"
+                        >
+                          管理全部 →
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 max-h-52 space-y-1 overflow-y-auto">
+                      {linkedExtensions.map((ext) => {
+                        const enabledHere = !disabledSet.has(ext.id);
+                        return (
+                          <div
+                            key={ext.id}
+                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-hover"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    enabledHere ? 'bg-emerald-500' : 'bg-muted',
+                                  )}
+                                />
+                                <span className="truncate text-body-sm font-medium text-ink">
+                                  {ext.name}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-micro text-muted">
+                                {ext.discoveredTools.length} 项能力
+                                {ext.requireConfirmation ? ' · 调用前确认' : ''}
+                              </div>
+                            </div>
+                            <Switch
+                              size="small"
+                              value={enabledHere}
+                              onChange={() => onToggleChatMcpServer?.(ext.id)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {attachments.map((file, index) => (
             <Tag

@@ -5,6 +5,10 @@ export type {
   BackgroundTask,
   BackgroundTaskStatus,
   BackgroundTaskType,
+  BailianMcpConfigStatus,
+  BailianMcpListResponse,
+  BailianMcpServerItem,
+  BuiltinKnowledgeBaseIconId,
   ChatMessage,
   ChatStreamEvent,
   ChatStreamRequest,
@@ -14,6 +18,7 @@ export type {
   CitationItem,
   CreateApiKeyRequest,
   CreatedApiKeyResult,
+  CreateIconAssetRequest,
   CreateKnowledgeBaseRequest,
   CreateMcpServerRequest,
   CreateStorageMigrationRequest,
@@ -30,12 +35,19 @@ export type {
   DocumentStatus,
   EmbeddingConfig,
   GlobalModelSettings,
+  GenerateIconSvgRequest,
+  GenerateIconSvgResponse,
   UpdateGlobalModelSettings,
   HarnessRun,
   HarnessRunDetail,
   HarnessRunEvent,
   HarnessTaskMode,
   HarnessToolConfirmationRequest,
+  IconAssetCategory,
+  IconAssetRecord,
+  IconAssetSource,
+  IconSvgStyle,
+  ImportBailianMcpServerRequest,
   IngestDocumentRequest,
   IngestNoteRequest,
   KnowledgeBase,
@@ -74,8 +86,10 @@ export type {
   RetrieveRequest,
   RetrieveResponse,
   RetrievedChunk,
+  SaveBailianMcpConfigRequest,
   StorageProviderConfig,
   StorageProviderHealth,
+  UpdateIconAssetRequest,
   UpdateKnowledgeBaseRequest,
   UpdateMcpServerRequest,
   UpdateDocumentOrganizationRequest,
@@ -145,6 +159,7 @@ export type AdminSection =
   | 'storage'
   | 'tasks'
   | 'harness'
+  | 'resources'
   | 'appearance';
 
 export type ThemeMode = 'light' | 'dark';

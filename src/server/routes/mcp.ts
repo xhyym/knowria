@@ -1,6 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { CreateApiKeyRequest, CreateMcpServerRequest, UpdateMcpServerRequest } from '../../shared/contracts.ts';
+import type {
+  CreateApiKeyRequest,
+  CreateMcpServerRequest,
+  ImportBailianMcpServerRequest,
+  SaveBailianMcpConfigRequest,
+  UpdateMcpServerRequest,
+} from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { authorizeWorkspaceAction, type RequestContext } from '../application/access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -17,6 +23,14 @@ import {
   testWorkspaceMcpServer,
   updateWorkspaceMcpServer,
 } from '../application/mcp-integration-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import {
+  clearBailianMcpConfig,
+  getBailianMcpConfigStatus,
+  importBailianMcpServer,
+  listBailianMcpServers,
+  saveBailianMcpConfig,
+} from '../mcp/bailian.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { objectBody, readBody, sendJson } from '../http.ts';
 
@@ -115,7 +129,7 @@ function resolveOAuthRedirectUri(request: IncomingMessage, bodyOrigin?: unknown)
   if (originHeader && /^https?:\/\/[^/\s]+$/iu.test(originHeader)) {
     return `${originHeader.replace(/\/+$/u, '')}/api/integrations/mcp-servers/oauth/callback`;
   }
-  const host = request.headers.host || '127.0.0.1:3879';
+  const host = request.headers.host || '127.0.0.1:4879';
   return `http://${host}/api/integrations/mcp-servers/oauth/callback`;
 }
 
@@ -127,6 +141,53 @@ export async function handleMcpIntegrationRoute(
   context: RequestContext,
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/integrations/')) return false;
+
+  if (pathname === '/api/integrations/bailian/config') {
+    if (request.method === 'GET') {
+      authorizeWorkspaceAction(context, 'read');
+      sendJson(response, 200, getBailianMcpConfigStatus(context.workspaceId));
+      return true;
+    }
+    if (request.method === 'PUT') {
+      authorizeWorkspaceAction(context, 'write');
+      const body = objectBody(await readBody(request)) as unknown as SaveBailianMcpConfigRequest;
+      sendJson(response, 200, saveBailianMcpConfig(context.workspaceId, body));
+      return true;
+    }
+    if (request.method === 'DELETE') {
+      authorizeWorkspaceAction(context, 'write');
+      clearBailianMcpConfig(context.workspaceId);
+      sendJson(response, 200, { cleared: true });
+      return true;
+    }
+  }
+
+  if (pathname === '/api/integrations/bailian/servers' && request.method === 'GET') {
+    authorizeWorkspaceAction(context, 'read');
+    const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+    const typeParam = requestUrl.searchParams.get('type') ?? '';
+    const keywords = requestUrl.searchParams.get('keywords') ?? '';
+    const classification = requestUrl.searchParams.get('classification') ?? '';
+    const pageNo = Number(requestUrl.searchParams.get('pageNo') ?? '1');
+    const pageSize = Number(requestUrl.searchParams.get('pageSize') ?? '20');
+    const result = await listBailianMcpServers(context.workspaceId, {
+      type: typeParam === 'OFFICIAL' || typeParam === 'CUSTOMER' ? typeParam : '',
+      keywords,
+      classification,
+      pageNo: Number.isFinite(pageNo) ? pageNo : 1,
+      pageSize: Number.isFinite(pageSize) ? pageSize : 20,
+    });
+    sendJson(response, 200, result);
+    return true;
+  }
+
+  if (pathname === '/api/integrations/bailian/import' && request.method === 'POST') {
+    authorizeWorkspaceAction(context, 'write');
+    const body = objectBody(await readBody(request)) as unknown as ImportBailianMcpServerRequest;
+    const result = await importBailianMcpServer(context.workspaceId, body);
+    sendJson(response, 201, result);
+    return true;
+  }
 
   if (pathname === '/api/integrations/mcp-servers') {
     if (request.method === 'GET') {

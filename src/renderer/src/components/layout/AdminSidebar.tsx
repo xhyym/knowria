@@ -12,6 +12,7 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  Shapes,
   Sun,
   UsersRound,
 } from 'lucide-react';
@@ -90,6 +91,7 @@ export function AdminSidebar({
           badge: activeTaskCount > 0 ? activeTaskCount : undefined,
         },
         { id: 'harness', label: '运行审计', icon: Activity },
+        { id: 'resources', label: '资源中心', icon: Shapes },
         { id: 'appearance', label: '外观与更新', icon: Palette },
       ],
     },
@@ -172,7 +174,7 @@ export function AdminSidebar({
                   className={cn(
                     'relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
                     isActive
-                      ? 'text-ink'
+                      ? 'text-brand'
                       : 'text-muted hover:bg-hover hover:text-ink',
                   )}
                 >
@@ -180,7 +182,7 @@ export function AdminSidebar({
                     <motion.span
                       layoutId="admin-rail-pill"
                       transition={NAV_PILL_SPRING}
-                      className="absolute inset-0 rounded-xl bg-active"
+                      className="absolute inset-0 rounded-xl bg-brand-soft"
                     />
                   )}
                   <Icon size={16.5} strokeWidth={1.75} className="relative z-10" />
@@ -274,7 +276,7 @@ export function AdminSidebar({
                       className={cn(
                         'group relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
                         isActive
-                          ? 'font-medium text-ink'
+                          ? 'font-medium text-brand'
                           : 'text-secondary hover:bg-hover hover:text-ink',
                       )}
                     >
@@ -282,7 +284,7 @@ export function AdminSidebar({
                         <motion.span
                           layoutId="admin-nav-pill"
                           transition={NAV_PILL_SPRING}
-                          className="absolute inset-0 rounded-lg bg-active"
+                          className="absolute inset-0 rounded-lg bg-brand-soft"
                         />
                       )}
                       <Icon
@@ -290,7 +292,7 @@ export function AdminSidebar({
                         strokeWidth={1.75}
                         className={cn(
                           'relative z-10 shrink-0 transition-colors',
-                          isActive ? 'text-ink' : 'text-muted group-hover:text-secondary',
+                          isActive ? 'text-brand' : 'text-muted group-hover:text-secondary',
                         )}
                       />
                       <span className="relative z-10 truncate">{item.label}</span>

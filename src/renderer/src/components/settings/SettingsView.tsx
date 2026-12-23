@@ -538,7 +538,7 @@ export function SettingsView({
                   })
                 }
                 placeholder="https://api.openai.com/v1"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
             </label>
 
@@ -576,7 +576,7 @@ export function SettingsView({
                     })
                   }
                   placeholder="deepseek-v4.1-flash"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               )}
             </label>
@@ -593,7 +593,7 @@ export function SettingsView({
                   })
                 }
                 placeholder={form.chat.apiKeyConfigured ? '留空则保留已保存密钥' : 'Bearer Token'}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
               <span className="block text-caption text-muted">{form.chat.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
@@ -634,7 +634,7 @@ export function SettingsView({
                   value={form.imageUnderstanding?.baseUrl ?? ''}
                   onChange={(event) => setForm({ ...form, imageUnderstanding: { providerId: form.imageUnderstanding?.providerId ?? 'openai-compatible', baseUrl: event.target.value, apiKey: form.imageUnderstanding?.apiKey ?? '', model: form.imageUnderstanding?.model ?? '' } })}
                   placeholder="https://api.example.com/v1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5">
@@ -643,7 +643,7 @@ export function SettingsView({
                   value={form.imageUnderstanding?.model ?? ''}
                   onChange={(event) => setForm({ ...form, imageUnderstanding: { providerId: form.imageUnderstanding?.providerId ?? 'openai-compatible', baseUrl: form.imageUnderstanding?.baseUrl ?? '', apiKey: form.imageUnderstanding?.apiKey ?? '', model: event.target.value } })}
                   placeholder="支持图片输入的模型名称"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
@@ -653,7 +653,7 @@ export function SettingsView({
                   value={form.imageUnderstanding?.apiKey ?? ''}
                   onChange={(event) => setForm({ ...form, imageUnderstanding: { providerId: form.imageUnderstanding?.providerId ?? 'openai-compatible', baseUrl: form.imageUnderstanding?.baseUrl ?? '', apiKey: event.target.value, model: form.imageUnderstanding?.model ?? '' } })}
                   placeholder={form.imageUnderstanding?.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
                 <span className="block text-caption text-muted">密钥保存在系统凭据库；上传图片只会在启用此能力后发送到该服务。</span>
               </label>
@@ -694,7 +694,7 @@ export function SettingsView({
                   value={form.audioTranscription?.baseUrl ?? ''}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: event.target.value, apiKey: form.audioTranscription?.apiKey ?? '', model: form.audioTranscription?.model ?? '', requestTimeoutMs: form.audioTranscription?.requestTimeoutMs ?? 180_000 } })}
                   placeholder="https://api.example.com/v1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5">
@@ -703,7 +703,7 @@ export function SettingsView({
                   value={form.audioTranscription?.model ?? ''}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: form.audioTranscription?.baseUrl ?? '', apiKey: form.audioTranscription?.apiKey ?? '', model: event.target.value, requestTimeoutMs: form.audioTranscription?.requestTimeoutMs ?? 180_000 } })}
                   placeholder="whisper-1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
@@ -713,7 +713,7 @@ export function SettingsView({
                   value={form.audioTranscription?.apiKey ?? ''}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: form.audioTranscription?.baseUrl ?? '', apiKey: event.target.value, model: form.audioTranscription?.model ?? '', requestTimeoutMs: form.audioTranscription?.requestTimeoutMs ?? 180_000 } })}
                   placeholder={form.audioTranscription?.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
                 <span className="block text-caption text-muted">密钥保存在系统凭据库。导入音频、含音轨的视频或使用聊天语音输入时会调用此服务。</span>
               </label>
@@ -725,7 +725,7 @@ export function SettingsView({
                   max={300}
                   value={Math.floor((form.audioTranscription?.requestTimeoutMs ?? 180_000) / 1000)}
                   onChange={(event) => setForm({ ...form, audioTranscription: { providerId: form.audioTranscription?.providerId ?? 'openai-compatible', baseUrl: form.audioTranscription?.baseUrl ?? '', apiKey: form.audioTranscription?.apiKey ?? '', model: form.audioTranscription?.model ?? '', requestTimeoutMs: Math.max(5, Math.min(300, Number(event.target.value) || 180)) * 1000 } })}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
             </div>
@@ -768,7 +768,7 @@ export function SettingsView({
                   value={form.audioSpeech?.baseUrl ?? ''}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: event.target.value, apiKey: form.audioSpeech?.apiKey ?? '', model: form.audioSpeech?.model ?? '', voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder="https://api.example.com/v1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5">
@@ -777,7 +777,7 @@ export function SettingsView({
                   value={form.audioSpeech?.model ?? ''}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: form.audioSpeech?.apiKey ?? '', model: event.target.value, voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder="tts-1"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5">
@@ -786,7 +786,7 @@ export function SettingsView({
                   value={form.audioSpeech?.voice ?? 'alloy'}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: form.audioSpeech?.apiKey ?? '', model: form.audioSpeech?.model ?? '', voice: event.target.value, requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder="alloy"
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5">
@@ -797,7 +797,7 @@ export function SettingsView({
                   max={300}
                   value={Math.floor((form.audioSpeech?.requestTimeoutMs ?? 90_000) / 1000)}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: form.audioSpeech?.apiKey ?? '', model: form.audioSpeech?.model ?? '', voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: Math.max(5, Math.min(300, Number(event.target.value) || 90)) * 1000 } })}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
               </label>
               <label className="space-y-1.5 sm:col-span-2">
@@ -807,7 +807,7 @@ export function SettingsView({
                   value={form.audioSpeech?.apiKey ?? ''}
                   onChange={(event) => setForm({ ...form, audioSpeech: { providerId: form.audioSpeech?.providerId ?? 'openai-compatible', baseUrl: form.audioSpeech?.baseUrl ?? '', apiKey: event.target.value, model: form.audioSpeech?.model ?? '', voice: form.audioSpeech?.voice ?? 'alloy', requestTimeoutMs: form.audioSpeech?.requestTimeoutMs ?? 90_000 } })}
                   placeholder={form.audioSpeech?.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                  className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
                 />
                 <span className="block text-caption text-muted">密钥保存在系统凭据库。朗读内容会发送到这里配置的服务。</span>
               </label>
@@ -841,7 +841,7 @@ export function SettingsView({
                   })
                 }
                 placeholder="https://api.siliconflow.cn/v1"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
             </label>
             <label className="space-y-1.5">
@@ -860,7 +860,7 @@ export function SettingsView({
                     },
                   })
                 }
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm tabular-nums text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm tabular-nums text-ink outline-none focus:border-brand"
               />
               <span className="block text-caption text-muted">填写 0 时使用模型默认维度，或填写 64 到 4096 的具体维度。</span>
             </label>
@@ -876,7 +876,7 @@ export function SettingsView({
                   })
                 }
                 placeholder="bge-m3"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
             </label>
             <label className="space-y-1.5 sm:col-span-2">
@@ -891,7 +891,7 @@ export function SettingsView({
                   })
                 }
                 placeholder={form.embedding.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
               <span className="block text-caption text-muted">{form.embedding.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
@@ -928,7 +928,7 @@ export function SettingsView({
                   })
                 }
                 placeholder="https://api.siliconflow.cn/v1/rerank"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
             </label>
             <label className="space-y-1.5">
@@ -943,7 +943,7 @@ export function SettingsView({
                   })
                 }
                 placeholder="bge-reranker-v2-m3"
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
             </label>
             <label className="space-y-1.5 sm:col-span-2">
@@ -958,7 +958,7 @@ export function SettingsView({
                   })
                 }
                 placeholder={form.reranker.apiKeyConfigured ? '留空则保留已保存密钥' : '免鉴权服务可留空'}
-                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-ink/50"
+                className="h-9 w-full rounded-lg border border-line-strong bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
               />
               <span className="block text-caption text-muted">{form.reranker.apiKeyConfigured ? '密钥已保存在本机，留空会继续使用' : '密钥仅保存在本机，不会回传到界面'}</span>
             </label>
@@ -1071,12 +1071,12 @@ export function SettingsView({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1.5">
                   <span className="block text-label text-secondary">显示名称</span>
-                  <input value={storageDraft.name} onChange={(event) => setStorageDraft({ ...storageDraft, name: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                  <input value={storageDraft.name} onChange={(event) => setStorageDraft({ ...storageDraft, name: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                 </label>
                 {storageDraft.kind === 'local' ? (
                   <label className="space-y-1.5">
                     <span className="block text-label text-secondary">服务器目录</span>
-                    <input value={storageDraft.rootPath ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, rootPath: event.target.value })} placeholder="data/files" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                    <input value={storageDraft.rootPath ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, rootPath: event.target.value })} placeholder="data/files" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                   </label>
                 ) : (
                   <>
@@ -1094,23 +1094,23 @@ export function SettingsView({
                     </label>
                     <label className="space-y-1.5">
                       <span className="block text-label text-secondary">S3 Endpoint</span>
-                      <input value={storageDraft.endpoint ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, endpoint: event.target.value })} placeholder={storagePreset?.endpointPlaceholder ?? 'https://s3.example.com'} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                      <input value={storageDraft.endpoint ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, endpoint: event.target.value })} placeholder={storagePreset?.endpointPlaceholder ?? 'https://s3.example.com'} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                     </label>
                     <label className="space-y-1.5">
                       <span className="block text-label text-secondary">Bucket</span>
-                      <input value={storageDraft.bucket ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, bucket: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                      <input value={storageDraft.bucket ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, bucket: event.target.value })} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                     </label>
                     <label className="space-y-1.5">
                       <span className="block text-label text-secondary">地域</span>
-                      <input value={storageDraft.region ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, region: event.target.value })} placeholder="us-east-1" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                      <input value={storageDraft.region ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, region: event.target.value })} placeholder="us-east-1" className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                     </label>
                     <label className="space-y-1.5">
                       <span className="block text-label text-secondary">Access Key ID</span>
-                      <input type="password" autoComplete="off" value={storageDraft.accessKeyId ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, accessKeyId: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                      <input type="password" autoComplete="off" value={storageDraft.accessKeyId ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, accessKeyId: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                     </label>
                     <label className="space-y-1.5 sm:col-span-2">
                       <span className="block text-label text-secondary">Secret Access Key</span>
-                      <input type="password" autoComplete="new-password" value={storageDraft.secretAccessKey ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, secretAccessKey: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-ink/50" />
+                      <input type="password" autoComplete="new-password" value={storageDraft.secretAccessKey ?? ''} onChange={(event) => setStorageDraft({ ...storageDraft, secretAccessKey: event.target.value })} placeholder={storageDraft.credentialsConfigured ? '已配置，留空保持不变' : ''} className="h-9 w-full rounded-lg border border-line-strong bg-surface px-3 text-body-sm text-ink outline-none focus:border-brand" />
                     </label>
                     <div className="flex items-center gap-2.5 text-body-sm text-secondary sm:col-span-2">
                       <Switch

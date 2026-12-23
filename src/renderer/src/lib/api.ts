@@ -6,8 +6,11 @@ import type {
   ChatThreadSummary,
   ChatThreadSummaryPage,
   BackgroundTask,
+  BailianMcpConfigStatus,
+  BailianMcpListResponse,
   CreateApiKeyRequest,
   CreatedApiKeyResult,
+  CreateIconAssetRequest,
   CreateKnowledgeBaseRequest,
   CreateMcpServerRequest,
   CreateStorageMigrationRequest,
@@ -19,9 +22,13 @@ import type {
   DocumentMindMapRecord,
   DocumentMindMapStatusSummary,
   GlobalModelSettings,
+  GenerateIconSvgRequest,
+  GenerateIconSvgResponse,
   UpdateGlobalModelSettings,
   HarnessRun,
   HarnessRunDetail,
+  IconAssetRecord,
+  ImportBailianMcpServerRequest,
   IngestDocumentRequest,
   KnowledgeBase,
   KnowledgeBasePermission,
@@ -44,10 +51,12 @@ import type {
   RagModelEndpointTestResult,
   RetrieveRequest,
   RetrieveResponse,
+  SaveBailianMcpConfigRequest,
   StorageProviderConfig,
   StorageProviderHealth,
   SharedKnowledgeAnswer,
   SharedKnowledgeBaseInfo,
+  UpdateIconAssetRequest,
   UpdateKnowledgeBaseRequest,
   UpdateMcpServerRequest,
   UpdateDocumentOrganizationRequest,
@@ -1403,6 +1412,42 @@ export const api = {
       body: JSON.stringify({}),
     }),
 
+  getBailianMcpConfig: () => requestJson<BailianMcpConfigStatus>('/integrations/bailian/config'),
+
+  saveBailianMcpConfig: (payload: SaveBailianMcpConfigRequest) =>
+    requestJson<BailianMcpConfigStatus>('/integrations/bailian/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  clearBailianMcpConfig: () =>
+    requestJson<{ cleared: boolean }>('/integrations/bailian/config', {
+      method: 'DELETE',
+    }),
+
+  listBailianMcpServers: (params: {
+    type?: 'OFFICIAL' | 'CUSTOMER' | '';
+    keywords?: string;
+    classification?: string;
+    pageNo?: number;
+    pageSize?: number;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params.type) sp.set('type', params.type);
+    if (params.keywords?.trim()) sp.set('keywords', params.keywords.trim());
+    if (params.classification?.trim()) sp.set('classification', params.classification.trim());
+    if (params.pageNo) sp.set('pageNo', String(params.pageNo));
+    if (params.pageSize) sp.set('pageSize', String(params.pageSize));
+    const qs = sp.toString();
+    return requestJson<BailianMcpListResponse>(`/integrations/bailian/servers${qs ? `?${qs}` : ''}`);
+  },
+
+  importBailianMcpServer: (payload: ImportBailianMcpServerRequest) =>
+    requestJson<{ server: McpServerRecord; testResult: McpServerTestResult }>('/integrations/bailian/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   listApiKeys: () => requestJson<ApiKeyRecord[]>('/integrations/api-keys'),
 
   createApiKey: (payload: CreateApiKeyRequest) =>
@@ -1414,6 +1459,37 @@ export const api = {
   revokeApiKey: (id: string) =>
     requestJson<{ revoked: boolean }>(`/integrations/api-keys/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+
+  listIconAssets: () => requestJson<IconAssetRecord[]>('/icon-assets'),
+
+  createIconAsset: (payload: CreateIconAssetRequest) =>
+    requestJson<IconAssetRecord>('/icon-assets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateIconAsset: (id: string, payload: UpdateIconAssetRequest) =>
+    requestJson<IconAssetRecord>(`/icon-assets/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteIconAsset: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/icon-assets/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  resetIconSlot: (slotKey: string) =>
+    requestJson<{ reset: boolean; slotKey: string }>(`/icon-assets/slots/${encodeURIComponent(slotKey)}`, {
+      method: 'DELETE',
+    }),
+
+  generateIconSvg: (payload: GenerateIconSvgRequest, signal?: AbortSignal) =>
+    requestJson<GenerateIconSvgResponse>('/icon-assets/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      ...(signal ? { signal } : {}),
     }),
 
   async streamChat(

@@ -13,6 +13,7 @@ import { HeaderBar } from './components/layout/HeaderBar';
 import { Sidebar } from './components/layout/Sidebar';
 import { useTheme } from './hooks/useTheme';
 import { api, ApiRequestError, getActiveWorkspaceId, registerAuthenticationExpiredHandler, setActiveWorkspaceId } from './lib/api';
+import { refreshIconRegistry } from './lib/icon-registry';
 import { beginOidcLogin, clearOidcAccessToken, completeOidcCallback, hasOidcAccessToken, type OidcAuthConfiguration } from './lib/oidc-auth';
 import { isWorkspaceSyncInProgress, readSyncClientSettings, SYNC_COMPLETED_EVENT, SYNC_CONFIGURATION_EVENT, synchronizeWorkspaceWithRemote } from './lib/sync-client';
 import type {
@@ -40,6 +41,7 @@ import type { KnowledgeBaseTab } from './components/knowledge/KnowledgeBaseView'
 const AdminOverviewView = lazy(() => import('./components/admin/AdminOverviewView').then(module => ({ default: module.AdminOverviewView })));
 const AppearanceAdminView = lazy(() => import('./components/admin/AppearanceAdminView').then(module => ({ default: module.AppearanceAdminView })));
 const ChannelIntegrationsView = lazy(() => import('./components/admin/ChannelIntegrationsView').then(module => ({ default: module.ChannelIntegrationsView })));
+const ResourceCenterView = lazy(() => import('./components/admin/ResourceCenterView').then(module => ({ default: module.ResourceCenterView })));
 const KnowledgeOpsView = lazy(() => import('./components/admin/KnowledgeOpsView').then(module => ({ default: module.KnowledgeOpsView })));
 const HarnessRunsView = lazy(() => import('./components/harness/HarnessRunsView').then(module => ({ default: module.HarnessRunsView })));
 const KnowledgeBaseView = lazy(() => import('./components/knowledge/KnowledgeBaseView').then(module => ({ default: module.KnowledgeBaseView })));
@@ -58,6 +60,7 @@ const ADMIN_SECTION_TITLES: Record<AdminSection, string> = {
   storage: '存储与迁移',
   tasks: '任务中心',
   harness: '运行审计',
+  resources: '资源中心',
   appearance: '外观与更新',
 };
 
@@ -150,6 +153,7 @@ function WorkspaceApp() {
   const [selectedChatModel, setSelectedChatModel] = useState('');
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>([]);
+  const [disabledMcpServerIds, setDisabledMcpServerIds] = useState<string[]>([]);
   const [noteCount, setNoteCount] = useState(0);
   const [backgroundTasks, setBackgroundTasks] = useState<BackgroundTask[]>([]);
   const [taskNotice, setTaskNotice] = useState<string | null>(null);
@@ -953,7 +957,18 @@ function WorkspaceApp() {
               ]);
             }
           } else if (event.type === 'tool_execution') {
-            const toolLabel = TOOL_DISPLAY_LABELS[event.toolName] ?? event.toolName;
+            const resolveExternalToolLabel = (rawName: string): string => {
+              if (!rawName.startsWith('mcp_')) return TOOL_DISPLAY_LABELS[rawName] ?? rawName;
+              for (const srv of mcpServers) {
+                const prefix = `mcp_${srv.id.toLowerCase().replace(/[^a-z0-9]+/gu, '_').replace(/^_+|_+$/gu, '').slice(0, 8)}_`;
+                if (rawName.startsWith(prefix)) {
+                  const suffix = rawName.slice(prefix.length);
+                  return `${srv.name} · ${suffix}`;
+                }
+              }
+              return rawName;
+            };
+            const toolLabel = resolveExternalToolLabel(event.toolName);
             const mappedStatus: HarnessTraceStep['status'] =
               event.status === 'started' ? 'running' : event.status;
             upsertTraceStep((steps) => {
@@ -1038,6 +1053,7 @@ function WorkspaceApp() {
             model: modelToUse,
             enableThinking: taskMode === 'research',
             taskMode,
+            disabledMcpServerIds,
             attachments: sentAttachments.map((file) => ({ name: file.name, content: file.content })),
           },
           handleEvent,
@@ -1117,6 +1133,7 @@ function WorkspaceApp() {
   useEffect(() => {
     if (authPhase !== 'ready') return;
     let cancelled = false;
+    void refreshIconRegistry();
     void api.listMcpServers()
       .then((list) => {
         if (!cancelled) setMcpServers(list);
@@ -1277,6 +1294,7 @@ function WorkspaceApp() {
             knowledgeBases={knowledgeBases}
             selectedKnowledgeBaseId={selectedKnowledgeBaseId}
             linkedExtensions={activeLinkedExtensions}
+            disabledMcpServerIds={disabledMcpServerIds}
             taskMode={taskMode}
             availableModels={availableModels}
             selectedModel={selectedChatModel || globalSettings.chat.model}
@@ -1287,6 +1305,13 @@ function WorkspaceApp() {
             messageTraces={messageTraces}
             onDraftChange={setDraft}
             onSelectKnowledgeBase={setSelectedKnowledgeBaseId}
+            onToggleChatMcpServer={(serverId) =>
+              setDisabledMcpServerIds((prev) =>
+                prev.includes(serverId)
+                  ? prev.filter((id) => id !== serverId)
+                  : [...prev, serverId],
+              )
+            }
             onSelectTaskMode={setTaskMode}
             onSelectModel={setSelectedChatModel}
             onAddAttachments={(files) =>
@@ -1493,6 +1518,17 @@ function WorkspaceApp() {
               </div>
             )
           )
+        )}
+
+        {appMode === 'admin' && activeAdminSection === 'resources' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载资源中心…</div>}>
+            <ResourceCenterView
+              globalSettings={globalSettings}
+              availableModels={availableModels}
+              canWrite={canWriteWorkspace}
+              onNotify={showActionNotice}
+            />
+          </Suspense>
         )}
 
         {appMode === 'admin' && activeAdminSection === 'appearance' && (

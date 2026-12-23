@@ -13,8 +13,8 @@ export class HttpInputError extends Error {
 const ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:5173',
   'http://localhost:5173',
-  'http://127.0.0.1:5174',
-  'http://localhost:5174',
+  'http://127.0.0.1:5188',
+  'http://localhost:5188',
 ]);
 
 /** 启动时按部署配置替换跨域来源列表，保留默认本机开发地址。 */

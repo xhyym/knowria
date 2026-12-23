@@ -504,6 +504,23 @@ export const apiKeys = sqliteTable('api_keys', {
   foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: 'api_keys_workspace_fk' }).onDelete('cascade'),
 ]);
 
+export const iconAssets = sqliteTable('icon_assets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  name: text('name').notNull(),
+  category: text('category').notNull().default('custom'),
+  slotKey: text('slot_key'),
+  svgContent: text('svg_content').notNull(),
+  prompt: text('prompt'),
+  modelUsed: text('model_used'),
+  source: text('source').notNull().default('upload'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, table => [
+  index('idx_icon_assets_workspace').on(table.workspaceId, table.updatedAt),
+  foreignKey({ columns: [table.workspaceId], foreignColumns: [workspaces.id], name: 'icon_assets_workspace_fk' }).onDelete('cascade'),
+]);
+
 export const sqliteDrizzleSchema = {
   appSettings,
   users,
@@ -539,6 +556,7 @@ export const sqliteDrizzleSchema = {
   syncDeviceCursors,
   mcpServers,
   apiKeys,
+  iconAssets,
 };
 
 export type KnowledgeBaseRow = typeof knowledgeBases.$inferSelect;

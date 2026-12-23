@@ -1,4 +1,5 @@
 import { cn } from '../../lib/cn';
+import { CustomSvgMarkup, useIconSlotOverride } from '../../lib/icon-registry';
 
 export type AdminIconKind =
   | 'overview'
@@ -24,7 +25,9 @@ export type AdminIconKind =
   | 'finance'
   | 'legal'
   | 'education'
-  | 'engineering';
+  | 'engineering'
+  | 'search'
+  | 'resources';
 
 interface AdminIconProps {
   kind: AdminIconKind;
@@ -64,6 +67,8 @@ const PALETTES: Record<AdminIconKind, Palette> = {
   legal: { bg: '#EEF2FF', darkBg: '#1C2040', fg: '#4338CA', soft: '#A5B4FC' },
   education: { bg: '#ECFDF5', darkBg: '#102B22', fg: '#059669', soft: '#6EE7B7' },
   engineering: { bg: '#F0F9FF', darkBg: '#122738', fg: '#0284C7', soft: '#7DD3FC' },
+  search: { bg: '#F5F3FF', darkBg: '#231B38', fg: '#7C3AED', soft: '#C4B5FD' },
+  resources: { bg: '#EEF4FF', darkBg: '#172342', fg: '#3370FF', soft: '#93B4FF' },
 };
 
 function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
@@ -288,11 +293,32 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
           <path d="M19.8 10.5L16.2 25.5" stroke={soft} strokeWidth="2.3" strokeLinecap="round" />
         </>
       );
+    case 'search':
+      return (
+        <>
+          <circle cx="16.5" cy="16.5" r="7" fill={soft} fillOpacity="0.45" stroke={fg} strokeWidth="2.2" />
+          <path d="M21.8 21.8L26.8 26.8" stroke={fg} strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="14.5" cy="14.5" r="1.5" fill={fg} />
+        </>
+      );
+    case 'resources':
+      return (
+        <>
+          <rect x="8.5" y="8.5" width="8.5" height="8.5" rx="2.5" fill={fg} />
+          <circle cx="23.25" cy="12.75" r="4.25" fill={soft} />
+          <path d="M12.75 19.5L17 27H8.5L12.75 19.5Z" fill={soft} />
+          <rect x="19" y="19" width="8.5" height="8.5" rx="2.5" fill={fg} fillOpacity="0.85" />
+        </>
+      );
   }
 }
 
-/** 管理后台专用双色矢量 SVG 图标徽标（适配浅/深色模式） */
+/** 管理后台专用双色矢量 SVG 图标徽标（适配浅/深色模式，支持资源中心热替换） */
 export function AdminModuleIcon({ kind, size = 34, className }: AdminIconProps) {
+  const override = useIconSlotOverride(`admin:${kind}`);
+  if (override) {
+    return <CustomSvgMarkup svg={override.svgContent} size={size} className={className} />;
+  }
   const palette = PALETTES[kind];
   return (
     <svg

@@ -171,7 +171,7 @@ export type RagModelEndpointTestResult =
   | { capability: 'embedding'; providerId: string; model: string; durationMs: number; dimensions: number }
   | { capability: 'reranker'; providerId: string; model: string; durationMs: number; returnedCandidates: number };
 
-export type KnowledgeBaseIconId =
+export type BuiltinKnowledgeBaseIconId =
   | 'book'
   | 'folder'
   | 'code'
@@ -184,6 +184,8 @@ export type KnowledgeBaseIconId =
   | 'globe'
   | 'cpu'
   | 'briefcase';
+
+export type KnowledgeBaseIconId = BuiltinKnowledgeBaseIconId | `asset:${string}`;
 
 export interface KnowledgeBaseRagConfig {
   useGlobalEmbedding: boolean;
@@ -533,6 +535,8 @@ export interface ChatStreamRequest {
   enableThinking?: boolean;
   /** 选择直接回答、研究分析或资料摘要流程。 */
   taskMode?: HarnessTaskMode;
+  /** 本轮对话临时停用的外部 MCP 扩展 ID 列表（不影响工作区全局开关）。 */
+  disabledMcpServerIds?: string[];
   attachments?: Array<{ name: string; content?: string }>;
 }
 
@@ -743,8 +747,8 @@ export type MindMapStreamEvent<TRecord = DocumentMindMapRecord | KnowledgeMindMa
   | { type: 'done'; mindMap: TRecord }
   | { type: 'error'; message: string };
 
-/** MCP 外部扩展按业务领域分类（覆盖办公、财务、法务、教育、研发与自定义场景）。 */
-export type McpDomainCategory = 'office' | 'finance' | 'legal' | 'education' | 'engineering' | 'custom';
+/** MCP 外部扩展按业务领域分类（覆盖办公、搜索网页、财务、法务、教育、研发与自定义场景）。 */
+export type McpDomainCategory = 'office' | 'search' | 'finance' | 'legal' | 'education' | 'engineering' | 'custom';
 
 /** MCP 传输协议：Streamable HTTP 或本机 Stdio 子进程。 */
 export type McpTransportType = 'http' | 'stdio';
@@ -881,4 +885,113 @@ export interface CreatedApiKeyResult {
   apiKey: ApiKeyRecord;
   /** 仅在创建瞬间返回一次明文 Bearer 密钥，服务端只存 SHA-256 哈希。 */
   secretKey: string;
+}
+
+/** 阿里云百炼 MCP 广场连接配置状态（API Key 仅加密存于服务端，不返回明文）。 */
+export interface BailianMcpConfigStatus {
+  configured: boolean;
+  workspaceId: string;
+  region: string;
+  hasApiKey: boolean;
+  apiKeyHint?: string;
+}
+
+export interface SaveBailianMcpConfigRequest {
+  workspaceId: string;
+  region?: string;
+  apiKey?: string;
+}
+
+export interface BailianMcpServerItem {
+  mcpCode: string;
+  serverName: string;
+  description: string;
+  type: 'OFFICIAL' | 'CUSTOMER';
+  serverType: string;
+  serverStatus: string;
+  serverStatusText: string;
+  endpointUrl?: string;
+  classification?: string;
+  consoleDetailUrl?: string;
+  activateUserCount?: number;
+  callTotalCount?: number;
+  callSuccessRate?: number;
+}
+
+export interface BailianMcpListResponse {
+  items: BailianMcpServerItem[];
+  total: number;
+  pageNo: number;
+  pageSize: number;
+}
+
+export interface ImportBailianMcpServerRequest {
+  mcpCode: string;
+  serverName: string;
+  description?: string;
+  endpointUrl: string;
+  classification?: string;
+  category?: McpDomainCategory;
+  boundKnowledgeBaseIds?: string[];
+  requireConfirmation?: boolean;
+}
+
+export type IconAssetCategory = 'kb' | 'file_type' | 'mcp' | 'admin' | 'custom';
+
+export type IconAssetSource = 'ai' | 'upload' | 'builtin_override';
+
+export type IconSvgStyle = 'feishu-flat' | 'apple-minimal' | 'duotone-badge' | 'line-clean';
+
+export interface IconAssetRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  category: IconAssetCategory;
+  /** 可选系统图标槽位，例如 kb:book / file:pdf / mcp:notion / admin:overview；设置后全站自动热替换 */
+  slotKey?: string | null;
+  svgContent: string;
+  prompt?: string | null;
+  modelUsed?: string | null;
+  source: IconAssetSource;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateIconAssetRequest {
+  name: string;
+  category: IconAssetCategory;
+  slotKey?: string | null;
+  svgContent: string;
+  prompt?: string | null;
+  modelUsed?: string | null;
+  source?: IconAssetSource;
+}
+
+export interface UpdateIconAssetRequest {
+  name?: string;
+  category?: IconAssetCategory;
+  slotKey?: string | null;
+  svgContent?: string;
+  prompt?: string | null;
+  modelUsed?: string | null;
+}
+
+export interface GenerateIconSvgRequest {
+  prompt: string;
+  style?: IconSvgStyle;
+  primaryColor?: string;
+  /** 允许从当前已配置的任意对话模型中自由切换 */
+  model?: string;
+  /** 可选指定模型端点，默认 chat */
+  endpoint?: 'chat' | 'chatFallback' | 'toolSelection';
+  /** 多轮微调时传入上一次生成的 SVG */
+  previousSvg?: string;
+  /** 多轮微调指令，如“线条更圆润、主色换飞书蓝” */
+  refinement?: string;
+}
+
+export interface GenerateIconSvgResponse {
+  svgContent: string;
+  modelUsed: string;
+  suggestedName?: string;
 }

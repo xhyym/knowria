@@ -69,7 +69,7 @@ function mergeEndpointSettings<T extends GlobalModelSettings['chat']>(incoming: 
   } as T;
 }
 
-const ALLOWED_KB_ICONS = new Set<KnowledgeBaseIconId>([
+const ALLOWED_KB_ICONS = new Set<string>([
   'book',
   'folder',
   'code',
@@ -85,9 +85,11 @@ const ALLOWED_KB_ICONS = new Set<KnowledgeBaseIconId>([
 ]);
 
 function normalizeKnowledgeBaseIcon(value: unknown): KnowledgeBaseIconId | undefined {
-  return typeof value === 'string' && ALLOWED_KB_ICONS.has(value as KnowledgeBaseIconId)
-    ? (value as KnowledgeBaseIconId)
-    : undefined;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (ALLOWED_KB_ICONS.has(trimmed)) return trimmed as KnowledgeBaseIconId;
+  if (/^asset:[a-zA-Z0-9_-]{4,64}$/u.test(trimmed)) return trimmed as KnowledgeBaseIconId;
+  return undefined;
 }
 
 function mergeRagConfig(incoming: unknown, current: KnowledgeBaseRagConfig): KnowledgeBaseRagConfig {

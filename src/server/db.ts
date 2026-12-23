@@ -105,6 +105,9 @@ CREATE INDEX IF NOT EXISTS idx_mcp_servers_workspace ON mcp_servers(workspace_id
 CREATE TABLE IF NOT EXISTS api_keys (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, key_prefix TEXT NOT NULL, key_hash TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'read', allowed_knowledge_base_ids_json TEXT NOT NULL DEFAULT '[]', created_by TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT, revoked_at TEXT, last_used_at TEXT, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS idx_api_keys_workspace ON api_keys(workspace_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+CREATE TABLE IF NOT EXISTS icon_assets (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'custom', slot_key TEXT, svg_content TEXT NOT NULL, prompt TEXT, model_used TEXT, source TEXT NOT NULL DEFAULT 'upload', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_icon_assets_workspace ON icon_assets(workspace_id, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_icon_assets_workspace_slot ON icon_assets(workspace_id, slot_key) WHERE slot_key IS NOT NULL AND slot_key <> '';
 `);
 
 const remoteReceiptColumns = database.prepare('PRAGMA table_info(sync_remote_receipts)').all() as Array<{ name: string }>;
