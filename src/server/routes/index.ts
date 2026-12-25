@@ -30,6 +30,7 @@ import { handleMcpIntegrationRoute } from './mcp.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleIconAssetRoute } from './icon-assets.ts';
 import { handleFestivalThemeRoute } from './festival-themes.ts';
+import { handleWorkspaceBackupRoute } from './workspace-backup.ts';
 import { handleModelConfigRoute } from './model-config.ts';
 
 /** 按领域分发 API 请求，返回 false 表示没有匹配的路由。 */
@@ -203,6 +204,7 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
   if (await handleModelConfigRoute(request, response, pathname, context)) return true;
   if (await handleAdminRoute(request, response, pathname, context)) return true;
   if (await handleMcpIntegrationRoute(request, response, pathname, context)) return true;
+  if (await handleWorkspaceBackupRoute(request, response, pathname, context)) return true;
   if (await handleFestivalThemeRoute(request, response, pathname, context)) return true;
   if (await handleIconAssetRoute(request, response, pathname, context)) return true;
   if (await handleMediaRoute(request, response, pathname, context)) return true;

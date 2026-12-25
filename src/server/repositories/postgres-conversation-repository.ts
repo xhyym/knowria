@@ -285,6 +285,44 @@ export class PostgresConversationRepository implements ConversationRepository {
     return result;
   }
 
+  async importThreadDetail(detail: ChatThreadDetail, workspaceId: string, userId: string): Promise<void> {
+    const threadId = randomUUID();
+    const nowIso = detail.createdAt || new Date().toISOString();
+    await this.database.transaction(async (transaction: any) => {
+      const kbIds = (detail.knowledgeBaseIds?.length ? detail.knowledgeBaseIds : (detail.knowledgeBaseId ? [detail.knowledgeBaseId] : []));
+      await transaction.insert(threads).values({
+        id: threadId,
+        workspaceId,
+        createdBy: userId,
+        title: detail.title,
+        knowledgeBaseId: kbIds[0] ?? null,
+        knowledgeBaseIdsJson: kbIds.length > 0 ? JSON.stringify(kbIds) : null,
+        model: detail.model ?? '',
+        createdAt: nowIso,
+        updatedAt: detail.updatedAt || nowIso,
+      });
+      for (let i = 0; i < detail.messages.length; i++) {
+        const m = detail.messages[i]!;
+        const msgKbIds = (m.knowledgeBaseIds?.length ? m.knowledgeBaseIds : (m.knowledgeBaseId ? [m.knowledgeBaseId] : []));
+        await transaction.insert(messages).values({
+          id: randomUUID(),
+          threadId,
+          role: m.role,
+          content: m.content,
+          reasoning: m.reasoning ?? null,
+          citationsJson: m.citations ? JSON.stringify(m.citations) : null,
+          citationValidationJson: m.citationValidation ? JSON.stringify(m.citationValidation) : null,
+          knowledgeBaseId: msgKbIds[0] ?? null,
+          knowledgeBaseName: m.knowledgeBaseName ?? null,
+          knowledgeBaseIdsJson: msgKbIds.length > 0 ? JSON.stringify(msgKbIds) : null,
+          model: m.model ?? detail.model ?? '',
+          attachmentsJson: JSON.stringify(m.attachments ?? []),
+          createdAt: m.createdAt && !Number.isNaN(Date.parse(m.createdAt)) ? m.createdAt : new Date(Date.parse(nowIso) + i).toISOString(),
+        });
+      }
+    });
+  }
+
   async delete(id: string, workspaceId?: string): Promise<boolean> {
     try {
       return await this.database.transaction(async transaction => {

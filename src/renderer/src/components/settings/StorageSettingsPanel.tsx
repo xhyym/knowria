@@ -28,6 +28,8 @@ import { notifyError, notifySuccess } from '../../lib/notify';
 import { openExternalUrl } from '../../lib/open-external';
 import { confirmAction } from '../ui/ConfirmDialogHost';
 import { ModelSelect } from '../ui/ModelSelect';
+import { WorkspaceBackupPanel } from './WorkspaceBackupPanel';
+import type { RestoreSummary } from '../../../../shared/workspace-backup';
 import { StorageProviderIcon, type StorageProviderBrandId } from '../icons/BrandIcons';
 
 /* -------------------------------------------------------------------------- */
@@ -336,7 +338,7 @@ function resolveCustomPreset(endpoint: string): CustomS3Preset | undefined {
 /*  主面板                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export function StorageSettingsPanel({ canManageInstance = true }: { canManageInstance?: boolean }) {
+export function StorageSettingsPanel({ canManageInstance = true, onBackupRestored }: { canManageInstance?: boolean; onBackupRestored?: (summary: RestoreSummary) => Promise<void> }) {
   const [providers, setProviders] = useState<StorageProviderConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -900,6 +902,15 @@ export function StorageSettingsPanel({ canManageInstance = true }: { canManageIn
             </div>
           )}
         </div>
+        {canManageInstance && (
+          <WorkspaceBackupPanel
+            providers={providers}
+            onRestored={async (summary) => {
+              await refreshAll();
+              await onBackupRestored?.(summary);
+            }}
+          />
+        )}
       </div>
 
       {/* 添加 / 编辑存储弹窗 */}

@@ -25,4 +25,6 @@ export interface ConversationRepository {
   findById(id: string, workspaceId?: string): Promise<ChatThreadDetail | undefined>;
   saveTurn(input: SaveConversationTurnInput): Promise<ChatThreadDetail>;
   delete(id: string, workspaceId?: string): Promise<boolean>;
+  /** 备份恢复专用：原样写入会话与消息列表（不校验运行中的 Harness 检查点） */
+  importThreadDetail(detail: ChatThreadDetail, workspaceId: string, userId: string): Promise<void>;
 }

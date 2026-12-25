@@ -127,6 +127,7 @@ interface SettingsDialogProps {
   workspaceNotice?: string | null;
   onSelectWorkspace: (workspaceId: string) => void;
   onCreateWorkspace: (name: string) => Promise<void>;
+  onBackupRestored?: (summary: import('../../../../shared/workspace-backup').RestoreSummary) => Promise<void>;
   // Cross-page actions (close dialog and navigate)
   onOpenKnowledgeConfig: (kbId: string) => void;
   onRefreshKnowledgeBases: () => Promise<void>;
@@ -159,6 +160,7 @@ export function SettingsDialog({
   workspaceNotice,
   onSelectWorkspace,
   onCreateWorkspace,
+  onBackupRestored,
   onOpenKnowledgeConfig,
   onRefreshKnowledgeBases,
   onRunHarnessAction,
@@ -311,7 +313,7 @@ export function SettingsDialog({
 
             {section === 'storage' && (
               canManageInstance ? (
-                <StorageSettingsPanel canManageInstance={canManageInstance} />
+                <StorageSettingsPanel canManageInstance={canManageInstance} onBackupRestored={onBackupRestored} />
               ) : (
                 <div className="flex flex-1 items-center justify-center p-6">
                   <section role="status" className="max-w-[380px] rounded-2xl border border-line bg-surface p-6 text-center">

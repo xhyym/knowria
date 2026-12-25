@@ -1351,6 +1351,66 @@ export const api = {
       method: 'DELETE',
     }),
 
+  downloadWorkspaceBackupBlob: async (): Promise<{ blob: Blob; filename: string }> => {
+    const response = await fetch(`${API_BASE}/workspace-backup/download`, {
+      method: 'GET',
+      headers: await requestHeaders(),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error || '生成备份包失败');
+    }
+    const blob = await response.blob();
+    const cd = response.headers.get('Content-Disposition') || '';
+    const starMatch = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    const fallbackMatch = cd.match(/filename="([^"]+)"/i);
+    const filename = starMatch ? decodeURIComponent(starMatch[1]!) : (fallbackMatch ? fallbackMatch[1]! : 'Knowria-backup.zip');
+    return { blob, filename };
+  },
+
+  inspectLocalBackupFile: async (file: File): Promise<import('../../../shared/workspace-backup').BackupRestorePreview> => {
+    const response = await fetch(`${API_BASE}/workspace-backup/inspect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip', ...await requestHeaders() },
+      body: file,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error((data as { error?: string }).error || '读取备份文件失败');
+    return data as import('../../../shared/workspace-backup').BackupRestorePreview;
+  },
+
+  restoreLocalBackupFile: async (file: File, mode: import('../../../shared/workspace-backup').RestoreMode): Promise<import('../../../shared/workspace-backup').RestoreSummary> => {
+    const response = await fetch(`${API_BASE}/workspace-backup/restore?mode=${encodeURIComponent(mode)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip', ...await requestHeaders() },
+      body: file,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error((data as { error?: string }).error || '恢复备份失败');
+    return data as import('../../../shared/workspace-backup').RestoreSummary;
+  },
+
+  backupWorkspaceToCloud: (providerId: string) =>
+    requestJson<{ key: string; sizeBytes: number }>('/workspace-backup/to-cloud', {
+      method: 'POST',
+      body: JSON.stringify({ providerId }),
+    }),
+
+  listCloudBackups: (providerId: string, options?: { silent?: boolean }) =>
+    requestJson<{ files: import('../../../shared/workspace-backup').CloudBackupFile[] }>(`/workspace-backup/cloud-list?providerId=${encodeURIComponent(providerId)}`, undefined, options),
+
+  inspectCloudBackup: (providerId: string, key: string) =>
+    requestJson<{ ok: boolean; manifest: import('../../../shared/workspace-backup').BackupManifest }>('/workspace-backup/inspect-cloud', {
+      method: 'POST',
+      body: JSON.stringify({ providerId, key }),
+    }),
+
+  restoreCloudBackup: (providerId: string, key: string, mode: import('../../../shared/workspace-backup').RestoreMode) =>
+    requestJson<import('../../../shared/workspace-backup').RestoreSummary>('/workspace-backup/restore-from-cloud', {
+      method: 'POST',
+      body: JSON.stringify({ providerId, key, mode }),
+    }),
+
   saveDocumentAsNote: (documentId: string) =>
     requestJson<NoteItem>(`/documents/${encodeURIComponent(documentId)}/save-as-note`, {
       method: 'POST',

@@ -1485,6 +1485,16 @@ function WorkspaceApp() {
         workspaceNotice={workspaceNotice}
         onSelectWorkspace={(workspaceId) => void handleSelectWorkspace(workspaceId)}
         onCreateWorkspace={handleCreateTeamWorkspace}
+        onBackupRestored={async (summary) => {
+          const workspaceList = await api.listWorkspaces();
+          setWorkspaces(workspaceList);
+          setIsSettingsOpen(false);
+          if (summary.workspaceId !== activeWorkspaceId && workspaceList.some(w => w.id === summary.workspaceId)) {
+            await handleSelectWorkspace(summary.workspaceId);
+          } else {
+            await Promise.allSettled([refreshKnowledgeBases(), refreshThreads(), refreshNotes()]);
+          }
+        }}
         onOpenKnowledgeConfig={async (kbId) => {
           if (!await confirmLeaveNotes()) return;
           setIsSettingsOpen(false);
