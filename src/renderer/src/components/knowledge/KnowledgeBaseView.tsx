@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import {
+import { FilePlus2, Sparkles,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -185,6 +185,7 @@ interface KnowledgeBaseViewProps {
   initialTab?: KnowledgeBaseTab;
   onSelectKb: (kbId: string | null) => void;
   onRefreshKnowledgeBases: () => Promise<void>;
+  onOpenSavedNote?: (noteId: string) => void;
   onChatWithKnowledgeBase: (kbId: string, initialPrompt?: string) => void;
 }
 
@@ -196,6 +197,7 @@ export function KnowledgeBaseView({
   initialTab = 'documents',
   onSelectKb,
   onRefreshKnowledgeBases,
+  onOpenSavedNote,
   onChatWithKnowledgeBase,
 }: KnowledgeBaseViewProps) {
   // 格局 A：selectedKbId 为 null 时停留在「知识库广场」，点击某库进入单库大画布
@@ -1478,6 +1480,51 @@ export function KnowledgeBaseView({
       showToast(error instanceof Error ? error.message : '批量删除资料失败', 'error');
     } finally {
       setIsBatchDeletingDocuments(false);
+    }
+  };
+
+  const [savingNoteDocIds, setSavingNoteDocIds] = useState<Set<string>>(new Set());
+  const [backfillingSemantic, setBackfillingSemantic] = useState(false);
+
+  const pendingVectorDocs = useMemo(
+    () => documents.filter(d => d.status === 'ready' && !d.embeddingModel),
+    [documents],
+  );
+
+  const handleSaveDocAsNote = async (doc: KnowledgeDocument) => {
+    if (savingNoteDocIds.has(doc.id)) return;
+    setSavingNoteDocIds(prev => new Set(prev).add(doc.id));
+    try {
+      const note = await api.saveDocumentAsNote(doc.id);
+      showToast(`已存为笔记「${note.title}」`, 'success');
+      onOpenSavedNote?.(note.id);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '存为笔记失败', 'error');
+    } finally {
+      setSavingNoteDocIds(prev => {
+        const next = new Set(prev);
+        next.delete(doc.id);
+        return next;
+      });
+    }
+  };
+
+  const handleBackfillSemantic = async (docId?: string) => {
+    if (backfillingSemantic || !activeKb) return;
+    setBackfillingSemantic(true);
+    try {
+      const task = await api.reindexKnowledgeBase(activeKb.id, { mode: 'embed-missing', ...(docId ? { documentIds: [docId] } : {}) });
+      showToast(docId ? '正在补建本篇语义索引…' : `正在补建 ${pendingVectorDocs.length} 篇资料的语义索引…`, 'info');
+      const finished = await api.waitForTask(task.id);
+      await refreshDocuments(activeKb.id);
+      await onRefreshKnowledgeBases();
+      if (finished.status === 'succeeded') showToast(finished.message || '语义索引已补建完成', 'success');
+      else showToast(finished.message || finished.errorMessage || '部分语义索引补建未完成（仍可使用关键词搜索）', 'error');
+    } catch (error) {
+      if (activeKb) await refreshDocuments(activeKb.id).catch(() => undefined);
+      showToast(error instanceof Error ? error.message : '补建语义索引失败', 'error');
+    } finally {
+      setBackfillingSemantic(false);
     }
   };
 
@@ -2777,6 +2824,23 @@ export function KnowledgeBaseView({
                   </div>
                 </div>
               )}
+              {pendingVectorDocs.length > 0 && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning-soft/40 px-3.5 py-2.5 text-body-sm text-secondary">
+                  <span>
+                    有 <strong className="text-ink">{pendingVectorDocs.length}</strong> 篇资料已支持全文关键词搜索，尚未生成语义向量（用于模糊语义理解）。
+                  </span>
+                  <button
+                    type="button"
+                    disabled={backfillingSemantic}
+                    onClick={() => void handleBackfillSemantic()}
+                    className="mc-btn mc-btn-secondary mc-btn-sm"
+                  >
+                    {backfillingSemantic ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                    <span>{backfillingSemantic ? '正在补建…' : '一键补建语义索引'}</span>
+                  </button>
+                </div>
+              )}
+
               <div className="overflow-hidden rounded-xl bg-surface/0">
                 <div className="divide-y divide-line/80 border-y border-line/70">
                 {visibleDocuments.map((doc) => {
@@ -2857,17 +2921,46 @@ export function KnowledgeBaseView({
 
                       <div className="flex shrink-0 items-center gap-1.5">
                         <span
+                          title={doc.status === 'ready' && !doc.embeddingModel ? '已支持全文关键词检索；配置向量模型后可补建语义向量，提升模糊语义搜索效果' : undefined}
                           className={cn(
                             'rounded-md px-2 py-0.5 text-caption font-medium',
                             doc.status === 'ready'
-                              ? 'bg-success-soft text-success'
+                              ? (doc.embeddingModel ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')
                               : doc.status === 'error'
                                 ? 'bg-danger-soft text-danger'
                                 : 'bg-warning-soft text-warning',
                           )}
                         >
-                          {doc.status === 'ready' ? '已索引' : doc.status === 'error' ? '解析失败' : '处理中'}
+                          {doc.status === 'ready' ? (doc.embeddingModel ? '已索引' : '可全文搜 · 待补语义') : doc.status === 'error' ? '解析失败' : '处理中'}
                         </span>
+
+                        {doc.status === 'ready' && !doc.embeddingModel && (
+                          <button
+                            type="button"
+                            disabled={backfillingSemantic}
+                            onClick={() => void handleBackfillSemantic(doc.id)}
+                            title="为此资料生成语义向量，增强语义理解搜索（当前已支持关键词搜索）"
+                            aria-label={`为「${doc.title}」补建语义索引`}
+                            className="flex h-7 items-center gap-1 rounded-md px-2 text-label text-brand-fg transition-colors hover:bg-brand-soft disabled:opacity-50"
+                          >
+                            <RefreshCw size={12.5} className={cn(backfillingSemantic && 'animate-spin')} />
+                            <span className="hidden xl:inline">补语义</span>
+                          </button>
+                        )}
+
+                        {doc.status === 'ready' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveDocAsNote(doc)}
+                            disabled={savingNoteDocIds.has(doc.id)}
+                            title="把这篇资料的正文保存为笔记，方便继续编辑与引用"
+                            aria-label={`将「${doc.title}」存为笔记`}
+                            className="flex h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-50"
+                          >
+                            <FilePlus2 size={12.5} />
+                            <span className="hidden xl:inline">存笔记</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"

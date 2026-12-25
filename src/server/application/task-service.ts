@@ -31,7 +31,8 @@ export async function enqueueDocumentImport(input: { knowledgeBaseId: string; ti
   if (input.replaceExisting) {
     const validFileReplacement = input.sourceType === 'file' && Boolean(input.stagingFileId);
     const validUrlReplacement = input.sourceType === 'url' && Boolean(input.url);
-    if (!input.documentId || (!validFileReplacement && !validUrlReplacement)) throw new Error('覆盖更新任务缺少目标文档或可重新抓取的来源');
+    const validNoteReplacement = input.sourceType === 'note' && Boolean(input.content?.trim());
+    if (!input.documentId || (!validFileReplacement && !validUrlReplacement && !validNoteReplacement)) throw new Error('覆盖更新任务缺少目标文档或可重新抓取的来源');
     const existingDocument = await documentRepository.findById(input.documentId);
     if (!existingDocument || existingDocument.knowledgeBaseId !== input.knowledgeBaseId) throw new Error('覆盖更新目标不属于当前知识库');
   }
@@ -69,9 +70,19 @@ export async function assertDocumentImportTarget(knowledgeBaseId: string, contex
   await assertKnowledgeBaseAccess(context, knowledgeBaseId, 'write');
 }
 
-export async function enqueueKnowledgeBaseReindex(knowledgeBaseId: string, context: RequestContext): Promise<BackgroundTask> {
+export async function enqueueKnowledgeBaseReindex(
+  knowledgeBaseId: string,
+  context: RequestContext,
+  options?: { embedMissingOnly?: boolean; documentIds?: string[] },
+): Promise<BackgroundTask> {
   if (!await knowledgeBaseRepository.findById(knowledgeBaseId, context.workspaceId)) throw new Error('知识库不存在');
-  const task = await backgroundTaskRepository.create('knowledge-base-reindex', { knowledgeBaseId, workspaceId: context.workspaceId, createdBy: context.userId });
+  const task = await backgroundTaskRepository.create('knowledge-base-reindex', {
+    knowledgeBaseId,
+    workspaceId: context.workspaceId,
+    createdBy: context.userId,
+    ...(options?.embedMissingOnly ? { embedMissingOnly: true } : {}),
+    ...(options?.documentIds?.length ? { documentIds: options.documentIds.slice(0, 500) } : {}),
+  });
   requestBackgroundTaskWorker();
   return task;
 }
@@ -90,9 +101,46 @@ export async function enqueueNoteImport(noteId: string, knowledgeBaseId: string,
   const note = await noteRepository.findById(noteId, context.workspaceId);
   if (!note) throw new Error('笔记不存在');
   if (!await knowledgeBaseRepository.findById(knowledgeBaseId, context.workspaceId)) throw new Error('知识库不存在');
-  const task = await enqueueDocumentImport({ knowledgeBaseId, title: note.title, content: note.content, sourceType: 'note', mimeType: 'text/plain' }, context);
+  // 幂等更新：如果这篇笔记（关联笔记或同名的笔记类资料）已在目标知识库中存在，覆盖更新原资料，不再产生重复副本
+  const existingDocs = await documentRepository.listByKnowledgeBase(knowledgeBaseId);
+  const existingNoteDoc = existingDocs.find(d => d.sourceType === 'note' && d.title.trim() === note.title.trim());
+  // 先建立关联，再排队导入任务：既避免后台 worker 并发写锁竞争导致 linkToKnowledgeBase 报错，也保证导入完成前状态已就绪
   await noteRepository.linkToKnowledgeBase(note.id, knowledgeBaseId, context.workspaceId);
+  const task = await enqueueDocumentImport({
+    knowledgeBaseId,
+    title: note.title,
+    content: note.content,
+    sourceType: 'note',
+    mimeType: 'text/plain',
+    ...(existingNoteDoc ? { documentId: existingNoteDoc.id, replaceExisting: true } : {}),
+  }, context);
   return task;
+}
+
+/** 将知识库中的资料正文保存为工作区笔记（支持超长正文分段追加或截取前 18 万字符），返回新建的笔记。 */
+export async function saveDocumentAsNote(documentId: string, context: RequestContext) {
+  const document = await documentRepository.findById(documentId);
+  if (!document) throw new Error('资料不存在');
+  const kb = await knowledgeBaseRepository.findById(document.knowledgeBaseId, context.workspaceId);
+  if (!kb || kb.workspaceId !== context.workspaceId) throw new Error('资料不属于当前工作区');
+  await assertKnowledgeBaseAccess(context, document.knowledgeBaseId, 'read');
+  authorizeWorkspaceAction(context, 'write');
+
+  const { readDocumentSource } = await import('../storage/service.ts');
+  let bodyText = await documentRepository.readContent(document.id) || '';
+  if (!bodyText.trim()) {
+    try { bodyText = await readDocumentSource(document.id) || ''; } catch { bodyText = ''; }
+  }
+  if (!bodyText.trim()) throw new Error('该资料尚未解析出正文内容，暂时无法转为笔记');
+  const maxChars = 180_000;
+  if (bodyText.length > maxChars) {
+    bodyText = `${bodyText.slice(0, maxChars)}\n\n（正文较长，已截取前 ${maxChars} 字；完整原文请查看原资料）`;
+  }
+  const sourceLine = document.sourceUrl ? `> 来源：${document.sourceUrl}（知识库：${kb.name}）` : `> 转存自知识库「${kb.name}」资料《${document.title}》`;
+  const markdown = `${sourceLine}\n\n---\n\n${bodyText}`;
+  const title = document.title.length > 180 ? document.title.slice(0, 180) : document.title;
+  const { createNoteFromInput } = await import('./note-service.ts');
+  return createNoteFromInput({ title, content: markdown }, context);
 }
 
 export async function retryTask(taskId: string, context: RequestContext): Promise<BackgroundTask | undefined> {

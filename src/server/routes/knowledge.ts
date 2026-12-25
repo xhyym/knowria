@@ -34,7 +34,7 @@ import { retrieveKnowledgeBase } from '../application/retrieval-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { ModelEndpointConfigurationError, testKnowledgeBaseModelEndpoint } from '../application/model-endpoint-test-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { assertDocumentImportTarget, cancelTask, enqueueDocumentImport, enqueueKnowledgeBaseReindex, enqueueLegacySourceMigration, readLegacySourceMigrationPreview, readMigrationEvents, readTask, readTasks, refreshUrlDocument, retryDocumentImport, retryTask } from '../application/task-service.ts';
+import { assertDocumentImportTarget, cancelTask, enqueueDocumentImport, enqueueKnowledgeBaseReindex, enqueueLegacySourceMigration, readLegacySourceMigrationPreview, readMigrationEvents, readTask, readTasks, refreshUrlDocument, retryDocumentImport, retryTask, saveDocumentAsNote } from '../application/task-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { HttpInputError, objectBody, readBody, sendJson, stringValue } from '../http.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -495,7 +495,16 @@ export async function handleKnowledgeRoute(request: IncomingMessage, response: S
     return true;
   }
   const reindexMatch = /^\/api\/knowledge-bases\/([^/]+)\/reindex$/u.exec(pathname);
-  if (reindexMatch && request.method === 'POST') { await assertKnowledgeBaseAccess(context, reindexMatch[1]!, 'write'); sendJson(response, 202, await enqueueKnowledgeBaseReindex(reindexMatch[1]!, context)); return true; }
+  if (reindexMatch && request.method === 'POST') {
+    await assertKnowledgeBaseAccess(context, reindexMatch[1]!, 'write');
+    const body = await readBody(request).catch(() => ({}));
+    const mode = body && typeof body === 'object' && (body as { mode?: unknown }).mode === 'embed-missing' ? 'embed-missing' : 'full';
+    const docIds = body && typeof body === 'object' && Array.isArray((body as { documentIds?: unknown }).documentIds)
+      ? ((body as { documentIds: unknown[] }).documentIds.filter((v): v is string => typeof v === 'string'))
+      : undefined;
+    sendJson(response, 202, await enqueueKnowledgeBaseReindex(reindexMatch[1]!, context, mode === 'embed-missing' || docIds?.length ? { embedMissingOnly: mode === 'embed-missing', ...(docIds?.length ? { documentIds: docIds } : {}) } : undefined));
+    return true;
+  }
   if (request.method === 'POST') {
     const retrieveMatch = /^\/api\/knowledge-bases\/([^/]+)\/retrieve$/u.exec(pathname);
     if (retrieveMatch) {
@@ -610,6 +619,13 @@ export async function handleKnowledgeRoute(request: IncomingMessage, response: S
         ...(reindexWarning ? { reindexWarning } : {}),
       });
     }
+    return true;
+  }
+  const saveAsNoteMatch = /^\/api\/documents\/([^/]+)\/save-as-note$/u.exec(pathname);
+  if (saveAsNoteMatch && request.method === 'POST') {
+    await assertDocumentAccess(context, saveAsNoteMatch[1]!, 'read');
+    const note = await saveDocumentAsNote(saveAsNoteMatch[1]!, context);
+    sendJson(response, 201, note);
     return true;
   }
   const documentRetryMatch = /^\/api\/documents\/([^/]+)\/retry$/u.exec(pathname);

@@ -123,18 +123,27 @@ export async function retrieveCandidates(input: {
       candidate.sources.add('keyword');
     }
     if (fts.length === 0) {
-      const lowerQuery = input.query.toLocaleLowerCase();
-      const subTerms = input.query.toLocaleLowerCase().split(/[^\p{L}\p{N}_.]+/gu).filter(t => t.length >= 2).slice(0, 12);
+      const lowerQuery = input.query.toLocaleLowerCase().replace(/\s+/gu, '');
+      const rawTokens = input.query.toLocaleLowerCase().split(/[^\p{L}\p{N}_.]+/gu).filter(t => t.length >= 2).slice(0, 12);
+      // 对中文等连续非空格字符串额外切 2-gram 子词，克服默认 unicode61 把整句当一个词导致短词搜不到的问题
+      const bigrams = new Set<string>();
+      for (const tk of rawTokens) {
+        if (tk.length === 2) bigrams.add(tk);
+        for (let i = 0; i < tk.length - 1; i++) {
+          if (/[\u4e00-\u9fff]/u.test(tk[i]!)) bigrams.add(tk.slice(i, i + 2));
+        }
+      }
+      const searchTerms = [...new Set([...rawTokens, ...bigrams])].slice(0, 40);
       for (const chunk of await indexRepository.listKnowledgeBaseChunks(input.knowledgeBaseId)) {
-        const hay = chunk.content.toLocaleLowerCase();
+        const hay = chunk.content.toLocaleLowerCase().replace(/\s+/gu, '');
         let hits = 0;
-        if (hay.includes(lowerQuery)) hits += 3;
-        for (const term of subTerms) {
-          if (hay.includes(term)) hits += 1;
+        if (lowerQuery.length >= 2 && hay.includes(lowerQuery)) hits += 4;
+        for (const term of searchTerms) {
+          if (hay.includes(term)) hits += (term.length >= 3 ? 1.5 : 1);
         }
         if (hits === 0) continue;
         const candidate = getOrCreateScore(scores, chunk.id);
-        candidate.keywordScore = Math.min(1, hits / Math.max(3, subTerms.length));
+        candidate.keywordScore = Math.min(1, hits / Math.max(4, searchTerms.length * 1.2));
         candidate.sources.add('keyword');
       }
     }

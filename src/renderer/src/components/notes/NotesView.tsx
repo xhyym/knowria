@@ -761,7 +761,7 @@ export function NotesView({
       const reloaded = await api.getNote(activeNote.id).catch(() => savedNote);
       setLoadedNote(reloaded);
       setIsSyncPopoverOpen(false);
-      void MessagePlugin.success({ content: '已同步切片并向量化到知识库', duration: 2800 });
+      void MessagePlugin.success({ content: '已同步到知识库并更新索引', duration: 2800 });
     } catch (error) {
       notifyError(error instanceof Error ? error.message : '同步入库失败', error);
     } finally {
@@ -1289,7 +1289,7 @@ export function NotesView({
                         )}
                       </div>
                       <p className="mt-1 text-caption leading-relaxed text-muted">
-                        选择目标知识库，将笔记切片并向量化写入，即可在对话中精准召回。
+                        选择目标知识库，将笔记收录进去参与检索问答。再次同步到同一知识库会直接更新原有资料，不会产生重复副本；未配置向量模型时会先写入全文索引供关键词检索。
                       </p>
 
                       {canWrite && (

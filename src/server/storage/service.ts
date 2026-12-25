@@ -101,7 +101,7 @@ export async function replaceDocumentSource(input: {
   const driver = await getStorageDriver(config.id);
   const bytes = input.sourceBytes;
   const checksum = createHash('sha256').update(bytes).digest('hex');
-  const objectKey = `workspaces/${knowledgeBase.workspaceId}/knowledge-bases/${input.knowledgeBaseId}/documents/${input.documentId}/source/${randomUUID()}`;
+  const objectKey = `workspaces/${knowledgeBase.workspaceId}/knowledge-bases/${input.knowledgeBaseId}/documents/${input.documentId}/revisions/${randomUUID()}`;
   let writeAttempted = false;
   try {
     writeAttempted = true;

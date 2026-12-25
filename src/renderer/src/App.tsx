@@ -1361,6 +1361,12 @@ function WorkspaceApp() {
               initialTab={kbInitialTab}
               onSelectKb={setSelectedKbIdForManage}
               onRefreshKnowledgeBases={refreshKnowledgeBases}
+              onOpenSavedNote={async (noteId) => {
+                if (!await navigateToSection('notes')) return;
+                setHasUnsavedNoteChanges(false);
+                setSelectedNoteId(noteId);
+                void refreshNotes();
+              }}
               onChatWithKnowledgeBase={async (kbId, initialPrompt) => {
                 if (!await navigateToSection('chat')) return;
                 handleChangeKnowledgeBaseIds([kbId]);

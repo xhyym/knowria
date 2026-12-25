@@ -1285,9 +1285,10 @@ export const api = {
       options?.signal,
     ),
 
-  reindexKnowledgeBase: (kbId: string) =>
+  reindexKnowledgeBase: (kbId: string, options?: { mode?: 'full' | 'embed-missing'; documentIds?: string[] }) =>
     requestJson<BackgroundTask>(`/knowledge-bases/${encodeURIComponent(kbId)}/reindex`, {
       method: 'POST',
+      body: JSON.stringify(options ?? {}),
     }),
 
   retrieveKnowledgeBase: (kbId: string, payload: RetrieveRequest) =>
@@ -1348,6 +1349,12 @@ export const api = {
   deleteNote: (id: string) =>
     requestJson<{ deleted: boolean }>(`/notes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+
+  saveDocumentAsNote: (documentId: string) =>
+    requestJson<NoteItem>(`/documents/${encodeURIComponent(documentId)}/save-as-note`, {
+      method: 'POST',
+      body: JSON.stringify({}),
     }),
 
   ingestNote: (noteId: string, knowledgeBaseId: string) =>

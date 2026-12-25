@@ -12,7 +12,7 @@ import {
   documentChunks,
   knowledgeBases,
 } from '../database/schema/sqlite.ts';
-import type { IndexRepository, KnowledgeBaseIndexEntry, ReplaceDocumentIndexInput, StoredEmbedding } from './index-repository.ts';
+import type { IndexRepository, KnowledgeBaseIndexEntry, ReplaceDocumentIndexInput, ReplaceDocumentTextIndexInput, StoredEmbedding } from './index-repository.ts';
 
 type SqliteTransaction = Parameters<Parameters<typeof sqliteDrizzle.transaction>[0]>[0];
 
@@ -126,7 +126,65 @@ async function insertDocumentIndex(
 }
 
 /** 使用 Drizzle 原子维护 SQLite 切片、全文索引和变长向量。 */
+async function insertDocumentTextIndex(
+  transaction: SqliteTransaction,
+  input: ReplaceDocumentTextIndexInput,
+  timestamp: string,
+): Promise<void> {
+  const [document] = await transaction.select({ id: documents.id }).from(documents).where(and(
+    eq(documents.id, input.documentId), eq(documents.knowledgeBaseId, input.knowledgeBaseId),
+  )).limit(1);
+  if (!document) throw new Error(`文档不存在或不属于指定知识库：${input.documentId}`);
+  await removeDocumentIndex(transaction, input.documentId);
+  for (let chunkIndex = 0; chunkIndex < input.chunks.length; chunkIndex += 1) {
+    const content = input.chunks[chunkIndex]!;
+    if (!content.trim()) continue;
+    const chunkId = randomUUID();
+    await transaction.insert(documentChunks).values({
+      id: chunkId,
+      documentId: input.documentId,
+      knowledgeBaseId: input.knowledgeBaseId,
+      chunkIndex,
+      content,
+      tokenEstimate: Math.ceil(content.length / 2),
+      enabled: input.enabledChunks?.[chunkIndex] === false ? 0 : 1,
+      createdAt: timestamp,
+    });
+    await transaction.insert(chunksFts).values({ chunkId, knowledgeBaseId: input.knowledgeBaseId, content });
+  }
+  await transaction.update(documents).set({
+    chunkCount: input.chunks.length,
+    status: 'ready',
+    errorMessage: null,
+    embeddingModel: null,
+    embeddingDimensions: null,
+    ...(input.parserVersion === undefined ? {} : { parserVersion: input.parserVersion }),
+    chunkerVersion: input.chunkerVersion,
+    updatedAt: timestamp,
+  }).where(eq(documents.id, input.documentId));
+  if (input.recordSyncChange) {
+    const data = readDocumentSyncData(input.documentId);
+    const workspaceId = data?.workspaceId;
+    if (data && typeof workspaceId === 'string') appendConfiguredSyncChangeInTransaction({
+      workspaceId,
+      entityType: 'document',
+      entityId: input.documentId,
+      operation: 'upsert',
+      data,
+      updatedAt: timestamp,
+    });
+  }
+}
+
 export class SqliteIndexRepository implements IndexRepository {
+  async replaceDocumentTextIndex(input: ReplaceDocumentTextIndexInput): Promise<void> {
+    const timestamp = input.updatedAt ?? new Date().toISOString();
+    try {
+      await sqliteDrizzle.transaction(async transaction => insertDocumentTextIndex(transaction, input, timestamp));
+    } catch (error) {
+      throw new Error(`替换 SQLite 文档纯文本索引失败：${input.documentId}`, { cause: error });
+    }
+  }
   /** 覆盖更新开始前清除旧切片，防止新向量生成失败时继续检索旧版本。 */
   async clearDocumentIndex(documentId: string): Promise<void> {
     try {

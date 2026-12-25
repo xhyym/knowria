@@ -107,7 +107,8 @@ async function runBackgroundTaskWorker(): Promise<void> {
               const checksum = createHash('sha256').update(sourceBytes).digest('hex');
               if (checksum !== input.expectedChecksum) throw new Error(`同步文件校验失败：${documentId}，预期 ${input.expectedChecksum}，实际 ${checksum}`);
             }
-            const globalSettings = await settingsRepository.readGlobal();
+            const { readEffectiveModelSettings } = await import('./application/model-config-service.ts');
+            const globalSettings = await readEffectiveModelSettings();
             const imageConfig = globalSettings.imageUnderstanding;
             const audioConfig = globalSettings.audioTranscription;
             const mediaConfig = loadEnvConfig();
@@ -155,7 +156,27 @@ async function runBackgroundTaskWorker(): Promise<void> {
                 });
               })()
               : undefined;
-            if (input.replaceExisting) {
+            if (input.replaceExisting && input.sourceType === 'note') {
+              const existing = currentDocument;
+              if (!existing || existing.knowledgeBaseId !== input.knowledgeBaseId) throw new Error(`覆盖更新找不到当前知识库中的笔记资料：${existingDocumentId}`);
+              if (!parsed.content.trim()) throw new Error('笔记正文为空，未更新资料');
+              await replaceDocumentSource({
+                documentId: existing.id,
+                knowledgeBaseId: existing.knowledgeBaseId,
+                title: nextDocumentTitle,
+                sourceType: 'note',
+                sourceUrl: null,
+                content: parsed.content,
+                contentType: 'text/markdown',
+                sourceBytes: new TextEncoder().encode(parsed.content),
+                parserVersion: parsed.parserId,
+                summary: enrichment?.summary ?? existing.summary ?? '',
+                keywords: enrichment?.keywords ?? existing.keywords ?? [],
+                ...(input.folderPath === undefined ? {} : { folderPath: input.folderPath }),
+                recordSyncChange: true,
+              });
+              document = await retryDocumentIndex(existing.id, globalSettings, { signal: cancellation.signal });
+            } else if (input.replaceExisting) {
               const existing = currentDocument;
               if (!existing || existing.knowledgeBaseId !== input.knowledgeBaseId) throw new Error(`覆盖更新任务找不到当前知识库中的目标资料：${existingDocumentId}`);
               if (!sourceBytes && input.sourceType !== 'url') throw new Error(`覆盖更新任务缺少原始文件字节：${input.fileName ?? existing.title}`);
@@ -220,7 +241,7 @@ async function runBackgroundTaskWorker(): Promise<void> {
                 status: succeeded ? 'succeeded' : 'failed',
                 progress: succeeded ? 100 : failedProgress,
                 resultId: document.id,
-                message: succeeded ? '导入完成' : '导入失败',
+                message: succeeded ? (document.embeddingModel ? '导入完成' : '已入库（全文检索可用，待补语义索引）') : '导入失败',
                 errorMessage: document.errorMessage ?? null,
                 ...(succeeded && sourceReady ? { payload: { workspaceId: typeof payload.workspaceId === 'string' ? payload.workspaceId : 'default', createdBy: typeof payload.createdBy === 'string' ? payload.createdBy : 'local-user' } } : {}),
               });
@@ -356,8 +377,53 @@ async function runReindexTask(taskId: string, payload: Record<string, unknown>, 
   const knowledgeBaseId = typeof payload.knowledgeBaseId === 'string' ? payload.knowledgeBaseId : '';
   const knowledgeBase = await knowledgeBaseRepository.findById(knowledgeBaseId);
   if (!knowledgeBase) throw new Error('知识库不存在');
-  const documents = (await documentRepository.listByKnowledgeBase(knowledgeBaseId)).filter(document => document.status === 'ready' || document.status === 'error');
-  const effective = resolveEffectiveRagConfig(knowledgeBase, await settingsRepository.readGlobal());
+  const embedMissingOnly = payload.embedMissingOnly === true;
+  const filterIds = Array.isArray(payload.documentIds) ? new Set(payload.documentIds.filter((v): v is string => typeof v === 'string')) : null;
+  let documents = (await documentRepository.listByKnowledgeBase(knowledgeBaseId)).filter(document => document.status === 'ready' || document.status === 'error' || document.status === 'processing');
+  if (filterIds) documents = documents.filter(d => filterIds.has(d.id));
+  if (embedMissingOnly) documents = documents.filter(d => !d.embeddingModel);
+  const { readEffectiveModelSettings } = await import('./application/model-config-service.ts');
+  const effective = resolveEffectiveRagConfig(knowledgeBase, await readEffectiveModelSettings());
+  if (!effective.embedding.baseUrl.trim() || !effective.embedding.model.trim()) {
+    throw new Error('尚未配置向量模型，无法补建语义向量；可先到「设置 → 模型服务」配置向量服务');
+  }
+
+  if (embedMissingOnly) {
+    // 逐篇用现有切片补算向量（保留人工修改过的切片与启用状态），单篇失败不影响其他资料
+    let done = 0;
+    let failed = 0;
+    const failedTitles: string[] = [];
+    for (let index = 0; index < documents.length; index += 1) {
+      if (signal.aborted || await backgroundTaskRepository.getStatus(taskId) === 'cancelled') return;
+      const doc = documents[index]!;
+      try {
+        const updated = await retryDocumentIndex(doc.id, undefined, { signal });
+        if (updated && updated.status === 'ready' && updated.embeddingModel) {
+          done += 1;
+        } else {
+          throw new Error(updated?.errorMessage || '向量补建未生效');
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        failed += 1;
+        failedTitles.push(doc.title);
+      }
+      await backgroundTaskRepository.update(taskId, {
+        progress: Math.round(((index + 1) / Math.max(1, documents.length)) * 96),
+        message: `正在补建语义索引 ${index + 1}/${documents.length}`,
+      });
+    }
+    await backgroundTaskRepository.update(taskId, {
+      status: failed === 0 ? 'succeeded' : 'failed',
+      progress: 100,
+      message: failed === 0
+        ? (done > 0 ? `已为 ${done} 篇资料补建语义索引，支持语义检索了` : '当前没有需要补建语义索引的资料')
+        : `成功补建 ${done} 篇，失败 ${failed} 篇（向量服务暂不可用，资料仍支持关键词检索）`,
+      errorMessage: failed > 0 ? `以下资料补建向量失败（不影响关键词搜索）：${failedTitles.slice(0, 5).join('、')}` : null,
+    });
+    return;
+  }
+
   const staged: Array<{ documentId: string; chunks: string[]; vectors: number[][]; embeddingKey: string; embeddingModel: string; dimensions: number; chunkerVersion: string }> = [];
   for (let index = 0; index < documents.length; index += 1) {
     if (signal.aborted || await backgroundTaskRepository.getStatus(taskId) === 'cancelled') return;

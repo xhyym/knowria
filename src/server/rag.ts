@@ -66,8 +66,13 @@ export async function ingestDocumentToKb(input: { documentId?: string; knowledge
   try {
     await indexDocumentContent(document.id, kb.id, input.content, effective, input.signal);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await documentRepository.update(document.id, { status: 'error', errorMessage: message });
+    if (input.signal?.aborted) throw error;
+    try {
+      await indexTextOnlyContent(document.id, kb.id, input.content, effective);
+    } catch {
+      const message = error instanceof Error ? error.message : String(error);
+      await documentRepository.update(document.id, { status: 'error', errorMessage: message });
+    }
   }
   const saved = await documentRepository.findById(document.id);
   if (!saved) throw new Error('文档保存后无法读取');
@@ -114,10 +119,36 @@ export async function prepareDocumentIndex(
   };
 }
 
+async function indexTextOnlyContent(documentId: string, knowledgeBaseId: string, content: string, effective: EffectiveRagConfig): Promise<void> {
+  const document = await documentRepository.findById(documentId);
+  if (!document) throw new Error(`建立文本索引时找不到文档：${documentId}`);
+  const chunks = content.trim() ? await markdownChunker.chunk(content, { chunkSize: effective.chunkSize, chunkOverlap: effective.chunkOverlap }) : [];
+  await indexRepository.replaceDocumentTextIndex({
+    documentId,
+    knowledgeBaseId,
+    chunks,
+    chunkerVersion: markdownChunker.id,
+    recordSyncChange: true,
+  });
+}
+
 async function indexDocumentContent(documentId: string, knowledgeBaseId: string, content: string, effective: EffectiveRagConfig, signal?: AbortSignal): Promise<void> {
   const document = await documentRepository.findById(documentId);
   if (!document) throw new Error(`建立文档索引时找不到文档：${documentId}`);
-  const index = await prepareDocumentIndex(document, content, effective, signal);
+  // 未配置向量模型时直接写入切片 + 全文索引，立即可读、可关键词检索，后续补建向量即可
+  if (!effective.embedding.baseUrl.trim() || !effective.embedding.model.trim()) {
+    await indexTextOnlyContent(documentId, knowledgeBaseId, content, effective);
+    return;
+  }
+  let index: PreparedDocumentIndex;
+  try {
+    index = await prepareDocumentIndex(document, content, effective, signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    console.warn('向量索引失败，已降级为纯文本全文索引（资料仍可正常查看与关键词检索）：', error instanceof Error ? error.message : error);
+    await indexTextOnlyContent(documentId, knowledgeBaseId, content, effective);
+    return;
+  }
   await indexRepository.replaceDocumentIndex({
     documentId,
     knowledgeBaseId,
@@ -152,6 +183,18 @@ export async function replaceDocumentChunks(input: {
   if (!knowledgeBase) throw new Error(`编辑切片时找不到知识库：${document.knowledgeBaseId}`);
   const globalSettings = await settingsRepository.readGlobal();
   const effective = resolveEffectiveRagConfig(knowledgeBase, globalSettings);
+  if (!effective.embedding.baseUrl.trim() || !effective.embedding.model.trim()) {
+    await indexRepository.replaceDocumentTextIndex({
+      documentId: document.id,
+      knowledgeBaseId: knowledgeBase.id,
+      chunks: input.chunks,
+      enabledChunks: input.enabledChunks,
+      chunkerVersion: MANUAL_CHUNKER_VERSION,
+      recordSyncChange: input.recordSyncChange ?? true,
+      ...(input.updatedAt ? { updatedAt: input.updatedAt } : {}),
+    });
+    return;
+  }
   const vectors = input.chunks.length === 0 ? [] : await embedTexts(effective.embedding, input.chunks, { signal: input.signal });
   const dimensions = input.chunks.length === 0
     ? effective.embedding.dimensions
@@ -184,7 +227,8 @@ export async function retryDocumentIndex(documentId: string, globalSettings?: Gl
   try {
     await indexDocumentContent(documentId, knowledgeBase.id, content, resolveEffectiveRagConfig(knowledgeBase, runtimeSettings), options.signal);
   } catch (error) {
-    await documentRepository.update(documentId, { status: 'error', errorMessage: error instanceof Error ? error.message : String(error) });
+    if (options.signal?.aborted) throw error;
+    await indexTextOnlyContent(documentId, knowledgeBase.id, content, resolveEffectiveRagConfig(knowledgeBase, runtimeSettings));
   }
   return documentRepository.findById(documentId);
 }

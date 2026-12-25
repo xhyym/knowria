@@ -16,6 +16,17 @@ export interface ReplaceDocumentIndexInput {
   updatedAt?: string;
 }
 
+export interface ReplaceDocumentTextIndexInput {
+  documentId: string;
+  knowledgeBaseId: string;
+  chunks: string[];
+  enabledChunks?: boolean[];
+  parserVersion?: string;
+  chunkerVersion: string;
+  recordSyncChange?: boolean;
+  updatedAt?: string;
+}
+
 export interface KnowledgeBaseIndexEntry {
   documentId: string;
   chunks: string[];
@@ -37,6 +48,8 @@ export interface StoredEmbedding {
 /** 索引与检索数据访问端口，允许后续替换全文和向量存储实现。 */
 export interface IndexRepository {
   replaceDocumentIndex(input: ReplaceDocumentIndexInput): Promise<void>;
+  /** 纯文本索引（切片 + 全文检索索引），不写入向量，用于未配置向量模型时立即可搜、稍后补建向量 */
+  replaceDocumentTextIndex(input: ReplaceDocumentTextIndexInput): Promise<void>;
   clearDocumentIndex(documentId: string): Promise<void>;
   replaceKnowledgeBaseIndex(knowledgeBaseId: string, entries: KnowledgeBaseIndexEntry[]): Promise<void>;
   listEmbeddings(knowledgeBaseId: string, embeddingKey: string): Promise<StoredEmbedding[]>;
