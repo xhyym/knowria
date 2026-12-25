@@ -8,7 +8,7 @@ import type {
   KnowledgeDocumentFilters,
   KnowledgeDocument,
 } from '../../shared/contracts.ts';
-import { hasPendingStorageCleanupTasks } from '../storage/service.ts';
+import { hasPendingStorageCleanupTasks, readDocumentSource } from '../storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { processStorageCleanupTasks } from '../storage/service.ts';
 import { replaceDocumentChunks, resolveEffectiveRagConfig } from '../rag.ts';
@@ -188,7 +188,15 @@ export async function shouldReindexAfterMovingDocuments(
 export async function readDocumentForReader(documentId: string): Promise<DocumentReaderResult | undefined> {
   const document = await documentRepository.findById(documentId);
   if (!document) return undefined;
-  const content = await documentRepository.readContent(documentId);
+  let content = await documentRepository.readContent(documentId);
+  if (!content) {
+    try {
+      // 历史纯文本/网页/笔记导入的正文在挂载对象存储时从 raw_content 释放，未写入 parsed_content 时从存储原件回读。
+      content = await readDocumentSource(documentId);
+    } catch {
+      content = undefined;
+    }
+  }
   return { document, content: content ?? null };
 }
 

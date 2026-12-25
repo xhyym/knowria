@@ -215,9 +215,10 @@ async function runBackgroundTaskWorker(): Promise<void> {
             const sourceReady = storedSource?.status === 'ready';
             if (await backgroundTaskRepository.getStatus(task.id) !== 'cancelled') {
               const succeeded = document.status === 'ready';
+              const failedProgress = typeof (task as { progress?: number }).progress === 'number' ? Math.max(5, (task as { progress?: number }).progress!) : 50;
               await backgroundTaskRepository.update(task.id, {
                 status: succeeded ? 'succeeded' : 'failed',
-                progress: 100,
+                progress: succeeded ? 100 : failedProgress,
                 resultId: document.id,
                 message: succeeded ? '导入完成' : '导入失败',
                 errorMessage: document.errorMessage ?? null,
@@ -302,7 +303,7 @@ async function runStorageMigrationTask(taskId: string, payload: Record<string, u
     if (signal.aborted || await backgroundTaskRepository.getStatus(taskId) === 'cancelled') return;
     await backgroundTaskRepository.update(taskId, {
       progress: Math.round(((index + 1) / Math.max(1, documentIds.length)) * 100),
-      message: `迁移 ${index + 1}/${documentIds.length}，完成 ${migrated}，已完成 ${alreadyMigrated}，失败 ${failed}`,
+      message: `正在迁移 ${index + 1}/${documentIds.length} 个文件（成功 ${migrated + alreadyMigrated}${failed ? `、失败 ${failed}` : ''}）`,
     });
   }
 
@@ -310,9 +311,20 @@ async function runStorageMigrationTask(taskId: string, payload: Record<string, u
   await backgroundTaskRepository.update(taskId, {
     status: failed === 0 ? 'succeeded' : 'failed',
     progress: 100,
-    message: `存储迁移结束，完成 ${migrated}，已完成 ${alreadyMigrated}，失败 ${failed}。旧对象已加入清理队列。`,
+    message: failed === 0
+      ? `迁移完成：共 ${migrated + alreadyMigrated + failed} 个文件已就绪（新迁移 ${migrated} 个${alreadyMigrated ? `、此前已在目标位置 ${alreadyMigrated} 个` : ''}），旧位置副本将在后台安全清理。`
+      : `迁移部分完成：成功 ${migrated} 个、失败 ${failed} 个，可点击重试。`,
     errorMessage: failed > 0 ? failureDetails.join('\n').slice(0, 2000) || `${failed} 个文件迁移失败，请重试任务` : null,
   });
+  // 任务状态已落库为终态后，立即清理源存储上的旧文件副本，无需等待 60 秒定时器
+  if (migrated + alreadyMigrated > 0) {
+    try {
+      const { processStorageCleanupTasks } = await import('./storage/service.ts');
+      await processStorageCleanupTasks();
+    } catch (error) {
+      console.error('迁移完成后的旧文件副本清理失败，将由后台定时任务继续处理：', error);
+    }
+  }
 }
 
 async function runLegacySourceMigration(taskId: string, payload: Record<string, unknown>): Promise<void> {

@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, session, systemPreferences, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron';
 import electronUpdater from 'electron-updater';
-import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { appendFile, chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +37,24 @@ function removeExpiredFileSelections(): void {
     if (selection.selectedAt < expiration) selectedDocumentFiles.delete(fileId);
   }
 }
+
+ipcMain.handle('knowria:select-storage-folder', async (event): Promise<{ canceled: boolean; path?: string }> => {
+  if (!isTrustedRendererRequest(event)) throw new Error('目录选择请求来源无效');
+  if (!mainWindow) throw new Error('Knowria 窗口尚未准备好');
+  const selection = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (selection.canceled || selection.filePaths.length === 0) return { canceled: true };
+  return { canceled: false, path: selection.filePaths[0]! };
+});
+
+ipcMain.handle('knowria:open-external', async (event, url: unknown): Promise<void> => {
+  if (!isTrustedRendererRequest(event)) throw new Error('外部链接请求来源无效');
+  if (typeof url !== 'string' || !/^https?:\/\//iu.test(url)) throw new Error('只支持打开 http(s) 外部链接');
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('不支持的链接协议');
+  await shell.openExternal(parsed.toString());
+});
 
 ipcMain.handle('knowria:select-document-files', async (event): Promise<DesktopFilePickerResult> => {
   if (!isTrustedRendererRequest(event)) throw new Error('文件选择请求来源无效');
@@ -235,6 +253,27 @@ function createMainWindow(rendererUrl: string): void {
     },
   });
 
+  // 外部 http(s) 链接统一交给系统默认浏览器打开；MCP OAuth 的命名 about:blank 弹窗仍走内嵌窗口
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (url === 'about:blank' && frameName === 'knowria-mcp-oauth') {
+      return { action: 'allow' };
+    }
+    if (/^https?:\/\//iu.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    try {
+      if (new URL(url).origin !== new URL(rendererUrl).origin) {
+        event.preventDefault();
+        if (/^https?:\/\//iu.test(url)) void shell.openExternal(url);
+      }
+    } catch {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = undefined;
   });
@@ -318,9 +357,36 @@ async function startDesktopRuntime(): Promise<void> {
   process.env.KNOWRIA_STORAGE_ROOT = join(applicationDataRoot, 'files');
   process.env.KNOWRIA_UPLOAD_STAGING_ROOT = join(applicationDataRoot, 'staging', 'uploads');
   process.env.KNOWRIA_SERVER_HOST = '127.0.0.1';
-  await recordStartupStage('桌面数据目录配置完成');
 
   const isDevelopment = Boolean(process.env.ELECTRON_RENDERER_URL);
+  if (!isDevelopment) {
+    // 打包分发的应用没有固定 Apple 开发者签名时，系统钥匙串会因二进制指纹变化反复弹密码框甚至拒绝读取。
+    // 改用应用数据目录下的本地加密凭据文件（AES-256-GCM + 0600 权限），密钥仅存本机，不依赖钥匙串授权。
+    const masterKeyPath = join(applicationDataRoot, 'credentials-master.key');
+    await mkdir(applicationDataRoot, { recursive: true, mode: 0o700 });
+    let masterKey = '';
+    try {
+      masterKey = (await readFile(masterKeyPath, 'utf8')).trim();
+    } catch {
+      masterKey = '';
+    }
+    if (!masterKey) {
+      masterKey = randomBytes(32).toString('hex');
+      try {
+        await writeFile(masterKeyPath, masterKey, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      } catch {
+        // 并发或已存在时重新读取
+      }
+      masterKey = (await readFile(masterKeyPath, 'utf8')).trim();
+    }
+    await chmod(masterKeyPath, 0o600).catch(() => {});
+    if (!/^[a-f0-9]{64}$/iu.test(masterKey)) throw new Error('本机凭据主密钥文件损坏，无法读取已保存的密钥');
+    process.env.KNOWRIA_CREDENTIAL_BACKEND = 'file';
+    process.env.KNOWRIA_CREDENTIAL_STORE_PATH = join(applicationDataRoot, 'credentials.enc');
+    process.env.KNOWRIA_CREDENTIAL_ENCRYPTION_KEY = masterKey;
+  }
+  await recordStartupStage('桌面数据目录配置完成');
+
   configureAutomaticUpdates(isDevelopment);
   if (!Number.isInteger(desktopApiPort) || desktopApiPort < 1 || desktopApiPort > 65535) {
     throw new Error('KNOWRIA_DESKTOP_SERVER_PORT 必须是 1 到 65535 之间的整数');

@@ -6,6 +6,8 @@ import type { DesktopFilePickerResult, DesktopUpdateState } from '../shared/cont
 contextBridge.exposeInMainWorld('knowriaDesktop', {
   platform: process.platform,
   version: process.versions.electron,
+  selectStorageFolder: (): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke('knowria:select-storage-folder') as Promise<{ canceled: boolean; path?: string }>,
+  openExternal: (url: string): Promise<void> => ipcRenderer.invoke('knowria:open-external', url) as Promise<void>,
   selectDocumentFiles: (): Promise<DesktopFilePickerResult> => ipcRenderer.invoke('knowria:select-document-files') as Promise<DesktopFilePickerResult>,
   readSelectedDocumentFile: (fileId: string): Promise<Uint8Array> => ipcRenderer.invoke('knowria:read-selected-document-file', fileId) as Promise<Uint8Array>,
   showNotification: (title: string, body: string): Promise<void> => ipcRenderer.invoke('knowria:show-notification', title, body) as Promise<void>,

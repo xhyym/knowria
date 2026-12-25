@@ -16,7 +16,11 @@ export async function listConfiguredRemoteModels(input: unknown) {
   const settings = await readRuntimeSettings();
   const providerId = typeof source.providerId === 'string' ? source.providerId : settings.chat.providerId ?? 'openai-compatible';
   requireModelCapability(providerId, 'model-list');
-  const baseUrl = typeof source.baseUrl === 'string' ? source.baseUrl : settings.chat.baseUrl;
-  const apiKey = typeof source.apiKey === 'string' && source.apiKey.trim() ? source.apiKey.trim() : settings.chat.apiKey;
+  const baseUrl = typeof source.baseUrl === 'string' && source.baseUrl.trim() ? source.baseUrl.trim() : settings.chat.baseUrl;
+  if (!baseUrl.trim()) throw new Error('请先配置对话模型服务地址');
+  // 仅当目标地址与已保存对话端点一致时才允许复用凭据库中的密钥，避免向其他地址泄露凭据。
+  const normalizeBase = (value: string): string => value.trim().replace(/\/+$/, '');
+  const sameEndpoint = normalizeBase(baseUrl) === normalizeBase(settings.chat.baseUrl);
+  const apiKey = typeof source.apiKey === 'string' && source.apiKey.trim() ? source.apiKey.trim() : (sameEndpoint ? settings.chat.apiKey : '');
   return listRemoteModels(baseUrl, apiKey, providerId, { timeoutMs: settings.chat.requestTimeoutMs });
 }

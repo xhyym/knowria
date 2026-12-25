@@ -76,23 +76,23 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
     case 'overview':
       return (
         <>
-          <rect x="7.5" y="7.5" width="9" height="9" rx="2.4" fill={fg} />
-          <rect x="19.5" y="7.5" width="9" height="6" rx="2.2" fill={soft} />
-          <rect x="19.5" y="16" width="9" height="12.5" rx="2.4" fill={fg} fillOpacity="0.85" />
-          <rect x="7.5" y="19.5" width="9" height="9" rx="2.4" fill={soft} />
+          <rect x="7.5" y="7.5" width="9.2" height="9.2" rx="2.4" fill={fg} />
+          <rect x="19.2" y="7.5" width="9.3" height="6" rx="2.2" fill={soft} />
+          <rect x="19.2" y="16" width="9.3" height="12.5" rx="2.4" fill={fg} fillOpacity="0.85" />
+          <rect x="7.5" y="19.2" width="9.2" height="9.3" rx="2.4" fill={soft} />
         </>
       );
     case 'channels':
       return (
         <>
-          <path
-            d="M9 11.5C9 9.84 10.34 8.5 12 8.5H24C25.66 8.5 27 9.84 27 11.5V19.5C27 21.16 25.66 22.5 24 22.5H16.5L11.5 26.5V22.5H12C10.34 22.5 9 21.16 9 19.5V11.5Z"
-            fill={soft}
-          />
-          <rect x="11.5" y="11" width="13" height="9" rx="3" fill={fg} />
-          <circle cx="15.5" cy="15.5" r="1.4" fill="#FFFFFF" />
-          <circle cx="20.5" cy="15.5" r="1.4" fill="#FFFFFF" />
-          <path d="M18 8.5V6.5" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+          <rect x="8.5" y="11.5" width="19" height="15" rx="4.2" fill={fg} />
+          <rect x="5.5" y="15" width="3" height="8" rx="1.5" fill={soft} />
+          <rect x="27.5" y="15" width="3" height="8" rx="1.5" fill={soft} />
+          <path d="M18 11.5V8.5" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="18" cy="7.2" r="1.5" fill={soft} />
+          <circle cx="14" cy="18.2" r="1.7" fill="#FFFFFF" />
+          <circle cx="22" cy="18.2" r="1.7" fill="#FFFFFF" />
+          <path d="M14.5 22.5H21.5" stroke={soft} strokeWidth="1.8" strokeLinecap="round" />
         </>
       );
     case 'workspace':
@@ -128,19 +128,23 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
     case 'notes':
       return (
         <>
-          <rect x="9.5" y="7.5" width="17" height="21" rx="3.2" fill={soft} />
-          <path d="M13 13.5H23M13 18H23M13 22.5H19" stroke={fg} strokeWidth="2.1" strokeLinecap="round" />
-          <circle cx="23.5" cy="23.5" r="3.5" fill={fg} />
+          <path d="M12 8H24C25.66 8 27 9.34 27 11V25C27 26.66 25.66 28 24 28H12C10.34 28 9 26.66 9 25V11C9 9.34 10.34 8 12 8Z" fill={soft} />
+          <path d="M12.5 13H23.5M12.5 17.5H20" stroke={fg} strokeWidth="2" strokeLinecap="round" />
+          <g transform="rotate(45 21.5 23)">
+            <rect x="19.8" y="16" width="3.4" height="9.5" rx="0.8" fill={fg} />
+            <path d="M19.8 25.5L21.5 28L23.2 25.5Z" fill={fg} />
+          </g>
         </>
       );
     case 'storage':
       return (
         <>
-          <rect x="8.5" y="9" width="19" height="7.5" rx="2.6" fill={fg} />
-          <rect x="8.5" y="19.5" width="19" height="7.5" rx="2.6" fill={soft} />
-          <circle cx="23.5" cy="12.75" r="1.4" fill="#FFFFFF" />
-          <circle cx="23.5" cy="23.25" r="1.4" fill={fg} />
-          <path d="M12.5 12.75H18M12.5 23.25H18" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x="8" y="8.5" width="20" height="8" rx="2.6" fill={fg} />
+          <rect x="8" y="19.5" width="20" height="8" rx="2.6" fill={soft} />
+          <circle cx="23.5" cy="12.5" r="1.4" fill="#FFFFFF" />
+          <circle cx="23.5" cy="23.5" r="1.4" fill={fg} />
+          <path d="M12 12.5H18" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M12 23.5H18" stroke={fg} strokeWidth="1.8" strokeLinecap="round" />
         </>
       );
     case 'tasks':
@@ -167,11 +171,9 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
     case 'appearance':
       return (
         <>
-          <circle cx="18" cy="18" r="9.5" fill={soft} />
-          <path d="M18 8.5A9.5 9.5 0 0 1 27.5 18H18V8.5Z" fill={fg} />
-          <circle cx="14" cy="15" r="1.8" fill={fg} />
-          <circle cx="14.5" cy="21" r="1.6" fill="#FFFFFF" />
-          <circle cx="21" cy="21.5" r="1.8" fill={fg} />
+          <path d="M18 8A10 10 0 0 0 18 28V8Z" fill={fg} />
+          <path d="M18 8A10 10 0 0 1 18 28" stroke={fg} strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <path d="M18 11.5A6.5 6.5 0 0 1 18 24.5" stroke={soft} strokeWidth="1.5" fill="none" />
         </>
       );
     case 'chat-model':
@@ -244,9 +246,11 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
     case 'migrate':
       return (
         <>
-          <rect x="7.5" y="12.5" width="8.5" height="11" rx="2.4" fill={soft} />
-          <rect x="20" y="12.5" width="8.5" height="11" rx="2.4" fill={fg} />
-          <path d="M14 18H22M19.5 15.3L22.2 18L19.5 20.7" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="7" y="17" width="8" height="11" rx="2.4" fill={soft} />
+          <rect x="21" y="17" width="8" height="11" rx="2.4" fill={fg} />
+          <path d="M11 12.5C13 8.8 23 8.8 25 12.5" stroke={fg} strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          <path d="M22.2 9.6L25.5 13L22.2 15.4" stroke={fg} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d="M25 25.5C23 29 13 29 11 25.5" stroke={soft} strokeWidth="2" strokeLinecap="round" fill="none" opacity="0" />
         </>
       );
     case 'mascot':
@@ -261,10 +265,11 @@ function renderGlyph(kind: AdminIconKind, fg: string, soft: string) {
     case 'finance':
       return (
         <>
-          <rect x="8.5" y="19" width="4.5" height="8.5" rx="1.6" fill={soft} />
-          <rect x="15.75" y="14.5" width="4.5" height="13" rx="1.6" fill={fg} fillOpacity="0.82" />
-          <rect x="23" y="9.5" width="4.5" height="18" rx="1.6" fill={fg} />
-          <circle cx="11.5" cy="11.5" r="3" fill={fg} />
+          <rect x="8" y="19.5" width="4.5" height="8" rx="1.5" fill={soft} />
+          <rect x="15.75" y="15" width="4.5" height="12.5" rx="1.5" fill={fg} fillOpacity="0.75" />
+          <rect x="23.5" y="18" width="4.5" height="9.5" rx="1.5" fill={soft} />
+          <path d="M8.5 13.5L14.5 10L20 11.5L27 7" stroke={fg} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d="M23.5 7H27V10.5" stroke={fg} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" fill="none" />
         </>
       );
     case 'legal':
@@ -358,13 +363,13 @@ export function AdminMiniIcon({ kind, size = 18, className }: AdminIconProps) {
 /** 浅色 / 深色界面预览微型窗口插画（用于外观设置页） */
 export function ThemeModePreviewSvg({ mode }: { mode: 'light' | 'dark' }) {
   const isDark = mode === 'dark';
-  const frameBg = isDark ? '#191919' : '#FFFFFF';
-  const sidebarBg = isDark ? '#202020' : '#F7F7F5';
-  const border = isDark ? '#2F2F2F' : '#E6E5E0';
-  const lineStrong = isDark ? '#3F3F46' : '#D4D3CE';
-  const lineSoft = isDark ? '#2D2D30' : '#ECEBE7';
-  const accent = isDark ? '#6366F1' : '#4F46E5';
-  const accentSoft = isDark ? '#312E81' : '#E0E7FF';
+  const frameBg = isDark ? '#16161c' : '#f4f4f7';
+  const sidebarBg = isDark ? '#202028' : '#f7f7fa';
+  const border = isDark ? 'rgba(255,255,255,0.09)' : 'var(--border-line)';
+  const lineStrong = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(24,24,43,0.18)';
+  const lineSoft = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(24,24,43,0.07)';
+  const accent = 'var(--bg-accent)';
+  const accentSoft = 'var(--brand-soft)';
 
   return (
     <svg

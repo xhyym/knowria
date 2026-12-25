@@ -5,6 +5,7 @@ export interface SaveConversationTurnInput {
   threadId: string;
   title: string;
   knowledgeBaseId?: string | null;
+  knowledgeBaseIds?: string[];
   model: string;
   userContent: string;
   userAttachments: string[];

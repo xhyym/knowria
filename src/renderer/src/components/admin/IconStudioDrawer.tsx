@@ -17,6 +17,7 @@ import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { CustomSvgMarkup } from '../../lib/icon-registry';
+import { ModelSelect } from '../ui/ModelSelect';
 import { DRAWER_RIGHT_VARIANTS, MODAL_BACKDROP_VARIANTS } from '../../lib/motion';
 import type {
   GlobalModelSettings,
@@ -49,7 +50,7 @@ interface IconStudioDrawerProps {
   slotOptions: SlotBindingOption[];
   onClose: () => void;
   onSaved: (asset: IconAssetRecord) => void;
-  onNotify?: (message: string) => void;
+  onNotify?: (message: string, variant?: 'success' | 'error' | 'info') => void;
 }
 
 interface SelectableModelOption {
@@ -61,7 +62,7 @@ interface SelectableModelOption {
 }
 
 const STYLE_OPTIONS: Array<{ id: IconSvgStyle; label: string; desc: string }> = [
-  { id: 'feishu-flat', label: '飞书扁平双色', desc: '圆角浅底 + 干净几何主体' },
+  { id: 'feishu-flat', label: '现代扁平双色', desc: '圆角浅底 + 干净几何主体' },
   { id: 'apple-minimal', label: '苹果原生极简', desc: '圆润对称 + 精致层次' },
   { id: 'duotone-badge', label: '双色圆角徽章', desc: '柔色底板 + 半透明叠层' },
   { id: 'line-clean', label: '极简线性', desc: '无底板 + 1.8px 圆角描边' },
@@ -69,7 +70,7 @@ const STYLE_OPTIONS: Array<{ id: IconSvgStyle; label: string; desc: string }> = 
 
 const COLOR_SWATCHES: Array<{ label: string; value: string }> = [
   { label: '自动', value: '' },
-  { label: '飞书蓝', value: '#3370FF' },
+  { label: '品牌紫', value: '#5b4ce6' },
   { label: '玉石绿', value: '#00A870' },
   { label: '琥珀橙', value: '#F59E0B' },
   { label: '靛紫', value: '#6366F1' },
@@ -81,9 +82,9 @@ const COLOR_SWATCHES: Array<{ label: string; value: string }> = [
 const CATEGORY_OPTIONS: Array<{ id: IconAssetCategory; label: string }> = [
   { id: 'kb', label: '知识库图标' },
   { id: 'file_type', label: '文档类型' },
-  { id: 'mcp', label: 'MCP 品牌' },
-  { id: 'admin', label: '后台模块' },
-  { id: 'custom', label: '自定义资产' },
+  { id: 'mcp', label: '扩展品牌' },
+  { id: 'admin', label: '界面功能' },
+  { id: 'custom', label: '独立自定义' },
 ];
 
 const PROMPT_INSPIRATIONS = [
@@ -113,7 +114,7 @@ export function IconStudioDrawer({
   const [prompt, setPrompt] = useState('');
   const [refinement, setRefinement] = useState('');
   const [style, setStyle] = useState<IconSvgStyle>('feishu-flat');
-  const [primaryColor, setPrimaryColor] = useState('#3370FF');
+  const [primaryColor, setPrimaryColor] = useState('#5b4ce6');
   const [selectedModelKey, setSelectedModelKey] = useState('');
   const [lastModelUsed, setLastModelUsed] = useState<string | null>(null);
   const [showCodeEditor, setShowCodeEditor] = useState(false);
@@ -328,7 +329,7 @@ export function IconStudioDrawer({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      onNotify?.('复制失败，请手动选中代码复制');
+      onNotify?.('复制失败，请手动选中代码复制', 'error');
     }
   };
 
@@ -390,7 +391,7 @@ export function IconStudioDrawer({
           animate="animate"
           exit="exit"
           onClick={onClose}
-          className="fixed inset-0 z-[90] flex justify-end bg-black/30 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[2800] flex justify-end bg-black/30 backdrop-blur-[2px]"
         >
           <motion.div
             variants={DRAWER_RIGHT_VARIANTS}
@@ -412,10 +413,10 @@ export function IconStudioDrawer({
                       ? `编辑图标 · ${initial.editingAsset.name}`
                       : initial?.targetSlot
                         ? `替换系统图标 · ${initial.targetSlot.label}`
-                        : '新建 SVG 图标资产'}
+                        : '新建自定义图标'}
                   </h2>
                   <p className="text-micro text-muted">
-                    保存前自动执行安全白名单净化，支持全站热替换与知识库封面即选即用
+                    支持 AI 生成或直接上传 SVG，保存后自动过滤不安全代码
                   </p>
                 </div>
               </div>
@@ -480,27 +481,19 @@ export function IconStudioDrawer({
                         type="button"
                         disabled={loadingModels}
                         onClick={() => void handleRefreshModels()}
-                        className="inline-flex items-center gap-1 text-micro text-brand hover:underline disabled:opacity-50"
+                        className="inline-flex items-center gap-1 text-caption text-brand-fg hover:underline disabled:opacity-50"
                       >
                         <RefreshCw size={11} className={loadingModels ? 'animate-spin' : ''} />
                         <span>刷新可用模型</span>
                       </button>
                     </div>
-                    <select
+                    <ModelSelect
                       value={selectedModelKey}
-                      onChange={(e) => setSelectedModelKey(e.target.value)}
-                      className="h-9.5 w-full rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
-                    >
-                      {modelOptions.length === 0 ? (
-                        <option value="">尚未配置对话模型（请先前往「模型服务」配置）</option>
-                      ) : (
-                        modelOptions.map((opt) => (
-                          <option key={opt.key} value={opt.key}>
-                            {opt.label}
-                          </option>
-                        ))
-                      )}
-                    </select>
+                      options={modelOptions.map(opt => ({ value: opt.key, label: opt.label }))}
+                      onChange={setSelectedModelKey}
+                      placeholder={modelOptions.length === 0 ? '请先在「模型服务」中配置对话模型' : '选择生成模型'}
+                      ariaLabel="生成模型"
+                    />
                   </div>
 
                   {/* 视觉风格 + 主色板 */}
@@ -517,7 +510,7 @@ export function IconStudioDrawer({
                             className={cn(
                               'rounded-lg border px-2.5 py-1.5 text-left text-caption transition-colors',
                               style === opt.id
-                                ? 'border-brand bg-brand-soft font-medium text-brand'
+                                ? 'border-brand/45 bg-brand-soft font-medium text-brand-fg'
                                 : 'border-line bg-canvas text-secondary hover:text-ink',
                             )}
                           >
@@ -540,7 +533,7 @@ export function IconStudioDrawer({
                               className={cn(
                                 'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-micro transition-colors',
                                 active
-                                  ? 'border-brand bg-brand-soft font-medium text-brand'
+                                  ? 'border-brand/45 bg-brand-soft font-medium text-brand-fg'
                                   : 'border-line bg-canvas text-secondary hover:text-ink',
                               )}
                             >
@@ -570,7 +563,7 @@ export function IconStudioDrawer({
                       rows={3}
                       value={prompt}
                       onChange={(e) => setPrompt(e.target.value)}
-                      placeholder="例如：一枚飞书风格的圆角双色财务分析图标，浅蓝底板上有简洁的折线图和金币徽章"
+                      placeholder="例如：一枚圆角双色风格的财务分析图标，浅紫底板上有简洁的折线图和金币"
                       className="w-full resize-none rounded-xl border border-line bg-canvas p-3 text-body-sm text-ink outline-none placeholder:text-muted focus:border-brand"
                     />
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -580,7 +573,7 @@ export function IconStudioDrawer({
                           key={idea}
                           type="button"
                           onClick={() => setPrompt(idea)}
-                          className="rounded-md border border-line bg-canvas px-2 py-0.5 text-micro text-secondary transition-colors hover:border-brand/40 hover:text-brand"
+                          className="rounded-md border border-line bg-canvas px-2 py-0.5 text-caption text-secondary transition-colors hover:border-brand/40 hover:text-brand-fg"
                         >
                           {idea}
                         </button>
@@ -593,7 +586,7 @@ export function IconStudioDrawer({
                       type="button"
                       disabled={generating || modelOptions.length === 0}
                       onClick={() => void handleGenerate(false)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-label font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-50"
+                      className="mc-btn mc-btn-primary"
                     >
                       {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                       <span>{generating ? 'AI 正在绘制 SVG…' : svgContent ? '重新生成' : '立即生成 SVG'}</span>
@@ -621,7 +614,7 @@ export function IconStudioDrawer({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 text-caption font-medium text-ink hover:border-brand/40 hover:text-brand"
+                      className="mc-btn mc-btn-secondary mc-btn-sm"
                     >
                       <FileUp size={13.5} />
                       <span>选择 .svg 文件</span>
@@ -653,17 +646,17 @@ export function IconStudioDrawer({
                       <button
                         type="button"
                         onClick={() => setShowCodeEditor((v) => !v)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-micro text-secondary hover:text-ink"
+                        className="mc-btn mc-btn-secondary mc-btn-sm"
                       >
-                        <Code2 size={11.5} />
+                        <Code2 size={12} />
                         <span>{showCodeEditor ? '收起源码' : '查看/编辑源码'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleCopySvg()}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-2 text-micro text-secondary hover:text-ink"
+                        className="mc-btn mc-btn-secondary mc-btn-sm"
                       >
-                        {copied ? <Check size={11.5} className="text-emerald-600" /> : <Copy size={11.5} />}
+                        {copied ? <Check size={12} className="text-emerald-600" /> : <Copy size={11.5} />}
                         <span>{copied ? '已复制' : '复制 SVG'}</span>
                       </button>
                     </div>
@@ -701,14 +694,14 @@ export function IconStudioDrawer({
                             void handleGenerate(true);
                           }
                         }}
-                        placeholder="不满意？继续告诉 AI 怎么微调，如：把主体放大一点、换成更柔和的青绿色…"
-                        className="h-9 flex-1 rounded-lg border border-line bg-canvas px-3 text-caption text-ink outline-none placeholder:text-muted focus:border-brand"
+                        placeholder="不满意？继续告诉 AI 怎么微调，如：主体放大一点、换成青绿色…"
+                        className="h-9 flex-1 rounded-[10px] border border-line bg-canvas px-3 text-[13px] text-ink outline-none placeholder:text-muted focus:border-brand"
                       />
                       <button
                         type="button"
                         disabled={generating || !refinement.trim()}
                         onClick={() => void handleGenerate(true)}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-brand/30 bg-brand-soft px-3 text-caption font-medium text-brand transition-colors hover:bg-brand hover:text-white disabled:opacity-45"
+                        className="mc-btn mc-btn-primary shrink-0"
                       >
                         {generating ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
                         <span>继续微调</span>
@@ -730,69 +723,61 @@ export function IconStudioDrawer({
               {/* ===================== 入库信息与系统槽位热替换 ===================== */}
               <section className="space-y-3.5 rounded-2xl border border-line bg-surface p-4">
                 <div className="grid gap-3.5 sm:grid-cols-2">
-                  <label className="block space-y-1.5">
-                    <span className="text-caption font-medium text-secondary">图标名称</span>
+                  <div className="space-y-1.5">
+                    <span className="block text-caption font-medium text-secondary">图标名称</span>
                     <input
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="例如：财务知识库 / PDF 图标"
-                      className="h-9.5 w-full rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
+                      className="h-9 w-full rounded-[10px] border border-line bg-canvas px-3 text-[13px] text-ink outline-none focus:border-brand"
                     />
-                  </label>
+                  </div>
 
-                  <label className="block space-y-1.5">
-                    <span className="text-caption font-medium text-secondary">归属分类</span>
-                    <select
+                  <div className="space-y-1.5">
+                    <span className="block text-caption font-medium text-secondary">归属分类</span>
+                    <ModelSelect
                       value={category}
-                      onChange={(e) => {
-                        const next = e.target.value as IconAssetCategory;
+                      options={CATEGORY_OPTIONS.map(opt => ({ value: opt.id, label: opt.label }))}
+                      onChange={(val) => {
+                        const next = val as IconAssetCategory;
                         setCategory(next);
                         if (slotKey && !slotKey.startsWith(`${next === 'file_type' ? 'file' : next}:`)) {
                           setSlotKey('');
                         }
                       }}
-                      className="h-9.5 w-full rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
-                    >
-                      {CATEGORY_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      ariaLabel="归属分类"
+                    />
+                  </div>
                 </div>
 
-                <label className="block space-y-1.5">
+                <div className="block space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-caption font-medium text-secondary">热替换系统图标槽位（可选）</span>
-                    <span className="text-micro text-muted">留空则作为独立新图标入库</span>
+                    <span className="block text-caption font-medium text-secondary">替换内置图标（可选）</span>
+                    <span className="text-caption text-muted">不选则作为独立图标保存</span>
                   </div>
-                  <select
+                  <ModelSelect
                     value={slotKey}
-                    onChange={(e) => setSlotKey(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none focus:border-brand"
-                  >
-                    <option value="">不覆盖内置图标（作为独立图标保存，知识库封面可直接选用）</option>
-                    {filteredSlots.map((slot) => (
-                      <option key={slot.slotKey} value={slot.slotKey}>
-                        热替换：{slot.label}（{slot.slotKey}）
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={[
+                      { value: '', label: '不替换内置图标（作为独立图标保存，知识库封面可直接选用）' },
+                      ...filteredSlots.map(slot => ({ value: slot.slotKey, label: `替换内置「${slot.label}」` })),
+                    ]}
+                    onChange={setSlotKey}
+                    ariaLabel="替换内置图标"
+                  />
+                </div>
               </section>
             </div>
 
             {/* 抽屉底部操作栏 */}
             <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-6 py-3.5">
               <span className="text-micro text-muted">
-                {slotKey ? `保存后将立即全站热替换「${slotKey}」` : '保存后可在资源中心与知识库图标选择器中使用'}
+                {slotKey ? `保存后会立即替换「${slotOptions.find(s => s.slotKey === slotKey)?.label ?? ''}」的默认图标` : '保存后可在「我的图标」与知识库封面选择中使用'}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-9 rounded-lg border border-line bg-canvas px-3.5 text-label text-secondary hover:text-ink"
+                  className="mc-btn mc-btn-secondary"
                 >
                   取消
                 </button>
@@ -800,10 +785,10 @@ export function IconStudioDrawer({
                   type="button"
                   disabled={saving || !svgContent.trim() || !name.trim()}
                   onClick={() => void handleSave()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-label font-medium text-accent-fg transition-opacity hover:opacity-90 disabled:opacity-45"
+                  className="mc-btn mc-btn-primary"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
-                  <span>{slotKey ? '保存并全站生效' : '保存到资源中心'}</span>
+                  <span>{slotKey ? '保存并替换' : '保存图标'}</span>
                 </button>
               </div>
             </footer>

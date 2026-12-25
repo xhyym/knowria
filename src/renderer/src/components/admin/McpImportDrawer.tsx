@@ -19,7 +19,7 @@ interface McpImportDrawerProps {
   onClose: () => void;
   onEditSingle: (parsed: ParsedImportedMcpServer) => void;
   onImported: (created: McpServerRecord[]) => void;
-  onNotify?: (message: string) => void;
+  onNotify?: (message: string, variant?: 'success' | 'error' | 'info') => void;
 }
 
 const EXAMPLE_SNIPPETS: Array<{ label: string; text: string }> = [
@@ -105,7 +105,7 @@ export function McpImportDrawer({
           initial="hidden"
           animate="visible"
           exit="exit"
-          className="fixed inset-0 z-[90] flex justify-end bg-black/30 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[2800] flex justify-end bg-black/30 backdrop-blur-[2px]"
           onClick={onClose}
         >
           <motion.aside
@@ -212,9 +212,9 @@ export function McpImportDrawer({
                               className={cn(
                                 'shrink-0 rounded-md px-1.5 py-0.5 text-micro font-medium',
                                 item.authType === 'oauth'
-                                  ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                  ? 'bg-info-soft text-info'
                                   : item.authType === 'none'
-                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                    ? 'bg-success-soft text-success'
                                     : 'bg-hover text-secondary',
                               )}
                             >

@@ -54,7 +54,7 @@ async function initializeServerRuntime(): Promise<ServerRuntime> {
     const connection = createPostgresDatabase(config.databaseUrl);
     try {
       await migratePostgresDatabase(connection, resolve(process.cwd(), config.postgresMigrationsFolder));
-      await repositories.configurePostgresRepositories(connection.orm, config.initialSettings);
+      await repositories.configurePostgresRepositories(connection.orm);
       await repositories.settingsRepository.readGlobal();
       closeDatabase = connection.close;
     } catch (error) {
@@ -62,7 +62,14 @@ async function initializeServerRuntime(): Promise<ServerRuntime> {
       throw new Error('初始化 PostgreSQL 运行时失败', { cause: error });
     }
   } else {
-    await repositories.configureSqliteRepositories(config.initialSettings);
+    // 桌面打包版通过 KNOWRIA_CREDENTIAL_BACKEND=file 使用本地加密凭据文件，避免无签名应用访问系统钥匙串反复弹密码框。
+    if (process.env.KNOWRIA_CREDENTIAL_BACKEND === 'file') {
+      const { ensureLocalCredentialMasterKey, EncryptedFileCredentialStore } = await import('./credential-store.ts');
+      const credentialStore = await import('./credential-store.ts');
+      const masterKey = config.credentialEncryptionKey || ensureLocalCredentialMasterKey(`${config.credentialStorePath}.key`);
+      credentialStore.registerCredentialStore(new EncryptedFileCredentialStore(config.credentialStorePath, masterKey));
+    }
+    await repositories.configureSqliteRepositories();
     const sqlite = await import('./db.ts');
     runWithSyncDeviceId = (await import('./database/sqlite-sync-transactions.ts')).runWithSyncDeviceId;
     closeDatabase = async (): Promise<void> => {

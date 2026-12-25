@@ -234,8 +234,8 @@ export function ErrorInspectorPanel() {
                 >
                   {copiedId === '__all__' ? (
                     <>
-                      <Check size={12} strokeWidth={2.2} className="text-emerald-600 dark:text-emerald-400" />
-                      <span className="text-emerald-600 dark:text-emerald-400">已复制</span>
+                      <Check size={12} strokeWidth={2.2} className="text-success" />
+                      <span className="text-success">已复制</span>
                     </>
                   ) : (
                     <>
@@ -274,7 +274,7 @@ export function ErrorInspectorPanel() {
                   className={cn(
                     'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
                     sourceFilter === 'all'
-                      ? 'bg-brand text-white'
+                      ? 'bg-accent text-accent-fg'
                       : 'text-secondary hover:bg-hover hover:text-ink',
                   )}
                 >
@@ -290,7 +290,7 @@ export function ErrorInspectorPanel() {
                       className={cn(
                         'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
                         sourceFilter === src
-                          ? 'bg-brand text-white'
+                          ? 'bg-accent text-accent-fg'
                           : 'text-secondary hover:bg-hover hover:text-ink',
                       )}
                     >
@@ -324,7 +324,7 @@ export function ErrorInspectorPanel() {
                             : meta.label}
                         </span>
                         {entry.count > 1 && (
-                          <span className="inline-flex shrink-0 items-center rounded-md bg-rose-500/10 px-1.5 py-0.2 text-[10.5px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                          <span className="inline-flex shrink-0 items-center rounded-md bg-danger-soft px-1.5 py-0.2 text-[10.5px] font-semibold tabular-nums text-danger">
                             ×{entry.count}
                           </span>
                         )}
@@ -345,7 +345,7 @@ export function ErrorInspectorPanel() {
                           aria-label="复制此条报错"
                         >
                           {copiedId === entry.id ? (
-                            <Check size={12} strokeWidth={2.2} className="text-emerald-600 dark:text-emerald-400" />
+                            <Check size={12} strokeWidth={2.2} className="text-success" />
                           ) : (
                             <Copy size={12} strokeWidth={1.8} />
                           )}

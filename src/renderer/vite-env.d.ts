@@ -7,6 +7,8 @@ declare global {
     knowriaDesktop?: {
       platform: 'darwin' | 'win32' | 'linux';
       version: string;
+      selectStorageFolder?: () => Promise<{ canceled: boolean; path?: string }>;
+      openExternal?: (url: string) => Promise<void>;
       selectDocumentFiles?: () => Promise<DesktopFilePickerResult>;
       readSelectedDocumentFile?: (fileId: string) => Promise<Uint8Array>;
       showNotification?: (title: string, body: string) => Promise<void>;

@@ -55,14 +55,24 @@ module.exports = {
   asar: true,
   // N-API 原生模块已按目标平台准备，跨平台打包时不能让宿主机重建覆盖目标模块。
   npmRebuild: false,
+  // afterPack 在 DMG/ZIP 打包之前运行；identity:null 禁止 electron-builder 自动挑选本机其它证书导致签名指纹漂移
+  afterPack: './scripts/after-pack.cjs',
   ...(singleRequestedPlatform === 'darwin' ? { mac: {
     category: 'public.app-category.productivity',
     target: ['dmg', 'zip'],
     icon: 'assets/brand/generated/knowria-app-icon.icns',
-    ...(macIdentity ? { identity: macIdentity } : {}),
-    hardenedRuntime: Boolean(macIdentity),
-    gatekeeperAssess: false,
-    notarize: Boolean(macIdentity),
+    identity: macIdentity || null,
+    ...(macIdentity ? { hardenedRuntime: true, gatekeeperAssess: false, notarize: true } : { hardenedRuntime: false, gatekeeperAssess: false, notarize: false }),
+  } } : {}),
+  ...(singleRequestedPlatform === 'darwin' ? { dmg: {
+    // 有开发者证书时不附带放行脚本；无证书分发时随 DMG 提供一键放行脚本，普通用户双击即可打开
+    ...(macIdentity ? {} : {
+      contents: [
+        { x: 130, y: 220 },
+        { x: 410, y: 220, type: 'link', path: '/Applications' },
+        { x: 270, y: 370, type: 'file', name: '首次打开Knowria双击我.command', path: 'assets/brand/generated/首次打开Knowria双击我.command' },
+      ],
+    }),
   } } : {}),
   ...(singleRequestedPlatform === 'win32' ? { win: {
     target: ['nsis'],

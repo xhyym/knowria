@@ -1,3 +1,4 @@
+import { createDefaultKnowledgeBaseRagConfig, createDefaultModelSettings } from './models/default-settings.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -75,10 +76,10 @@ CREATE INDEX IF NOT EXISTS idx_harness_tool_approvals_run ON harness_tool_approv
 CREATE TABLE IF NOT EXISTS source_migration_events (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, document_id TEXT NOT NULL, outcome TEXT NOT NULL, details TEXT, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_source_migration_events_task ON source_migration_events(task_id,created_at);
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(chunk_id UNINDEXED, knowledge_base_id UNINDEXED, content, tokenize='unicode61');
-CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_by TEXT NOT NULL, title TEXT NOT NULL, knowledge_base_id TEXT, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_by TEXT NOT NULL, title TEXT NOT NULL, knowledge_base_id TEXT, knowledge_base_ids_json TEXT, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_threads_updated ON threads(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON threads(workspace_id,updated_at DESC,id DESC);
-CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT, citations_json TEXT, citation_validation_json TEXT, knowledge_base_id TEXT, knowledge_base_name TEXT, model TEXT, attachments_json TEXT, created_at TEXT NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT, citations_json TEXT, citation_validation_json TEXT, knowledge_base_id TEXT, knowledge_base_name TEXT, knowledge_base_ids_json TEXT, model TEXT, attachments_json TEXT, created_at TEXT NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_by TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, source_thread_id TEXT, linked_knowledge_base_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_notes_workspace_updated ON notes(workspace_id,updated_at);
 CREATE INDEX IF NOT EXISTS idx_documents_kb ON documents(knowledge_base_id, created_at DESC);
@@ -134,6 +135,9 @@ const documentChunkColumns = database.prepare('PRAGMA table_info(document_chunks
 if (!documentChunkColumns.some(column => column.name === 'enabled')) database.exec('ALTER TABLE document_chunks ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1');
 const messageColumns = database.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
 if (!messageColumns.some(column => column.name === 'citation_validation_json')) database.exec('ALTER TABLE messages ADD COLUMN citation_validation_json TEXT');
+if (!messageColumns.some(column => column.name === 'knowledge_base_ids_json')) database.exec('ALTER TABLE messages ADD COLUMN knowledge_base_ids_json TEXT');
+const threadColumns = database.prepare('PRAGMA table_info(threads)').all() as Array<{ name: string }>;
+if (!threadColumns.some(column => column.name === 'knowledge_base_ids_json')) database.exec('ALTER TABLE threads ADD COLUMN knowledge_base_ids_json TEXT');
 const storageObjectColumns = database.prepare('PRAGMA table_info(storage_objects)').all() as Array<{ name: string }>;
 if (!storageObjectColumns.some(column => column.name === 'status')) database.exec("ALTER TABLE storage_objects ADD COLUMN status TEXT NOT NULL DEFAULT 'ready'");
 if (!storageObjectColumns.some(column => column.name === 'last_error')) database.exec('ALTER TABLE storage_objects ADD COLUMN last_error TEXT');
@@ -146,11 +150,8 @@ if (!harnessRunColumns.some(column => column.name === 'created_by')) database.ex
 if (!harnessRunColumns.some(column => column.name === 'retry_context_json')) database.exec("ALTER TABLE harness_runs ADD COLUMN retry_context_json TEXT NOT NULL DEFAULT '{}'");
 if (!harnessRunColumns.some(column => column.name === 'checkpoint_json')) database.exec('ALTER TABLE harness_runs ADD COLUMN checkpoint_json TEXT');
 
-const DEFAULT_RAG: KnowledgeBaseRagConfig = {
-  useGlobalEmbedding: true, embedding: envConfig.initialSettings.embedding,
-  useGlobalReranker: true, reranker: envConfig.initialSettings.reranker,
-  chunkSize: 900, chunkOverlap: 120, topK: 6, scoreThreshold: 0, retrievalMode: 'hybrid',
-};
+const DEFAULT_RAG: KnowledgeBaseRagConfig = createDefaultKnowledgeBaseRagConfig();
+const DEFAULT_SETTINGS_FALLBACK: GlobalModelSettings = createDefaultModelSettings();
 const now = (): string => new Date().toISOString();
 const syncSnapshotReader = configureSqliteSyncSnapshotReader(database, DEFAULT_RAG);
 const knowledgeBaseSyncData = syncSnapshotReader.knowledgeBaseSyncData;
@@ -720,11 +721,14 @@ function mapUser(row: Record<string, unknown>): UserRecord {
   return { id: text(row, 'id'), displayName: text(row, 'display_name'), status: text(row, 'status') as UserStatus, createdAt: text(row, 'created_at') };
 }
 
+// 历史纯文本/网页/笔记正文若遗留于 raw_content 且 parsed_content 为空，幂等迁移到 parsed_content，避免挂载存储对象后正文丢失。
+database.exec(`UPDATE documents SET parsed_content = raw_content, raw_content = '' WHERE (parsed_content IS NULL OR parsed_content = '') AND raw_content IS NOT NULL AND raw_content <> ''`);
+
 initializeSyncBaseline();
 initializeKnowledgeBasePermissionSyncBaseline();
 
 if (!database.prepare("SELECT 1 FROM app_settings WHERE key = 'global_settings'").get()) {
-  setGlobalSettings(envConfig.initialSettings);
+  setGlobalSettings(createDefaultModelSettings());
 }
 if (!database.prepare('SELECT 1 FROM storage_providers LIMIT 1').get()) {
   const providerId = 'local-default';
@@ -748,7 +752,7 @@ function migrateInlineCredentialsToKeyring(): void {
   if (database.prepare("SELECT 1 FROM app_settings WHERE key='credential_storage_migration'").get()) return;
   const settingsRow = database.prepare("SELECT value_json FROM app_settings WHERE key='global_settings'").get() as { value_json: string } | undefined;
   if (settingsRow) {
-    const settings = parseJson<GlobalModelSettings>(settingsRow.value_json, envConfig.initialSettings);
+    const settings = parseJson<GlobalModelSettings>(settingsRow.value_json, DEFAULT_SETTINGS_FALLBACK);
     let changed = false;
     for (const kind of ['chat', 'embedding', 'reranker'] as const) {
       if (settings[kind].apiKey) {
@@ -813,7 +817,7 @@ migrateInlineCredentialsToKeyring();
 
 export function getGlobalSettings(): GlobalModelSettings {
   const row = database.prepare("SELECT value_json FROM app_settings WHERE key = 'global_settings'").get();
-  const settings = parseJson(row?.value_json, envConfig.initialSettings);
+  const settings = parseJson(row?.value_json, DEFAULT_SETTINGS_FALLBACK);
   for (const kind of ['chat', 'embedding', 'reranker'] as const) {
     const key = `global.${kind}`;
     const stored = getCredential(key);

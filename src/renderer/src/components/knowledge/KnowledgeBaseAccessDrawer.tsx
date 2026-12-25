@@ -1,6 +1,7 @@
 import { Check, Copy, Link2, Loader2, Shield, UsersRound, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { MessagePlugin } from 'tdesign-react';
+import { notifyError } from '../../lib/notify';
 import { api } from '../../lib/api';
 import type { KnowledgeBase, KnowledgeBasePermission, KnowledgeBasePermissionRecord, KnowledgeBaseShareLinkRecord, WorkspaceMemberRecord } from '../../types/workspace';
 
@@ -63,7 +64,7 @@ export function KnowledgeBaseAccessDrawer({
         setPermissions(knowledgeBasePermissions);
         setShareLinks(links);
       } catch (error) {
-        if (!cancelled) MessagePlugin.error(error instanceof Error ? error.message : '读取知识库权限失败');
+        if (!cancelled) notifyError(error instanceof Error ? error.message : '读取知识库权限失败', error);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -84,7 +85,7 @@ export function KnowledgeBaseAccessDrawer({
       }
       MessagePlugin.success('成员权限已保存');
     } catch (error) {
-      MessagePlugin.error(error instanceof Error ? error.message : '保存成员权限失败');
+      notifyError(error instanceof Error ? error.message : '保存成员权限失败', error);
     } finally {
       setSavingUserId(null);
     }
@@ -98,7 +99,7 @@ export function KnowledgeBaseAccessDrawer({
       setVisibleToken({ linkId: created.link.id, value: created.token });
       MessagePlugin.success('只读问答链接已生成');
     } catch (error) {
-      MessagePlugin.error(error instanceof Error ? error.message : '生成分享链接失败');
+      notifyError(error instanceof Error ? error.message : '生成分享链接失败', error);
     } finally {
       setCreatingShare(false);
     }
@@ -110,7 +111,7 @@ export function KnowledgeBaseAccessDrawer({
       await navigator.clipboard.writeText(shareUrl);
       MessagePlugin.success('分享链接已复制');
     } catch {
-      MessagePlugin.error('复制失败，请手动选择链接文本');
+      notifyError('复制失败，请手动选择链接文本', undefined);
     }
   };
 
@@ -121,7 +122,7 @@ export function KnowledgeBaseAccessDrawer({
       if (visibleToken?.linkId === link.id) setVisibleToken(null);
       MessagePlugin.success('分享链接已撤销');
     } catch (error) {
-      MessagePlugin.error(error instanceof Error ? error.message : '撤销分享链接失败');
+      notifyError(error instanceof Error ? error.message : '撤销分享链接失败', error);
     }
   };
 

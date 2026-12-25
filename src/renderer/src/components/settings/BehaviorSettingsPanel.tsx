@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Loader2 } from 'lucide-react';
+import { Switch } from 'tdesign-react';
+import { ModelSelect } from '../ui/ModelSelect';
+import {
+  DEFAULT_AGENT_BEHAVIOR_SETTINGS,
+  type AgentBehaviorSettings,
+  type ExternalMcpConfirmationPolicy,
+} from '../../../../shared/contracts';
+import { api } from '../../lib/api';
+import { cn } from '../../lib/cn';
+
+interface ToggleRowProps {
+  title: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+function ToggleRow({ title, description, checked, disabled, onChange }: ToggleRowProps) {
+  return (
+    <div className={cn('flex items-start justify-between gap-6 py-4 first:pt-1 last:pb-1', disabled && 'opacity-60')}>
+      <div className="min-w-0 flex-1">
+        <div className="text-body font-medium text-ink">{title}</div>
+        <p className="mt-1.5 text-body-sm leading-relaxed text-muted">{description}</p>
+      </div>
+      <div className="shrink-0 pt-0.5">
+        <Switch
+          value={checked}
+          disabled={disabled}
+          onChange={(value) => onChange(Boolean(value))}
+          aria-label={title}
+          label={['', '']}
+        />
+      </div>
+    </div>
+  );
+}
+
+const EXTERNAL_MCP_POLICY_OPTIONS: Array<{ value: ExternalMcpConfirmationPolicy; label: string }> = [
+  { value: 'read_only_auto', label: '只读自动执行（推荐）' },
+  { value: 'confirm_all', label: '全部工具均需确认' },
+  { value: 'auto_all', label: '完全信任自动执行' },
+];
+
+export function BehaviorSettingsPanel() {
+  const [settings, setSettings] = useState<AgentBehaviorSettings>(DEFAULT_AGENT_BEHAVIOR_SETTINGS);
+  const [languageDraft, setLanguageDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const saveTimerRef = useRef<number | null>(null);
+  const latestRef = useRef<AgentBehaviorSettings>(DEFAULT_AGENT_BEHAVIOR_SETTINGS);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.getAgentBehaviorSettings({ silent: true })
+      .then((res) => {
+        if (cancelled) return;
+        setSettings(res);
+        latestRef.current = res;
+        setLanguageDraft(res.replyLanguage);
+      })
+      .catch(() => {
+        if (!cancelled) setSaveState('error');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    };
+  }, []);
+
+  const persist = useCallback(async (next: AgentBehaviorSettings) => {
+    latestRef.current = next;
+    setSettings(next);
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    setSaveState('saving');
+    try {
+      const saved = await api.saveAgentBehaviorSettings(next, { silent: true });
+      latestRef.current = saved;
+      setSettings(saved);
+      setSaveState('saved');
+      saveTimerRef.current = window.setTimeout(() => {
+        setSaveState((s) => (s === 'saved' ? 'idle' : s));
+      }, 2200);
+    } catch (error) {
+      setSaveState('error');
+      throw error;
+    }
+  }, []);
+
+  const updateField = <K extends keyof AgentBehaviorSettings>(key: K, value: AgentBehaviorSettings[K]) => {
+    void persist({ ...latestRef.current, [key]: value });
+  };
+
+  const commitLanguage = () => {
+    const clean = languageDraft.trim();
+    if (clean === latestRef.current.replyLanguage) return;
+    updateField('replyLanguage', clean);
+  };
+
+  if (loading) {
+    return (
+      <div className="flex flex-1 items-center justify-center gap-2 py-20 text-body-sm text-muted">
+        <Loader2 size={16} className="animate-spin" />
+        <span>正在读取行为偏好…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div className="mx-auto w-full max-w-[760px] space-y-4">
+        <div className="flex items-center justify-between gap-3 pb-1">
+          <p className="text-body-sm text-secondary">
+            调整 AI 助手对话、溯源与工具调用的行为方式。修改后立即保存，对下一轮新提问生效。
+          </p>
+          <div className="shrink-0">
+            {saveState === 'saving' && (
+              <span className="inline-flex items-center gap-1 text-label text-muted">
+                <Loader2 size={12} className="animate-spin" />
+                保存中…
+              </span>
+            )}
+            {saveState === 'saved' && (
+              <span className="inline-flex items-center gap-1 text-label font-medium text-success">
+                <Check size={13} />
+                已自动保存
+              </span>
+            )}
+            {saveState === 'error' && (
+              <span className="text-label font-medium text-danger">保存失败，请重试</span>
+            )}
+          </div>
+        </div>
+
+        {/* 组 1：回答风格与上下文 */}
+        <section className="rounded-2xl border border-line bg-surface px-5 py-4 divide-y divide-line/70">
+          <ToggleRow
+            title="显示思考过程"
+            description="开启后模型在回答前进行深度思考，并在消息流中展示思考折叠卡；关闭后跳过深度思考直接作答，响应更快。"
+            checked={settings.showReasoning}
+            onChange={(v) => updateField('showReasoning', v)}
+          />
+
+          <ToggleRow
+            title="完整对话上下文"
+            description="开启时携带最近 20 条历史消息，适合连续追问与跨轮引用；关闭时精简为最近 6 条，减少长对话的 token 消耗。"
+            checked={settings.fullConversationContext}
+            onChange={(v) => updateField('fullConversationContext', v)}
+          />
+
+          <ToggleRow
+            title="工具调用预算提醒"
+            description="向模型说明本轮工具调用软预算，并在每次工具执行后附带已用次数提醒。仅作提醒，不会硬截断执行。"
+            checked={settings.toolBudgetReminder}
+            onChange={(v) => updateField('toolBudgetReminder', v)}
+          />
+
+          <div className="py-4 last:pb-1">
+            <div className="flex items-start justify-between gap-6">
+              <div className="min-w-0 flex-1">
+                <div className="text-body font-medium text-ink">回复语言</div>
+                <p className="mt-1.5 text-body-sm leading-relaxed text-muted">
+                  Agent 优先使用这个语言回复。留空时自动跟随你的提问语言。
+                </p>
+              </div>
+              <input
+                value={languageDraft}
+                onChange={(e) => setLanguageDraft(e.target.value)}
+                onBlur={commitLanguage}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+                placeholder="例如：简体中文、English、日本語"
+                maxLength={40}
+                aria-label="回复语言"
+                className="h-9 w-56 shrink-0 rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-brand"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 组 2：知识溯源与检索 */}
+        <section className="rounded-2xl border border-line bg-surface px-5 py-4 divide-y divide-line/70">
+          <ToggleRow
+            title="默认严格依据资料回答"
+            description="即使未手动打开输入框的「仅知识库」，挂载知识库时也要求优先引用资料证据，资料未提及的内容明确说明，不主动用通用常识补全。"
+            checked={settings.strictKnowledgeGrounding}
+            onChange={(v) => updateField('strictKnowledgeGrounding', v)}
+          />
+
+          <ToggleRow
+            title="引用编号核验"
+            description="回答完成后自动检查 [1]、[2] 等引用编号是否对应真实检索到的原文片段，并在溯源详情中记录核验结果。"
+            checked={settings.citationValidation}
+            onChange={(v) => updateField('citationValidation', v)}
+          />
+
+          <ToggleRow
+            title="主动补充检索"
+            description="允许模型在首轮资料不足时主动调用「检索知识库」工具继续查证。关闭后只根据首轮检索资料作答，减少工具调用轮次、响应更快。"
+            checked={settings.proactiveRetrieval}
+            onChange={(v) => updateField('proactiveRetrieval', v)}
+          />
+        </section>
+
+        {/* 组 3：外部工具交互 */}
+        <section className="rounded-2xl border border-line bg-surface px-5 py-4">
+          <div className="flex items-start justify-between gap-6">
+            <div className="min-w-0 flex-1">
+              <div className="text-body font-medium text-ink">外部扩展（MCP）确认策略</div>
+              <p className="mt-1.5 text-body-sm leading-relaxed text-muted">
+                控制外部 MCP 工具（如 Notion、连接与扩展中的服务）执行前是否需要你手动确认。「只读自动执行」下搜索、查询、读取会直接运行，仅写入操作弹确认卡片。
+              </p>
+            </div>
+            <div className="w-52 shrink-0 pt-0.5">
+              <ModelSelect
+                value={settings.externalMcpConfirmation}
+                options={EXTERNAL_MCP_POLICY_OPTIONS}
+                onChange={(val) => updateField('externalMcpConfirmation', val as ExternalMcpConfirmationPolicy)}
+                ariaLabel="外部扩展（MCP）确认策略"
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

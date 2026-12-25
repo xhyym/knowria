@@ -10,7 +10,6 @@ interface HeaderBarProps {
   title: string;
   subtitle?: string;
   isQuietEmptyChat?: boolean;
-  isAdminMode?: boolean;
   citationCount?: number;
   activeTaskCount?: number;
   isCitationOpen?: boolean;
@@ -29,7 +28,6 @@ export function HeaderBar({
   title,
   subtitle,
   isQuietEmptyChat = false,
-  isAdminMode = false,
   citationCount = 0,
   activeTaskCount = 0,
   isCitationOpen = false,
@@ -39,11 +37,69 @@ export function HeaderBar({
   onOpenSidebar,
   onNewChat,
 }: HeaderBarProps) {
+  const hasStatusBadge = activeTaskCount > 0 || citationCount > 0 || !serverOnline;
+
+  // 空态首页没有标题与右侧工具按钮时：桌面端直接去掉这条 52px 空栏，让画布内容上移顶满；
+  // 窄屏仍需保留抽屉菜单按钮，或有任务/断网状态时提供紧凑入口（绝对定位悬浮，不占用文档流高度）。
+  if (isQuietEmptyChat) {
+    return (
+      <>
+        {/* 窄屏：仅在有需要时显示极薄抽屉展开条 */}
+        <div className="flex h-12 shrink-0 items-center justify-between px-4 md:hidden">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onOpenSidebar}
+              aria-label="展开侧边栏"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-secondary hover:bg-hover hover:text-ink"
+            >
+              <PanelLeftOpen size={18} />
+            </button>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={onNewChat}
+                aria-label="开启新对话"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-secondary hover:bg-hover hover:text-ink"
+              >
+                <Plus size={18} />
+              </button>
+            )}
+          </div>
+          {hasStatusBadge && (
+            <button
+              type="button"
+              onClick={activeTaskCount > 0 ? onOpenTasks : onOpenCommandPalette}
+              className="mc-btn mc-btn-secondary mc-btn-sm"
+            >
+              <ListTodo size={12} />
+              <span>{activeTaskCount > 0 ? `任务 ${activeTaskCount}` : !serverOnline ? '服务未连接' : '快速跳转'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* 桌面端：不占高度，仅在有活动任务或未连接状态时在右上角悬浮一个轻量小胶囊 */}
+        {hasStatusBadge && (
+          <div className="no-drag absolute top-3 right-4 z-20 hidden items-center gap-2 md:flex">
+            {activeTaskCount > 0 && onOpenTasks && (
+              <button type="button" onClick={onOpenTasks} className="mc-btn mc-btn-secondary mc-btn-sm shadow-sm">
+                <ListTodo size={12} />
+                <span>后台任务 {activeTaskCount}</span>
+              </button>
+            )}
+            {!serverOnline && (
+              <span className="rounded-full bg-warning-soft px-2.5 py-1 text-caption text-warning">本地服务未连接</span>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <header
       className={cn(
         'drag-region flex h-[52px] shrink-0 items-center justify-between bg-canvas/90 px-6 backdrop-blur-md transition-colors',
-        !isQuietEmptyChat && 'border-b border-line/80',
         isMacDesktop && !isSidebarOpen && 'pl-[82px] md:pl-6',
       )}
     >
@@ -60,7 +116,7 @@ export function HeaderBar({
                 icon={<PanelLeftOpen size={17} strokeWidth={1.75} className="text-secondary" />}
               />
             </Tooltip>
-            {canWrite && !isAdminMode && (
+            {canWrite && (
               <Tooltip content="开启新对话">
                 <Button
                   variant="text"
@@ -117,7 +173,7 @@ export function HeaderBar({
           </Button>
         )}
 
-        {!isSidebarOpen && !isAdminMode && onOpenCommandPalette && (
+        {!isSidebarOpen && onOpenCommandPalette && (
           <Tooltip content="快速跳转 (⌘K)">
             <Button
               variant="text"

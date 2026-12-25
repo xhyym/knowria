@@ -34,6 +34,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Dialog, Drawer, Dropdown, MessagePlugin, Select, Switch } from 'tdesign-react';
+import { notifyError } from '../../lib/notify';
 import type { DropdownOption } from 'tdesign-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
@@ -619,7 +620,7 @@ export function KnowledgeBaseView({
       variant ??
       (/失败|错误|无权|无法|超时|无效|异常|未配置/u.test(msg) ? 'error' : 'success');
     if (inferredVariant === 'error') {
-      void MessagePlugin.error({ content: msg, duration: 5000, closeBtn: true });
+      notifyError(msg);
     } else if (inferredVariant === 'info') {
       void MessagePlugin.info({ content: msg, duration: 3000 });
     } else {
@@ -788,8 +789,8 @@ export function KnowledgeBaseView({
     if (!canManageWorkspace) return;
     const confirmed = await confirmAction({
       title: `删除知识库「${kb.name}」？`,
-      description: '删除后该知识库及其全部资料、切片和插图都无法恢复。',
-      confirmText: '确认删除',
+      description: '知识库里的所有资料和索引都会删除，无法找回。存储位置里的其他文件不受影响。',
+      confirmText: '删除知识库',
       danger: true,
     });
     if (!confirmed) return;
@@ -1403,9 +1404,9 @@ export function KnowledgeBaseView({
     if (!canWrite || !activeKb) return;
     const targetDoc = documents.find((item) => item.id === docId);
     const confirmed = await confirmAction({
-      title: targetDoc ? `删除「${targetDoc.title}」？` : '删除这份资料？',
-      description: '删除后该资料、原件、切片及关联画廊插图将无法恢复。',
-      confirmText: '确认删除',
+      title: targetDoc ? `删除资料「${targetDoc.title}」？` : '删除这份资料？',
+      description: '文件原件和已生成的检索索引会一起删除，无法找回。',
+      confirmText: '删除',
       danger: true,
     });
     if (!confirmed) return;
@@ -1451,8 +1452,8 @@ export function KnowledgeBaseView({
     if (!activeKb || !canWrite || selectedDocumentIds.size === 0 || isBatchDeletingDocuments) return;
     const selectedIds = [...selectedDocumentIds];
     const confirmed = await confirmAction({
-      title: `批量删除 ${selectedIds.length} 份资料？`,
-      description: '删除后所选资料、原件、切片及关联画廊插图将无法恢复。',
+      title: `删除选中的 ${selectedIds.length} 份资料？`,
+      description: '这些资料的原件和检索索引会一起删除，无法找回。',
       confirmText: `删除 ${selectedIds.length} 份`,
       danger: true,
     });
@@ -2384,9 +2385,9 @@ export function KnowledgeBaseView({
             </div>
           </div>
 
-          {/* 行 2：三视图 Tab（全部资料 / 图片画廊 / 知识导图） + 轻量搜索 */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1">
+          {/* 行 2：三视图 Tab（下划线主导航） + 右侧搜索/筛选 */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-5">
               {(
                 [
                   { id: 'list', label: '全部资料', icon: List, count: activeKb.documentCount },
@@ -2404,70 +2405,33 @@ export function KnowledgeBaseView({
                     type="button"
                     onClick={() => setDocViewMode(id)}
                     className={cn(
-                      'relative inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-body-sm transition-colors',
+                      'relative inline-flex h-9 items-center gap-1.5 text-body font-medium transition-colors',
                       active
-                        ? 'font-medium text-ink'
-                        : 'text-secondary hover:bg-hover hover:text-ink',
+                        ? 'text-brand'
+                        : 'text-secondary hover:text-ink',
                     )}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="kb-doc-view-tab-pill"
-                        transition={NAV_PILL_SPRING}
-                        className="absolute inset-0 rounded-lg bg-active"
-                      />
-                    )}
                     {showSpin ? (
-                      <Loader2 size={14} className="relative z-10 animate-spin text-ink" />
+                      <Loader2 size={15} className="animate-spin" />
                     ) : (
-                      <Icon size={14.5} strokeWidth={1.75} className="relative z-10" />
+                      <Icon size={15} strokeWidth={1.75} />
                     )}
-                    <span className="relative z-10">{label}</span>
+                    <span>{label}</span>
                     {count !== undefined && count > 0 && (
-                      <span className="relative z-10 rounded-full bg-subtle px-1.5 py-0.2 text-caption tabular-nums text-muted">
+                      <span className={cn('rounded-full px-1.5 py-0.2 text-caption tabular-nums', active ? 'bg-brand-soft text-brand' : 'bg-subtle text-muted')}>
                         {count}
                       </span>
+                    )}
+                    {active && (
+                      <motion.span
+                        layoutId="kb-doc-view-underline"
+                        transition={NAV_PILL_SPRING}
+                        className="absolute right-0 -bottom-0.5 left-0 h-0.5 rounded-full bg-brand"
+                      />
                     )}
                   </button>
                 );
               })}
-
-              {/* 仅在「全部资料」视图且有文档时展示轻量分类筛选 */}
-              {docViewMode === 'list' && documentsTotalCount > 0 && (
-                <div className="ml-2 hidden items-center gap-1 border-l border-line pl-3 md:flex">
-                  {(
-                    [
-                      { id: 'all', label: '全部', icon: Layers },
-                      { id: 'document', label: '文档', icon: FileText },
-                      { id: 'image', label: '图片', icon: ImageIcon },
-                      { id: 'media', label: '音视频', icon: Music },
-                      { id: 'web_note', label: '网页/笔记', icon: Globe },
-                    ] as const
-                  ).map((item) => {
-                    const CategoryIcon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setCategoryFilter(item.id);
-                          setDocumentPage(0);
-                          setSelectedDocumentIds(new Set());
-                        }}
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-label transition-colors',
-                          categoryFilter === item.id
-                            ? 'bg-subtle font-medium text-ink'
-                            : 'text-muted hover:text-ink',
-                        )}
-                      >
-                        <CategoryIcon size={12} strokeWidth={1.75} />
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
 
             {docViewMode === 'list' && (
@@ -2556,6 +2520,43 @@ export function KnowledgeBaseView({
               </div>
             )}
           </div>
+
+          {docViewMode === 'list' && documentsTotalCount > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: '全部', icon: Layers },
+                  { id: 'document', label: '文档', icon: FileText },
+                  { id: 'image', label: '图片', icon: ImageIcon },
+                  { id: 'media', label: '音视频', icon: Music },
+                  { id: 'web_note', label: '网页/笔记', icon: Globe },
+                ] as const
+              ).map((item) => {
+                const CategoryIcon = item.icon;
+                const active = categoryFilter === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setCategoryFilter(item.id);
+                      setDocumentPage(0);
+                      setSelectedDocumentIds(new Set());
+                    }}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-label transition-colors',
+                      active
+                        ? 'bg-brand-soft font-medium text-brand'
+                        : 'text-secondary hover:bg-hover hover:text-ink',
+                    )}
+                  >
+                    <CategoryIcon size={13} strokeWidth={1.75} />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -2740,7 +2741,7 @@ export function KnowledgeBaseView({
                   </div>
                 )}
               {canWrite && visibleDocuments.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1 py-1">
                   <label className="inline-flex cursor-pointer items-center gap-2 text-label text-secondary">
                     <input
                       type="checkbox"
@@ -2776,8 +2777,8 @@ export function KnowledgeBaseView({
                   </div>
                 </div>
               )}
-              <div className="overflow-hidden rounded-xl border border-line bg-surface">
-                <div className="divide-y divide-line">
+              <div className="overflow-hidden rounded-xl bg-surface/0">
+                <div className="divide-y divide-line/80 border-y border-line/70">
                 {visibleDocuments.map((doc) => {
                   const isSelected = expandedDocId === doc.id;
                   const isChecked = selectedDocumentIds.has(doc.id);
@@ -2859,10 +2860,10 @@ export function KnowledgeBaseView({
                           className={cn(
                             'rounded-md px-2 py-0.5 text-caption font-medium',
                             doc.status === 'ready'
-                              ? 'bg-subtle text-secondary'
+                              ? 'bg-success-soft text-success'
                               : doc.status === 'error'
-                                ? 'bg-red-500/10 text-red-600 dark:text-red-400'
-                                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
+                                ? 'bg-danger-soft text-danger'
+                                : 'bg-warning-soft text-warning',
                           )}
                         >
                           {doc.status === 'ready' ? '已索引' : doc.status === 'error' ? '解析失败' : '处理中'}

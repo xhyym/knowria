@@ -33,7 +33,7 @@ function InlineCitationBadge({
         onFocus={() => setHovered(true)}
         onBlur={() => setHovered(false)}
         aria-label={`查看引用来源 [${citation.index}] ${citation.documentTitle}`}
-        className="inline-flex h-[18px] min-w-[18px] -translate-y-[1px] cursor-pointer items-center justify-center rounded-md bg-brand-soft px-1 text-caption font-semibold text-brand transition-colors hover:bg-brand hover:text-white"
+        className="inline-flex h-[18px] min-w-[18px] -translate-y-[1px] cursor-pointer items-center justify-center rounded-md bg-brand-soft px-1 text-caption font-semibold text-brand-fg transition-colors hover:bg-brand hover:text-white"
       >
         {citation.index}
       </button>
@@ -50,16 +50,21 @@ function InlineCitationBadge({
                 {citation.documentTitle}
               </span>
             </span>
-            <span className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-micro font-medium tabular-nums text-brand">
+            <span className="shrink-0 rounded-md bg-brand-soft px-1.5 py-0.5 text-micro font-medium tabular-nums text-brand-fg">
               {scorePct}%
             </span>
           </span>
           <span className="mt-2 line-clamp-3 block text-label leading-relaxed font-normal text-secondary">
             {citation.content}
           </span>
+          {citation.knowledgeBaseName && (
+            <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-subtle px-1.5 py-0.5 text-micro font-medium text-secondary">
+              来源库：{citation.knowledgeBaseName}
+            </span>
+          )}
           <span className="mt-2 flex items-center justify-between border-t border-line/80 pt-1.5 text-caption text-muted">
             <span>片段 #{citation.chunkIndex + 1}</span>
-            <span className="text-brand">点击展开完整原文 →</span>
+            <span className="text-brand-fg">点击展开完整原文 →</span>
           </span>
         </span>
       )}

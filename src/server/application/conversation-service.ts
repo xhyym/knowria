@@ -30,6 +30,7 @@ export function persistChatTurn(input: {
   threadId: string;
   title: string;
   knowledgeBaseId?: string | null;
+  knowledgeBaseIds?: string[];
   model: string;
   userContent: string;
   userAttachments: string[];

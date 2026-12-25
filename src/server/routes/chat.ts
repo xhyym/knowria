@@ -18,6 +18,7 @@ export interface HarnessReplayInput {
   threadId: string;
   message: string;
   knowledgeBaseId?: string;
+  knowledgeBaseIds?: string[];
   model?: string;
   enableThinking: boolean;
   ragOnly: boolean;
@@ -52,6 +53,12 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
       ...(replay?.threadId ? { threadId: replay.threadId } : typeof body.threadId === 'string' ? { threadId: body.threadId } : {}),
       message: replay?.message ?? stringValue(body.message),
       ...(replay?.knowledgeBaseId ? { knowledgeBaseId: replay.knowledgeBaseId } : typeof body.knowledgeBaseId === 'string' ? { knowledgeBaseId: body.knowledgeBaseId } : {}),
+      ...(() => {
+        if (replay) return replay.knowledgeBaseIds && replay.knowledgeBaseIds.length > 0 ? { knowledgeBaseIds: replay.knowledgeBaseIds } : {};
+        if (!Array.isArray(body.knowledgeBaseIds)) return {};
+        const ids = [...new Set(body.knowledgeBaseIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map(v => v.trim()))].slice(0, 5);
+        return ids.length > 0 ? { knowledgeBaseIds: ids } : {};
+      })(),
       ...(replay?.model ? { model: replay.model } : typeof body.model === 'string' ? { model: body.model } : {}),
       enableThinking: replay ? replay.enableThinking : typeof body.enableThinking === 'boolean' ? body.enableThinking : taskMode === 'research',
       ragOnly: replay ? replay.ragOnly : body.ragOnly === true,
@@ -63,8 +70,12 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
       ...(replay?.resumeCheckpoint ? { resumeCheckpoint: replay.resumeCheckpoint } : {}),
       signal: abortController.signal,
     };
-    if (input.ragOnly && !input.knowledgeBaseId) throw new HttpInputError('仅知识库模式需要先选择一个知识库', 400);
-    if (input.knowledgeBaseId) await assertKnowledgeBaseAccess(context, input.knowledgeBaseId, 'read');
+    const allRequestedKbIds = [...new Set([
+      ...(input.knowledgeBaseIds ?? []),
+      ...(input.knowledgeBaseId ? [input.knowledgeBaseId] : []),
+    ])];
+    if (input.ragOnly && allRequestedKbIds.length === 0) throw new HttpInputError('仅知识库模式需要先选择一个或多个知识库', 400);
+    for (const kbId of allRequestedKbIds) await assertKnowledgeBaseAccess(context, kbId, 'read');
     if (input.threadId && !replay && !await readConversation(input.threadId, context)) throw new Error('会话不存在');
     request.socket?.setNoDelay(true);
     response.writeHead(200, {

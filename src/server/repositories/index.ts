@@ -1,6 +1,4 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { GlobalModelSettings } from '../../shared/contracts.ts';
-// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { PostgresDrizzleDatabase } from '../database/postgres-drizzle.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { RepositoryPort } from './async-contract.ts';
@@ -72,7 +70,7 @@ function ensureUnconfigured(driver: 'sqlite' | 'postgres'): void {
 }
 
 /** Electron 和本地 Web 使用 SQLite，适配器只在选择 SQLite 时加载。 */
-export async function configureSqliteRepositories(initialSettings: GlobalModelSettings): Promise<void> {
+export async function configureSqliteRepositories(): Promise<void> {
   ensureUnconfigured('sqlite');
   try {
     const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment, access, mcpIntegration, iconAsset] = await Promise.all([
@@ -100,7 +98,7 @@ export async function configureSqliteRepositories(initialSettings: GlobalModelSe
     knowledgeBaseRepository = new knowledgeBase.SqliteKnowledgeBaseRepository();
     documentRepository = new document.SqliteDocumentRepository();
     indexRepository = new index.SqliteIndexRepository();
-    settingsRepository = new settings.SqliteSettingsRepository(initialSettings);
+    settingsRepository = new settings.SqliteSettingsRepository();
     noteRepository = new note.SqliteNoteRepository();
     conversationRepository = new conversation.SqliteConversationRepository();
     harnessRepository = new harness.SqliteHarnessRepository();
@@ -123,7 +121,7 @@ export async function configureSqliteRepositories(initialSettings: GlobalModelSe
 }
 
 /** PostgreSQL 连接与迁移完成后一次性绑定全部云端仓储。 */
-export async function configurePostgresRepositories(database: PostgresDrizzleDatabase, initialSettings: GlobalModelSettings): Promise<void> {
+export async function configurePostgresRepositories(database: PostgresDrizzleDatabase): Promise<void> {
   ensureUnconfigured('postgres');
   try {
     const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment, access, mcpIntegration, iconAsset] = await Promise.all([
@@ -150,7 +148,7 @@ export async function configurePostgresRepositories(database: PostgresDrizzleDat
     knowledgeBaseRepository = new knowledgeBase.PostgresKnowledgeBaseRepository(database);
     documentRepository = new document.PostgresDocumentRepository(database);
     indexRepository = new index.PostgresIndexRepository(database);
-    settingsRepository = new settings.PostgresSettingsRepository(database, initialSettings);
+    settingsRepository = new settings.PostgresSettingsRepository(database);
     noteRepository = new note.PostgresNoteRepository(database);
     conversationRepository = new conversation.PostgresConversationRepository(database);
     harnessRepository = new harness.PostgresHarnessRepository(database);

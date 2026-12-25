@@ -3,7 +3,7 @@ import type { ServerResponse } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { documentRepository, knowledgeBaseRepository, knowledgeEnrichmentRepository, storageObjectRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { readDocumentSourceBytes } from '../storage/service.ts';
+import { readDocumentSource, readDocumentSourceBytes } from '../storage/service.ts';
 
 interface ZipFileEntry {
   name: string;
@@ -249,7 +249,10 @@ export async function exportKnowledgeBaseArchive(knowledgeBaseId: string, respon
     files.push({
       name: parsedMarkdown,
       async read() {
-        return new TextEncoder().encode(await documentRepository.readContent(document.id) ?? '');
+        const parsed = await documentRepository.readContent(document.id)
+          ?? await readDocumentSource(document.id).catch(() => undefined)
+          ?? '';
+        return new TextEncoder().encode(parsed);
       },
     });
     files.push({

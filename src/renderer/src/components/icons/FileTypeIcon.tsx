@@ -328,26 +328,10 @@ function renderDocumentGlyph(kind: FileIconKind) {
     case 'excel':
       return (
         <FoldedSheet palette={SHEET_PALETTE.excel}>
-          {/* 电子表格网格 + 填充表头 */}
-          <path
-            d="M9.2 15.2C9.2 14.1 10.1 13.2 11.2 13.2H20.8C21.9 13.2 22.8 14.1 22.8 15.2V17H9.2V15.2Z"
-            fill="currentColor"
-            fillOpacity="0.22"
-          />
-          <rect
-            x="9.2"
-            y="13.2"
-            width="13.6"
-            height="11.8"
-            rx="2"
-            stroke="currentColor"
-            strokeWidth="1.45"
-          />
-          <path
-            d="M9.4 17.1H22.6M9.4 21H22.6M14.4 13.4V24.8"
-            stroke="currentColor"
-            strokeWidth="1.3"
-          />
+          {/* 电子表格网格 + 表头填充严格对齐外框 */}
+          <path d="M9.2 15.4V14.2C9.2 13.5 9.7 13 10.4 13H21.6C22.3 13 22.8 13.5 22.8 14.2V15.4Z" fill="currentColor" fillOpacity="0.26" />
+          <rect x="9.2" y="13" width="13.6" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.4" fill="none" />
+          <path d="M9.2 15.4H22.8M9.2 19.4H22.8M14.8 13V25" stroke="currentColor" strokeWidth="1.3" />
         </FoldedSheet>
       );
 
@@ -372,22 +356,12 @@ function renderDocumentGlyph(kind: FileIconKind) {
     case 'ppt':
       return (
         <FoldedSheet palette={SHEET_PALETTE.ppt}>
-          {/* 幻灯片画布 + 迷你饼图与要点条 */}
-          <rect
-            x="8.8"
-            y="13.2"
-            width="14.4"
-            height="10.4"
-            rx="2"
-            fill="currentColor"
-            fillOpacity="0.1"
-            stroke="currentColor"
-            strokeWidth="1.45"
-          />
-          <circle cx="13.2" cy="18.4" r="2.7" stroke="currentColor" strokeWidth="1.35" />
-          <path d="M13.2 15.7V18.4H15.9" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-          <path d="M17.8 16.9H21M17.8 19.9H20.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-          <path d="M16 23.6V25.9M13.6 25.9H18.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          {/* 幻灯片画布 + 真正的扇形饼图与要点条 */}
+          <rect x="8.8" y="12.8" width="14.4" height="10.6" rx="1.8" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M13.2 18.4V15.6A2.8 2.8 0 1 0 16 18.4H13.2Z" fill="currentColor" fillOpacity="0.28" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+          <path d="M13.8 15.2A2.8 2.8 0 0 1 16.4 17.8H13.8V15.2Z" fill="currentColor" fillOpacity="0.75" />
+          <path d="M18 16.2H21.2M18 19.4H20.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M16 23.4V25.8M12.8 25.8H19.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
         </FoldedSheet>
       );
 
@@ -579,34 +553,27 @@ function renderDocumentGlyph(kind: FileIconKind) {
     case 'note':
       return (
         <g className="text-amber-700 dark:text-amber-400">
-          {/* 暖金笔记本卡片 */}
+          {/* 暖金折角便签卡片（外轮廓与折页线严格闭合） */}
           <path
-            d="M8.6 4.2H23.4C26.16 4.2 28.4 6.44 28.4 9.2V21.5L22.1 27.8H8.6C5.84 27.8 3.6 25.56 3.6 22.8V9.2C3.6 6.44 5.84 4.2 8.6 4.2Z"
+            d="M8.6 4.2H20.8L28.4 11.8V22.8C28.4 25.56 26.16 27.8 23.4 27.8H8.6C5.84 27.8 3.6 25.56 3.6 22.8V9.2C3.6 6.44 5.84 4.2 8.6 4.2Z"
             className="fill-amber-50 stroke-amber-200 dark:fill-amber-500/15 dark:stroke-amber-500/35"
             strokeWidth="1.3"
             strokeLinejoin="round"
           />
-          {/* 顶部便签装订色带 */}
+          <path d="M20.8 4.2V10C20.8 11 21.6 11.8 22.6 11.8H28.4" className="stroke-amber-200 dark:stroke-amber-500/35" strokeWidth="1.3" fill="none" strokeLinejoin="round" />
+          {/* 顶部装订色带 */}
           <path
-            d="M8.6 4.8H23.4C25.8 4.8 27.8 6.8 27.8 9.2V10.4H4.2V9.2C4.2 6.8 6.2 4.8 8.6 4.8Z"
+            d="M4.6 7.4C5.1 5.5 6.6 4.8 8.6 4.8H20V8.2H4.6V7.4Z"
             fill="currentColor"
-            fillOpacity="0.18"
+            fillOpacity="0.2"
           />
           {/* 书写横线 */}
           <path
-            d="M9.2 14.8H22.8M9.2 18.6H20.4M9.2 22.4H16.2"
+            d="M9 14.2H22.8M9 18H20.6M9 21.8H16.5"
             stroke="currentColor"
-            strokeOpacity="0.72"
+            strokeOpacity="0.75"
             strokeWidth="1.5"
             strokeLinecap="round"
-          />
-          {/* 右下折角 */}
-          <path
-            d="M22.1 27.6V23.3C22.1 22.3 22.9 21.5 23.9 21.5H28.2"
-            stroke="currentColor"
-            strokeOpacity="0.45"
-            strokeWidth="1.25"
-            strokeLinejoin="round"
           />
         </g>
       );

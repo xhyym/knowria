@@ -247,7 +247,8 @@ export class SqliteIndexRepository implements IndexRepository {
         ...buildDocumentFilterConditions(filters),
       )).orderBy(asc(sql`bm25(chunks_fts)`)).limit(boundedLimit).offset(Math.max(0, Math.trunc(offset))).then(rows => rows.map(row => ({
         chunkId: row.chunkId,
-        score: 1 / (1 + Math.max(0, row.rank)),
+        // SQLite bm25() 返回负数且越小越相关（如 -0.36、-8.2），映射到 (0, 1] 与向量分数量纲对齐。
+        score: row.rank < 0 ? (-row.rank) / (1 - row.rank) : 0,
       })));
     } catch (error) {
       throw new Error(`执行 SQLite 全文检索失败：${knowledgeBaseId}`, { cause: error });

@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+@import './fonts.css';
 @import './tokens.css';
 @import './base.css';
 @import './markdown.css';

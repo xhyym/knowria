@@ -6,6 +6,7 @@ import zhConfig from 'tdesign-react/es/locale/zh_CN';
 import 'tdesign-react/es/style/index.css';
 import App from './App';
 import { ErrorInspectorPanel } from './components/ui/ErrorInspectorPanel';
+import { ConfirmDialogHost } from './components/ui/ConfirmDialogHost';
 import { GlobalErrorBoundary } from './components/ui/GlobalErrorBoundary';
 import { installGlobalErrorCapture } from './lib/error-reporter';
 import './styles/index.css';
@@ -19,6 +20,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <App />
       </GlobalErrorBoundary>
       <ErrorInspectorPanel />
+      <ConfirmDialogHost />
     </ConfigProvider>
   </React.StrictMode>,
 );

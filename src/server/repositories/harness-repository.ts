@@ -6,6 +6,7 @@ import type { ModelChatMessage, ModelToolCall } from '../models/types.ts';
 export interface HarnessRetryContext {
   enableThinking: boolean;
   ragOnly: boolean;
+  knowledgeBaseIds?: string[];
   taskMode: HarnessTaskMode;
   attachments: Array<{ name: string; content?: string }>;
   /** 初次对话失败时会话尚未落库，允许恢复时重新创建该会话。 */

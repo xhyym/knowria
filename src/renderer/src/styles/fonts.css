@@ -1,0 +1,36 @@
+/* 华为鸿蒙黑体（HarmonyOS Sans SC）本地离线 WOFF2 字体。
+   HarmonyOS 官方字族包含 Regular(400) / Medium(500) / Bold(700)。
+   将 UI 的 600（semibold 标题强调）显式映射到 Bold 静态字重，避免 Chromium 把无 600 声明的情况回退成 500 Medium，
+   保证 400（正文）/ 500（按钮与标签）/ 600（标题强调）三档视觉层次清晰分明。 */
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src:
+    local('HarmonyOS Sans SC Regular'),
+    local('HarmonyOS Sans SC'),
+    url('@lobehub/webfont-harmony-sans-sc/fonts/HarmonyOS_Sans_SC_Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src:
+    local('HarmonyOS Sans SC Medium'),
+    url('@lobehub/webfont-harmony-sans-sc/fonts/HarmonyOS_Sans_SC_Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'HarmonyOS Sans SC';
+  src:
+    local('HarmonyOS Sans SC Bold'),
+    local('HarmonyOS-Sans-SC-Bold'),
+    url('@lobehub/webfont-harmony-sans-sc/fonts/HarmonyOS_Sans_SC_Bold.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}

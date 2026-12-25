@@ -4,22 +4,22 @@ import { VIEW_FADE_VARIANTS } from './lib/motion';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
 import { SharedKnowledgeView } from './components/knowledge/SharedKnowledgeView';
 import { CommandPalette } from './components/common/CommandPalette';
-import { ConfirmDialogHost, confirmAction } from './components/ui/ConfirmDialogHost';
+import { confirmAction } from './components/ui/ConfirmDialogHost';
 import { CornerCompanionMascot } from './components/mascot/MascotMounts';
-import { DesktopUpdatePanel } from './components/settings/DesktopUpdatePanel';
 import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
-import { AdminSidebar } from './components/layout/AdminSidebar';
+import { SettingsDialog, type SettingsSectionId } from './components/settings/SettingsDialog';
 import { HeaderBar } from './components/layout/HeaderBar';
 import { Sidebar } from './components/layout/Sidebar';
 import { useTheme } from './hooks/useTheme';
+import { useFestivalTheme } from './lib/festival-theme-store';
+import { FestivalOverlay } from './components/festival/FestivalOverlay';
 import { api, ApiRequestError, getActiveWorkspaceId, registerAuthenticationExpiredHandler, setActiveWorkspaceId } from './lib/api';
 import { refreshIconRegistry } from './lib/icon-registry';
+import { notifyError, notifyInfo, notifySuccess, notifyTaskResult } from './lib/notify';
 import { beginOidcLogin, clearOidcAccessToken, completeOidcCallback, hasOidcAccessToken, type OidcAuthConfiguration } from './lib/oidc-auth';
 import { isWorkspaceSyncInProgress, readSyncClientSettings, SYNC_COMPLETED_EVENT, SYNC_CONFIGURATION_EVENT, synchronizeWorkspaceWithRemote } from './lib/sync-client';
 import type {
   ActiveSection,
-  AdminSection,
-  AppMode,
   ChatMessage,
   ChatThreadSummary,
   CitationItem,
@@ -32,53 +32,16 @@ import type {
   HarnessTaskMode,
   HarnessTraceStep,
   KnowledgeBase,
+  NoteSummary,
   McpServerRecord,
   RemoteModelInfo,
   WorkspaceRecord,
 } from './types/workspace';
 
 import type { KnowledgeBaseTab } from './components/knowledge/KnowledgeBaseView';
-const AdminOverviewView = lazy(() => import('./components/admin/AdminOverviewView').then(module => ({ default: module.AdminOverviewView })));
-const AppearanceAdminView = lazy(() => import('./components/admin/AppearanceAdminView').then(module => ({ default: module.AppearanceAdminView })));
-const ChannelIntegrationsView = lazy(() => import('./components/admin/ChannelIntegrationsView').then(module => ({ default: module.ChannelIntegrationsView })));
-const ResourceCenterView = lazy(() => import('./components/admin/ResourceCenterView').then(module => ({ default: module.ResourceCenterView })));
-const KnowledgeOpsView = lazy(() => import('./components/admin/KnowledgeOpsView').then(module => ({ default: module.KnowledgeOpsView })));
-const HarnessRunsView = lazy(() => import('./components/harness/HarnessRunsView').then(module => ({ default: module.HarnessRunsView })));
 const KnowledgeBaseView = lazy(() => import('./components/knowledge/KnowledgeBaseView').then(module => ({ default: module.KnowledgeBaseView })));
 const NotesView = lazy(() => import('./components/notes/NotesView').then(module => ({ default: module.NotesView })));
-const SettingsView = lazy(() => import('./components/settings/SettingsView').then(module => ({ default: module.SettingsView })));
-const WorkspaceView = lazy(() => import('./components/workspace/WorkspaceView').then(module => ({ default: module.WorkspaceView })));
-const TasksView = lazy(() => import('./components/tasks/TasksView').then(module => ({ default: module.TasksView })));
 const SIDEBAR_THREAD_PAGE_SIZE = 30;
-
-const ADMIN_SECTION_TITLES: Record<AdminSection, string> = {
-  overview: '系统概览',
-  channels: '连接与扩展',
-  workspace: '团队与同步',
-  models: '模型服务',
-  'knowledge-ops': '知识库运维',
-  storage: '存储与迁移',
-  tasks: '任务中心',
-  harness: '运行审计',
-  resources: '资源中心',
-  appearance: '外观与更新',
-};
-
-function readInitialAppMode(): AppMode {
-  if (typeof window === 'undefined') return 'workspace';
-  if (window.location.protocol === 'file:') return 'workspace';
-  return window.location.pathname.startsWith('/admin') ? 'admin' : 'workspace';
-}
-
-function syncBrowserPathForMode(mode: AppMode): void {
-  if (typeof window === 'undefined' || window.location.protocol === 'file:') return;
-  const isAdminPath = window.location.pathname.startsWith('/admin');
-  if (mode === 'admin' && !isAdminPath) {
-    window.history.pushState({ appMode: 'admin' }, '', '/admin');
-  } else if (mode === 'workspace' && isAdminPath) {
-    window.history.pushState({ appMode: 'workspace' }, '', '/');
-  }
-}
 
 function isCompactViewport(): boolean {
   return window.matchMedia('(max-width: 767px)').matches;
@@ -86,20 +49,23 @@ function isCompactViewport(): boolean {
 
 const fallbackSettings: GlobalModelSettings = {
   chat: {
-    baseUrl: 'https://api.openai.com/v1',
-    apiKey: '',
-    model: 'gpt-4.1',
-  },
-  embedding: {
+    providerId: 'openai-compatible',
     baseUrl: '',
     apiKey: '',
-    model: 'bge-m3',
+    model: '',
+  },
+  embedding: {
+    providerId: 'openai-compatible',
+    baseUrl: '',
+    apiKey: '',
+    model: '',
     dimensions: 0,
   },
   reranker: {
+    providerId: 'openai-compatible',
     baseUrl: '',
     apiKey: '',
-    model: 'bge-reranker-v2-m3',
+    model: '',
   },
   audioTranscription: undefined,
   audioSpeech: undefined,
@@ -119,6 +85,7 @@ function WorkspaceApp() {
     setTheme,
     toggleTheme,
     themePackId,
+    themePack,
     setThemePackId,
     mascotMounts,
     updateMascotMount,
@@ -138,8 +105,6 @@ function WorkspaceApp() {
   const [authConfiguration, setAuthConfiguration] = useState<OidcAuthConfiguration>({ enabled: false, audience: [] });
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [appMode, setAppMode] = useState<AppMode>(readInitialAppMode);
-  const [activeAdminSection, setActiveAdminSection] = useState<AdminSection>('overview');
   const [activeSection, setActiveSection] = useState<ActiveSection>('chat');
   const [kbInitialTab, setKbInitialTab] = useState<KnowledgeBaseTab>('documents');
   const [selectedKbIdForManage, setSelectedKbIdForManage] = useState<string | null>(
@@ -155,73 +120,79 @@ function WorkspaceApp() {
   const [mcpServers, setMcpServers] = useState<McpServerRecord[]>([]);
   const [disabledMcpServerIds, setDisabledMcpServerIds] = useState<string[]>([]);
   const [noteCount, setNoteCount] = useState(0);
+  const [recentNotes, setRecentNotes] = useState<NoteSummary[]>([]);
   const [backgroundTasks, setBackgroundTasks] = useState<BackgroundTask[]>([]);
-  const [taskNotice, setTaskNotice] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [threads, setThreads] = useState<ChatThreadSummary[]>([]);
   const [threadTotal, setThreadTotal] = useState(0);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const activeThreadIdRef = useRef<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hasUnsavedNoteChanges, setHasUnsavedNoteChanges] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('appearance');
 
-  const confirmLeaveNotes = useCallback((): boolean => {
-    if (appMode !== 'workspace' || activeSection !== 'notes' || !hasUnsavedNoteChanges) return true;
-    return window.confirm('笔记有未保存的修改，离开笔记页面后会丢弃这些修改。继续吗？');
-  }, [activeSection, appMode, hasUnsavedNoteChanges]);
+  // 兼容旧书签 /admin：自动回到工作台根路径并弹出设置中心，避免直接刷新 /admin 时后端 404。
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.location.protocol === 'file:') return;
+    if (window.location.pathname.startsWith('/admin')) {
+      window.history.replaceState({}, '', '/');
+      setIsSettingsOpen(true);
+    }
+  }, []);
 
-  const openAdminConsole = useCallback((section: AdminSection = 'overview'): boolean => {
-    if (!confirmLeaveNotes()) return false;
-    setAppMode('admin');
-    setActiveAdminSection(section);
-    syncBrowserPathForMode('admin');
+  const confirmLeaveNotes = useCallback(async (): Promise<boolean> => {
+    if (activeSection !== 'notes' || !hasUnsavedNoteChanges) return true;
+    return confirmAction({
+      title: '放弃未保存的修改？',
+      description: '这篇笔记有还没保存的内容，离开后修改会丢失。',
+      confirmText: '放弃修改',
+      cancelText: '继续编辑',
+      danger: true,
+    });
+  }, [activeSection, hasUnsavedNoteChanges]);
+
+  const openSettings = useCallback(async (section: SettingsSectionId = 'appearance'): Promise<boolean> => {
+    if (!await confirmLeaveNotes()) return false;
+    setSettingsSection(section);
+    setIsSettingsOpen(true);
     if (isCompactViewport()) setIsSidebarOpen(false);
     return true;
   }, [confirmLeaveNotes]);
 
-  const backToWorkspace = useCallback((section?: 'chat' | 'knowledge' | 'notes'): void => {
-    setAppMode('workspace');
-    if (section) setActiveSection(section);
-    syncBrowserPathForMode('workspace');
-    if (isCompactViewport()) setIsSidebarOpen(false);
-  }, []);
-
-  useEffect(() => {
-    if (window.location.protocol === 'file:') return;
-    const handlePopState = () => {
-      setAppMode(window.location.pathname.startsWith('/admin') ? 'admin' : 'workspace');
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  const navigateToSection = useCallback((section: ActiveSection): boolean => {
-    if (section === 'settings') return openAdminConsole(canManageInstance ? 'models' : 'appearance');
-    if (section === 'tasks') return openAdminConsole('tasks');
-    if (section === 'harness') return openAdminConsole('harness');
-    if (section === 'workspace') return openAdminConsole('workspace');
-
-    if ((appMode !== 'workspace' || section !== activeSection) && !confirmLeaveNotes()) return false;
-    setAppMode('workspace');
+  const navigateToSection = useCallback(async (section: ActiveSection): Promise<boolean> => {
+    if (section !== activeSection && !await confirmLeaveNotes()) return false;
+    setIsSettingsOpen(false);
     setActiveSection(section);
     if (section === 'knowledge') {
       setSelectedKbIdForManage(null);
       setKbInitialTab('documents');
     }
-    syncBrowserPathForMode('workspace');
     if (isCompactViewport()) setIsSidebarOpen(false);
     return true;
-  }, [activeSection, appMode, canManageInstance, confirmLeaveNotes, openAdminConsole]);
+  }, [activeSection, confirmLeaveNotes]);
 
-  const confirmSwitchNote = useCallback((noteId: string): boolean => {
+  const confirmSwitchNote = useCallback(async (noteId: string): Promise<boolean> => {
     if (activeSection !== 'notes' || noteId === selectedNoteId || !hasUnsavedNoteChanges) return true;
-    return window.confirm('当前笔记有未保存的修改，切换后会丢弃这些修改。继续吗？');
+    return confirmAction({
+      title: '放弃当前笔记的修改？',
+      description: '切换到另一篇笔记会丢失当前还没保存的内容。',
+      confirmText: '放弃并切换',
+      cancelText: '继续编辑',
+      danger: true,
+    });
   }, [activeSection, hasUnsavedNoteChanges, selectedNoteId]);
 
-  const [selectedKnowledgeBaseId, setSelectedKnowledgeBaseId] = useState<string | null>(
-    null,
-  );
+  const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<string[]>([]);
+  const selectedKnowledgeBaseId = selectedKnowledgeBaseIds[0] ?? null;
+  const handleChangeKnowledgeBaseIds = useCallback((ids: string[]) => {
+    const clean = [...new Set(ids.map(id => id.trim()).filter(Boolean))].slice(0, 5);
+    setSelectedKnowledgeBaseIds(clean);
+  }, []);
   const [taskMode, setTaskMode] = useState<HarnessTaskMode>('answer');
+  const [ragOnly, setRagOnly] = useState(false);
+  useEffect(() => {
+    if (selectedKnowledgeBaseIds.length === 0 && ragOnly) setRagOnly(false);
+  }, [selectedKnowledgeBaseIds, ragOnly]);
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -237,8 +208,6 @@ function WorkspaceApp() {
   const confirmationRequestRef = useRef<string | null>(null);
   const workspaceLoadSequenceRef = useRef(0);
   const taskStatusRef = useRef<Map<string, BackgroundTask['status']> | null>(null);
-  const taskNoticeTimerRef = useRef<number | null>(null);
-  const actionNoticeTimerRef = useRef<number | null>(null);
   const threadLoadSequenceRef = useRef(0);
   const autoSyncRunningRef = useRef(false);
   const autoSyncAbortRef = useRef<AbortController | null>(null);
@@ -308,17 +277,10 @@ function WorkspaceApp() {
     );
   }, []);
 
-  const showActionNotice = useCallback((message: string): void => {
-    if (actionNoticeTimerRef.current !== null) window.clearTimeout(actionNoticeTimerRef.current);
-    setActionNotice(message);
-    actionNoticeTimerRef.current = window.setTimeout(() => {
-      setActionNotice(null);
-      actionNoticeTimerRef.current = null;
-    }, 8_000);
-  }, []);
-
-  useEffect(() => () => {
-    if (actionNoticeTimerRef.current !== null) window.clearTimeout(actionNoticeTimerRef.current);
+  const showActionNotice = useCallback((message: string, variant: 'success' | 'error' | 'info' = 'success'): void => {
+    if (variant === 'error') notifyError(message);
+    else if (variant === 'info') notifyInfo(message);
+    else notifySuccess(message);
   }, []);
 
   const refreshThreads = useCallback(async () => {
@@ -328,24 +290,27 @@ function WorkspaceApp() {
   }, []);
 
   const refreshNotes = useCallback(async () => {
-    const page = await api.listNotePage({ limit: 1 });
+    const page = await api.listNotePage({ limit: 8 });
     setNoteCount(page.total);
+    setRecentNotes(page.items);
   }, []);
 
   const reloadWorkspaceData = useCallback(async () => {
     const requestSequence = ++workspaceLoadSequenceRef.current;
     threadLoadSequenceRef.current += 1;
-    const [kbs, threadPage, notePage] = await Promise.all([api.listKnowledgeBases(), api.listThreadPage({ limit: SIDEBAR_THREAD_PAGE_SIZE }), api.listNotePage({ limit: 1 })]);
+    const [kbs, threadPage, notePage] = await Promise.all([api.listKnowledgeBases(), api.listThreadPage({ limit: SIDEBAR_THREAD_PAGE_SIZE }), api.listNotePage({ limit: 8 })]);
     if (requestSequence !== workspaceLoadSequenceRef.current) return;
     setKnowledgeBases(kbs);
     setSelectedKbIdForManage(null);
     setThreads(threadPage.items);
     setThreadTotal(threadPage.total);
     setNoteCount(notePage.total);
+    setRecentNotes(notePage.items);
     setActiveThreadId(null);
     setMessages([]);
-    setSelectedKnowledgeBaseId(null);
+    handleChangeKnowledgeBaseIds([]);
     setTaskMode('answer');
+    setRagOnly(false);
     setSelectedNoteId(null);
   }, []);
 
@@ -357,16 +322,17 @@ function WorkspaceApp() {
         api.listWorkspaces(),
         api.listKnowledgeBases(),
         api.listThreadPage({ limit: SIDEBAR_THREAD_PAGE_SIZE }),
-        api.listNotePage({ limit: 1 }),
+        api.listNotePage({ limit: 8 }),
       ]);
       if (requestSequence !== workspaceLoadSequenceRef.current || getActiveWorkspaceId() !== workspaceId) return;
       setWorkspaces(workspaceList);
       setKnowledgeBases(kbs);
       setSelectedKbIdForManage(current => current && kbs.some(item => item.id === current) ? current : null);
-      setSelectedKnowledgeBaseId(current => current && kbs.some(item => item.id === current) ? current : null);
+      setSelectedKnowledgeBaseIds(current => current.filter(id => kbs.some(kb => kb.id === id)));
       setThreads(threadPage.items);
       setThreadTotal(threadPage.total);
       setNoteCount(notePage.total);
+      setRecentNotes(notePage.items);
       const currentThreadId = activeThreadIdRef.current;
       if (!currentThreadId) return;
       try {
@@ -400,7 +366,7 @@ function WorkspaceApp() {
 
   const handleSelectWorkspace = useCallback(async (workspaceId: string) => {
     if (workspaceId === activeWorkspaceId) return;
-    if (!confirmLeaveNotes()) return;
+    if (!await confirmLeaveNotes()) return;
     if (isCompactViewport()) setIsSidebarOpen(false);
     const previousWorkspaceId = activeWorkspaceId;
     threadLoadSequenceRef.current += 1;
@@ -466,7 +432,7 @@ function WorkspaceApp() {
         api.getSettings(),
         api.listKnowledgeBases(),
         api.listThreadPage({ limit: SIDEBAR_THREAD_PAGE_SIZE }),
-        api.listNotePage({ limit: 1 }),
+        api.listNotePage({ limit: 8 }),
       ]);
       const capabilities = await api.getSessionCapabilities();
       setCanManageInstance(capabilities.canManageInstance);
@@ -478,16 +444,27 @@ function WorkspaceApp() {
       setThreads(threadPage.items);
       setThreadTotal(threadPage.total);
       setNoteCount(notePage.total);
+      setRecentNotes(notePage.items);
 
-      api
-        .listModels()
-        .then((res) => setAvailableModels(res.models))
-        .catch((error: unknown) => {
-          console.error('读取聊天模型目录失败，当前仍可使用已保存的模型配置。', error);
-        });
+      if (settings.chat.baseUrl.trim() && settings.chat.model.trim()) {
+        // 拉取远端模型目录失败属于可降级辅助项，不应触发全局报错诊断面板；模型列表可在设置页手动刷新。
+        Promise.all([
+          api.listModels(undefined, { silent: true }).then(res => res.models).catch(() => [] as RemoteModelInfo[]),
+          api.getModelConfiguration().then(c => c.customChatModels ?? []).catch(() => [] as { id: string; model: string; profileId: string }[]),
+        ]).then(([remote, custom]) => {
+          const merged = [...remote];
+          for (const entry of custom) {
+            if (!merged.some(m => m.id === entry.model)) merged.push({ id: entry.model, name: entry.model });
+          }
+          if (settings.chat.model && !merged.some(m => m.id === settings.chat.model)) merged.unshift({ id: settings.chat.model, name: settings.chat.model });
+          if (merged.length > 0) setAvailableModels(merged);
+        }).catch(() => {});
+      }
       if (acceptedWorkspaceId) {
         setWorkspaceNotice('已加入团队空间，可以开始查看共享内容。');
-        setActiveSection('workspace');
+        setActiveSection('chat');
+        setSettingsSection('workspace');
+        setIsSettingsOpen(true);
       }
       setAuthPhase('ready');
     } catch (error) {
@@ -528,9 +505,7 @@ function WorkspaceApp() {
             const status = task.status === 'succeeded' ? '已完成' : task.status === 'failed' ? '失败' : '已取消';
             const message = `${label}${status}${task.status === 'failed' ? '，请在任务中心查看错误详情' : ''}`;
             const notice = `${label}${status}${task.errorMessage ? `：${task.errorMessage.slice(0, 180)}` : ''}`;
-            setTaskNotice(notice);
-            if (taskNoticeTimerRef.current !== null) window.clearTimeout(taskNoticeTimerRef.current);
-            taskNoticeTimerRef.current = window.setTimeout(() => setTaskNotice(null), 8_000);
+            notifyTaskResult(notice, task.status === 'failed', () => { openSettings('tasks'); });
             const notify = window.knowriaDesktop?.showNotification;
             if (notify) void notify(`Knowria · ${label}`, message).catch((error: unknown) => {
               console.error('发送后台任务系统通知失败，页面提示仍会保留。', error);
@@ -547,10 +522,8 @@ function WorkspaceApp() {
     return () => {
       disposed = true;
       window.clearInterval(timer);
-      if (taskNoticeTimerRef.current !== null) window.clearTimeout(taskNoticeTimerRef.current);
-      taskNoticeTimerRef.current = null;
     };
-  }, [authPhase, activeWorkspaceId]);
+  }, [authPhase, activeWorkspaceId, navigateToSection]);
 
   useEffect(() => {
     registerAuthenticationExpiredHandler(() => {
@@ -571,8 +544,8 @@ function WorkspaceApp() {
     }
   };
 
-  const handleNewChat = useCallback(() => {
-    if (!canWriteWorkspace || !navigateToSection('chat')) return;
+  const handleNewChat = useCallback(async () => {
+    if (!canWriteWorkspace || !await navigateToSection('chat')) return;
     threadLoadSequenceRef.current += 1;
     if (isCompactViewport()) setIsSidebarOpen(false);
     streamAbortRef.current?.abort();
@@ -598,14 +571,17 @@ function WorkspaceApp() {
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setIsCommandOpen((open) => !open);
+      } else if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+        event.preventDefault();
+        openSettings(canManageInstance ? 'models' : 'appearance');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNewChat]);
+  }, [handleNewChat, openSettings, canManageInstance]);
 
   const handleSelectThread = async (threadId: string) => {
-    if (!navigateToSection('chat')) return;
+    if (!await navigateToSection('chat')) return;
     const requestSequence = ++threadLoadSequenceRef.current;
     const requestedWorkspaceId = getActiveWorkspaceId();
     streamAbortRef.current?.abort();
@@ -623,7 +599,8 @@ function WorkspaceApp() {
       if (requestSequence !== threadLoadSequenceRef.current || requestedWorkspaceId !== getActiveWorkspaceId()) return;
       setThreads((current) => [detail, ...current.filter((item) => item.id !== threadId)].slice(0, SIDEBAR_THREAD_PAGE_SIZE));
       setMessages(detail.messages);
-      setSelectedKnowledgeBaseId(detail.knowledgeBaseId);
+      handleChangeKnowledgeBaseIds(detail.knowledgeBaseIds && detail.knowledgeBaseIds.length > 0 ? detail.knowledgeBaseIds : (detail.knowledgeBaseId ? [detail.knowledgeBaseId] : []));
+      setRagOnly(false);
       if (detail.model) {
         setSelectedChatModel(detail.model);
       }
@@ -636,9 +613,9 @@ function WorkspaceApp() {
       setMessages([]);
       setActiveThreadId(null);
       activeThreadIdRef.current = null;
-      setSelectedKnowledgeBaseId(null);
+      handleChangeKnowledgeBaseIds([]);
       setActiveCitations([]);
-      showActionNotice(error instanceof Error ? `打开对话失败：${error.message}` : '打开对话失败，请稍后重试');
+      notifyError(error instanceof Error ? `打开对话失败：${error.message}` : '打开对话失败，请稍后重试', error);
     }
   };
 
@@ -646,8 +623,8 @@ function WorkspaceApp() {
     if (!canWriteWorkspace) return;
     const confirmed = await confirmAction({
       title: '删除这条对话？',
-      description: '删除后该对话记录将无法恢复。',
-      confirmText: '确认删除',
+      description: '对话内容会被永久删除，无法找回。',
+      confirmText: '删除',
       danger: true,
     });
     if (!confirmed) return;
@@ -659,15 +636,15 @@ function WorkspaceApp() {
         activeThreadIdRef.current = null;
         setActiveThreadId(null);
         setMessages([]);
-        if (activeSection === 'chat') handleNewChat();
+        if (activeSection === 'chat') void handleNewChat();
       }
       try {
         await refreshThreads();
       } catch (error) {
-        showActionNotice(error instanceof Error ? `对话已删除，但列表刷新失败：${error.message}` : '对话已删除，但列表刷新失败，请重新打开页面');
+        notifyError(error instanceof Error ? `对话已删除，但列表刷新失败：${error.message}` : '对话已删除，但列表刷新失败，请重新打开页面', error);
       }
     } catch (error) {
-      showActionNotice(error instanceof Error ? `删除对话失败：${error.message}` : '删除对话失败，请稍后重试');
+      notifyError(error instanceof Error ? `删除对话失败：${error.message}` : '删除对话失败，请稍后重试', error);
     }
   };
 
@@ -686,7 +663,7 @@ function WorkspaceApp() {
         sourceThreadId: activeThreadId,
       });
     } catch (error) {
-      showActionNotice(error instanceof Error ? `保存笔记失败：${error.message}` : '保存笔记失败，请稍后重试');
+      notifyError(error instanceof Error ? `保存笔记失败：${error.message}` : '保存笔记失败，请稍后重试', error);
       return false;
     }
     setSelectedNoteId(created.id);
@@ -694,17 +671,18 @@ function WorkspaceApp() {
       await refreshNotes();
       showActionNotice(`已保存到笔记：${created.title || '未命名笔记'}`);
     } catch (error) {
-      showActionNotice(error instanceof Error ? `笔记已创建，但列表刷新失败：${error.message}` : '笔记已创建，但列表刷新失败，请重新打开笔记页');
+      notifyError(error instanceof Error ? `笔记已创建，但列表刷新失败：${error.message}` : '笔记已创建，但列表刷新失败，请重新打开笔记页', error);
     }
     return true;
   };
 
   const handleSubmitMessage = async (overrideText?: string, replay?: { runId: string; action: 'resume' | 'retry' }) => {
     if (!canWriteWorkspace) throw new Error('当前工作区为只读角色，无法发送消息');
-    if (replay && !navigateToSection('chat')) return;
+    if (replay && !await navigateToSection('chat')) return;
     if (isStreaming) throw new Error('当前有一轮对话正在运行，请等待完成后再继续');
     let replayDetail: HarnessRunDetail | null = null;
     let replayThreadMessages: ChatMessage[] | null = null;
+    let knowledgeBaseIdsToUse = selectedKnowledgeBaseIds;
     if (replay) {
       replayDetail = await api.getHarnessRun(replay.runId);
       const permitted = replay.action === 'resume' ? replayDetail.actions.canResume : replayDetail.actions.canRetry;
@@ -716,7 +694,12 @@ function WorkspaceApp() {
         replayThreadMessages = [];
       }
       setActiveThreadId(replayDetail.run.threadId);
-      setSelectedKnowledgeBaseId(replayDetail.run.knowledgeBaseId ?? null);
+      const replayLastUser = [...replayThreadMessages].reverse().find(m => m.role === 'user');
+      const replayUserKbIds: string[] = (replayLastUser?.knowledgeBaseIds && replayLastUser.knowledgeBaseIds.length > 0)
+        ? replayLastUser.knowledgeBaseIds
+        : (replayLastUser?.knowledgeBaseId ? [replayLastUser.knowledgeBaseId] : (replayDetail.run.knowledgeBaseId ? [replayDetail.run.knowledgeBaseId] : []));
+      knowledgeBaseIdsToUse = replayUserKbIds;
+      handleChangeKnowledgeBaseIds(replayUserKbIds);
       setTaskMode(replayDetail?.run.taskMode ?? taskMode);
       setMessages(replayThreadMessages);
       const lastThreadCitations = [...replayThreadMessages].reverse().find((item) => (item.citations?.length ?? 0) > 0)?.citations ?? [];
@@ -732,7 +715,7 @@ function WorkspaceApp() {
     }
 
     const threadIdToUse = replayDetail?.run.threadId ?? activeThreadId;
-    const knowledgeBaseIdToUse = replayDetail ? replayDetail.run.knowledgeBaseId ?? null : selectedKnowledgeBaseId;
+    const knowledgeBaseIdToUse = knowledgeBaseIdsToUse[0] ?? null;
     const selectedKb =
       knowledgeBases.find((kb) => kb.id === knowledgeBaseIdToUse) ?? null;
     const modelToUse = replayDetail?.run.model || selectedChatModel || globalSettings.chat.model;
@@ -747,7 +730,9 @@ function WorkspaceApp() {
       role: 'user',
       content: content || `已附加 ${attachments.length} 个文件`,
       knowledgeBaseId: knowledgeBaseIdToUse,
+      knowledgeBaseIds: knowledgeBaseIdsToUse.length > 0 ? knowledgeBaseIdsToUse : undefined,
       knowledgeBaseName: selectedKb?.name,
+      knowledgeBaseNames: knowledgeBaseIdsToUse.map(id => knowledgeBases.find(k => k.id === id)?.name).filter((n): n is string => Boolean(n)),
       attachments: replayDetail ? [] : attachments.map((a) => a.name),
       createdAt: nowIso,
     };
@@ -811,23 +796,28 @@ function WorkspaceApp() {
         ].slice(0, SIDEBAR_THREAD_PAGE_SIZE));
       } else if (streamErrorText) {
         const err = streamErrorText;
-        setMessageTraces((prev) => {
-          const trace = prev[tempAssistantId];
-          if (!trace) return prev;
-          return { ...prev, [tempAssistantId]: { ...trace, finishedAt: completedAt } };
-        });
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === tempAssistantId
-              ? {
-                  ...msg,
-                  content: msg.content
-                    ? `${msg.content}\n\n[错误] ${err}`
-                    : `请求失败：${err}`,
-                }
-              : msg,
-          ),
-        );
+        const partialContent = contentQueue.trim();
+        if (partialContent) {
+          // 已经流式输出了一部分后中断：保留已有内容并标注中断原因
+          stopStreamAnimation();
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === tempAssistantId
+                ? { ...msg, content: `${msg.content}\n\n— 回答中断：${err}` }
+                : msg,
+            ),
+          );
+        } else {
+          // 尚未产出任何回答就失败（如未配置模型 / 密钥无效）：撤掉本轮临时气泡（用户消息与占位 AI 消息），退回草稿，保持界面干净
+          setMessages((prev) => prev.filter((msg) => msg.id !== tempAssistantId && msg.id !== tempUserId));
+          setMessageTraces((prev) => {
+            const next = { ...prev };
+            delete next[tempAssistantId];
+            return next;
+          });
+          setDraft((prevDraft) => (prevDraft.trim() ? prevDraft : content));
+          notifyError(err);
+        }
       }
       setIsStreaming(false);
       streamAbortRef.current = null;
@@ -1050,6 +1040,8 @@ function WorkspaceApp() {
             threadId: threadIdToUse,
             message: content || '请分析附加的文件内容。',
             knowledgeBaseId: knowledgeBaseIdToUse,
+            knowledgeBaseIds: knowledgeBaseIdsToUse,
+            ragOnly: ragOnly && knowledgeBaseIdsToUse.length > 0,
             model: modelToUse,
             enableThinking: taskMode === 'research',
             taskMode,
@@ -1089,17 +1081,17 @@ function WorkspaceApp() {
     }
     if (!targetUserContent) return;
     void handleSubmitMessage(targetUserContent).catch((error: unknown) => {
-      showActionNotice(error instanceof Error ? error.message : '重新生成失败，请稍后重试');
+      notifyError(error instanceof Error ? error.message : '重新生成失败，请稍后重试', error);
     });
   };
 
-  const handleConfirmationDecision = async (decision: 'approved' | 'denied') => {
+  const handleConfirmationDecision = async (decision: 'approved' | 'denied', rememberForThread = false) => {
     const pending = pendingConfirmation;
     if (!pending || pending.decision !== null || confirmationRequestRef.current === pending.approvalId) return;
     confirmationRequestRef.current = pending.approvalId;
     setPendingConfirmation({ ...pending, decision });
     try {
-      const result = await api.decideHarnessApproval(pending.runId, pending.approvalId, decision);
+      const result = await api.decideHarnessApproval(pending.runId, pending.approvalId, decision, rememberForThread);
       if (!result.resolved) throw new Error('确认已失效，操作没有执行');
     } catch (error) {
       confirmationRequestRef.current = null;
@@ -1116,19 +1108,20 @@ function WorkspaceApp() {
   const activeThreadSummary = threads.find((t) => t.id === activeThreadId);
   const activeKb = knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId);
 
+  const mascotCornerCompanionActive = Boolean(mascotMounts.cornerCompanion && themePack.hasMascot && !(activeSection === 'chat' && mascotMounts.composerPerch && canWriteWorkspace));
+  const festivalTheme = useFestivalTheme(mascotCornerCompanionActive);
+
   const headerTitle =
-    appMode === 'admin'
-      ? ADMIN_SECTION_TITLES[activeAdminSection]
-      : activeSection === 'knowledge'
-        ? selectedKbIdForManage
-          ? `知识库 / ${knowledgeBases.find((kb) => kb.id === selectedKbIdForManage)?.name ?? ''}`
-          : '知识库'
-        : activeSection === 'notes'
-          ? '笔记'
-          : activeThreadSummary?.title || '新对话';
+    activeSection === 'knowledge'
+      ? selectedKbIdForManage
+        ? `知识库 / ${knowledgeBases.find((kb) => kb.id === selectedKbIdForManage)?.name ?? ''}`
+        : '知识库'
+      : activeSection === 'notes'
+        ? '笔记'
+        : activeThreadSummary?.title || '新对话';
 
   const headerSubtitle =
-    appMode === 'workspace' && activeSection === 'chat' && activeKb ? activeKb.name : undefined;
+    activeSection === 'chat' && activeKb ? activeKb.name : undefined;
 
   useEffect(() => {
     if (authPhase !== 'ready') return;
@@ -1164,7 +1157,7 @@ function WorkspaceApp() {
               <p className="mt-7 text-[13px] leading-6 text-secondary">
                 {authConfiguration.enabled ? '登录后进入你的知识库、笔记和团队工作区。' : '无法连接 Knowria 服务，请确认本地后端已经启动。'}
               </p>
-              {authError && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-[12px] leading-5 text-red-600">{authError}</p>}
+              {authError && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-[12px] leading-5 text-danger">{authError}</p>}
               {authConfiguration.enabled ? (
                 <button type="button" onClick={() => void handleStartOidcLogin()} className="mt-5 h-10 w-full rounded-lg bg-accent px-4 text-[13px] font-medium text-accent-fg transition-opacity hover:opacity-90">
                   使用团队账号登录
@@ -1184,7 +1177,7 @@ function WorkspaceApp() {
   const activeLinkedExtensions = mcpServers.filter((server) => {
     if (!server.enabled || server.discoveredTools.length === 0) return false;
     if (server.boundKnowledgeBaseIds.length === 0) return true;
-    return Boolean(selectedKnowledgeBaseId && server.boundKnowledgeBaseIds.includes(selectedKnowledgeBaseId));
+    return selectedKnowledgeBaseIds.some(id => server.boundKnowledgeBaseIds.includes(id));
   });
 
   const activeBackgroundTaskCount = backgroundTasks.filter(
@@ -1194,25 +1187,7 @@ function WorkspaceApp() {
   return (
     <MotionConfig reducedMotion="user">
     <div className="flex h-full w-full overflow-hidden bg-frame text-ink">
-      {appMode === 'admin' ? (
-        <AdminSidebar
-          isOpen={isSidebarOpen}
-          isMacDesktop={isMacDesktop}
-          canManageInstance={canManageInstance}
-          activeAdminSection={activeAdminSection}
-          activeTaskCount={activeBackgroundTaskCount}
-          theme={theme}
-          onOpen={() => setIsSidebarOpen(true)}
-          onClose={() => setIsSidebarOpen(false)}
-          onBackToWorkspace={() => backToWorkspace()}
-          onSelectAdminSection={(section) => {
-            setActiveAdminSection(section);
-            if (isCompactViewport()) setIsSidebarOpen(false);
-          }}
-          onToggleTheme={toggleTheme}
-        />
-      ) : (
-        <Sidebar
+      <Sidebar
           isOpen={isSidebarOpen}
           isMacDesktop={isMacDesktop}
           canWrite={canWriteWorkspace}
@@ -1225,11 +1200,12 @@ function WorkspaceApp() {
           activeTaskCount={activeBackgroundTaskCount}
           theme={theme}
           themePackId={themePackId}
-          showSidebarCharm={mascotMounts.sidebarCharm}
+          showSidebarCharm={mascotMounts.sidebarCharm && themePack.hasMascot}
           isStreaming={isStreaming}
           onOpen={() => setIsSidebarOpen(true)}
           onClose={() => setIsSidebarOpen(false)}
-          onOpenAdmin={() => void openAdminConsole('overview')}
+          onOpenSettings={() => openSettings('appearance')}
+          onManageWorkspace={() => openSettings('workspace')}
           onOpenWardrobe={() => setIsWardrobeOpen(true)}
           onOpenCommandPalette={() => {
             setIsCommandOpen(true);
@@ -1244,7 +1220,6 @@ function WorkspaceApp() {
           activeWorkspaceId={activeWorkspaceId}
           onSelectWorkspace={(workspaceId) => void handleSelectWorkspace(workspaceId)}
         />
-      )}
       {isSidebarOpen && (
         <button
           type="button"
@@ -1255,6 +1230,9 @@ function WorkspaceApp() {
       )}
 
       <main className="canvas-sheet relative flex min-w-0 flex-1 flex-col overflow-hidden bg-canvas md:my-2 md:mr-2 md:rounded-2xl">
+        {festivalTheme.isEnabled && festivalTheme.activeTheme && (
+          <FestivalOverlay theme={festivalTheme.activeTheme} isDark={theme === 'dark'} avoidMascotCompanion={festivalTheme.mascotCornerActive} />
+        )}
         <HeaderBar
           isSidebarOpen={isSidebarOpen}
           isMacDesktop={isMacDesktop}
@@ -1262,13 +1240,12 @@ function WorkspaceApp() {
           canWrite={canWriteWorkspace}
           title={headerTitle}
           subtitle={headerSubtitle}
-          isQuietEmptyChat={appMode === 'workspace' && activeSection === 'chat' && messages.length === 0}
-          isAdminMode={appMode === 'admin'}
-          citationCount={appMode === 'workspace' && activeSection === 'chat' ? activeCitations.length : 0}
+          isQuietEmptyChat={activeSection === 'chat' && messages.length === 0}
+          citationCount={activeSection === 'chat' ? activeCitations.length : 0}
           activeTaskCount={activeBackgroundTaskCount}
           isCitationOpen={isCitationDrawerOpen}
           onToggleCitation={() => setIsCitationDrawerOpen((open) => !open)}
-          onOpenTasks={() => openAdminConsole('tasks')}
+          onOpenTasks={() => openSettings('tasks')}
           onOpenCommandPalette={() => setIsCommandOpen(true)}
           onOpenSidebar={() => setIsSidebarOpen(true)}
           onNewChat={handleNewChat}
@@ -1276,7 +1253,7 @@ function WorkspaceApp() {
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={appMode === 'admin' ? `admin:${activeAdminSection}` : `workspace:${activeSection}`}
+            key={activeSection}
             variants={VIEW_FADE_VARIANTS}
             initial="hidden"
             animate="visible"
@@ -1284,7 +1261,7 @@ function WorkspaceApp() {
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
         {/* 前台工作台视图（个人 & 全员日常使用） */}
-        {appMode === 'workspace' && activeSection === 'chat' && (
+        {activeSection === 'chat' && (
           <ChatWorkspace
             messages={messages}
             canWrite={canWriteWorkspace}
@@ -1293,9 +1270,12 @@ function WorkspaceApp() {
             attachments={attachments}
             knowledgeBases={knowledgeBases}
             selectedKnowledgeBaseId={selectedKnowledgeBaseId}
+            selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
             linkedExtensions={activeLinkedExtensions}
             disabledMcpServerIds={disabledMcpServerIds}
             taskMode={taskMode}
+            ragOnly={ragOnly}
+            onToggleRagOnly={setRagOnly}
             availableModels={availableModels}
             selectedModel={selectedChatModel || globalSettings.chat.model}
             activeCitations={activeCitations}
@@ -1304,7 +1284,8 @@ function WorkspaceApp() {
             pendingConfirmation={pendingConfirmation}
             messageTraces={messageTraces}
             onDraftChange={setDraft}
-            onSelectKnowledgeBase={setSelectedKnowledgeBaseId}
+            onSelectKnowledgeBase={(kbId) => handleChangeKnowledgeBaseIds(kbId ? [kbId] : [])}
+            onChangeKnowledgeBaseIds={handleChangeKnowledgeBaseIds}
             onToggleChatMcpServer={(serverId) =>
               setDisabledMcpServerIds((prev) =>
                 prev.includes(serverId)
@@ -1324,16 +1305,27 @@ function WorkspaceApp() {
             onTranscribeAudio={api.transcribeAudio}
             audioSpeechEnabled={Boolean(globalSettings.audioSpeech?.baseUrl.trim() && globalSettings.audioSpeech.model.trim() && globalSettings.audioSpeech.voice.trim())}
             onSynthesizeSpeech={api.synthesizeSpeech}
-            onOpenSettings={() => openAdminConsole(canManageInstance ? 'models' : 'appearance')}
-            onOpenExtensions={() => openAdminConsole('channels')}
-            onOpenKnowledgeBase={(tab = 'documents') => {
-              if (!navigateToSection('knowledge')) return;
+            isModelConfigured={Boolean(globalSettings.chat.baseUrl.trim() && globalSettings.chat.model.trim())}
+            onOpenModelSettings={() => { void openSettings('models'); }}
+            onOpenSettings={() => openSettings(canManageInstance ? 'models' : 'appearance')}
+            onOpenExtensions={() => openSettings('channels')}
+            onOpenKnowledgeBase={async (tab = 'documents') => {
+              if (!await navigateToSection('knowledge')) return;
               setKbInitialTab(tab);
               if (tab !== 'documents' && selectedKnowledgeBaseId) {
                 setSelectedKbIdForManage(selectedKnowledgeBaseId);
               }
             }}
-            onOpenNotes={() => navigateToSection('notes')}
+            onOpenNotes={() => void navigateToSection('notes')}
+            recentThreads={threads}
+            recentNotes={recentNotes}
+            onSelectThread={(id) => void handleSelectThread(id)}
+            onOpenNote={(noteId) => {
+              void navigateToSection('notes').then(ok => {
+                if (!ok) return;
+                setSelectedNoteId(noteId);
+              });
+            }}
             onSaveAsNote={handleSaveAsNote}
             onInspectCitation={(citations, index) => {
               setActiveCitations(citations);
@@ -1341,13 +1333,13 @@ function WorkspaceApp() {
               setIsCitationDrawerOpen(true);
             }}
             onCloseCitationDrawer={() => setIsCitationDrawerOpen(false)}
-            onDecideConfirmation={(decision) => void handleConfirmationDecision(decision)}
+            onDecideConfirmation={(decision, rememberForThread) => void handleConfirmationDecision(decision, rememberForThread)}
             onRegenerateMessage={handleRegenerateMessage}
             themePackId={themePackId}
-            showMascotPerch={mascotMounts.composerPerch}
+            showMascotPerch={mascotMounts.composerPerch && themePack.hasMascot}
             onOpenWardrobe={() => setIsWardrobeOpen(true)}
             onSubmit={(text) => void handleSubmitMessage(text).catch((error: unknown) => {
-              showActionNotice(error instanceof Error ? error.message : '发送消息失败，请稍后重试');
+              notifyError(error instanceof Error ? error.message : '发送消息失败，请稍后重试', error);
             })}
             onStopStreaming={() => {
               streamAbortRef.current?.abort();
@@ -1359,7 +1351,7 @@ function WorkspaceApp() {
           />
         )}
 
-        {appMode === 'workspace' && activeSection === 'knowledge' && (
+        {activeSection === 'knowledge' && (
           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开知识库…</div>}>
             <KnowledgeBaseView
               knowledgeBases={knowledgeBases}
@@ -1369,9 +1361,9 @@ function WorkspaceApp() {
               initialTab={kbInitialTab}
               onSelectKb={setSelectedKbIdForManage}
               onRefreshKnowledgeBases={refreshKnowledgeBases}
-              onChatWithKnowledgeBase={(kbId, initialPrompt) => {
-                if (!navigateToSection('chat')) return;
-                setSelectedKnowledgeBaseId(kbId);
+              onChatWithKnowledgeBase={async (kbId, initialPrompt) => {
+                if (!await navigateToSection('chat')) return;
+                handleChangeKnowledgeBaseIds([kbId]);
                 setActiveThreadId(null);
                 setMessages([]);
                 if (initialPrompt) setDraft(initialPrompt);
@@ -1380,7 +1372,7 @@ function WorkspaceApp() {
           </Suspense>
         )}
 
-        {appMode === 'workspace' && activeSection === 'notes' && (
+        {activeSection === 'notes' && (
           <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开笔记…</div>}>
             <NotesView
               key={activeWorkspaceId}
@@ -1391,10 +1383,11 @@ function WorkspaceApp() {
               onRefreshNotes={refreshNotes}
               onRefreshKnowledgeBases={refreshKnowledgeBases}
               onDirtyChange={setHasUnsavedNoteChanges}
-              onAskAiWithNote={({ title, content, linkedKnowledgeBaseId }) => {
+              onAskAiWithNote={async ({ title, content, linkedKnowledgeBaseId }) => {
+                if (!await confirmLeaveNotes()) return;
                 setHasUnsavedNoteChanges(false);
-                if (!navigateToSection('chat')) return;
-                if (linkedKnowledgeBaseId) setSelectedKnowledgeBaseId(linkedKnowledgeBaseId);
+                if (!await navigateToSection('chat')) return;
+                if (linkedKnowledgeBaseId) handleChangeKnowledgeBaseIds([linkedKnowledgeBaseId]);
                 setActiveThreadId(null);
                 setMessages([]);
                 const excerpt = content.trim().slice(0, 1200);
@@ -1408,176 +1401,13 @@ function WorkspaceApp() {
           </Suspense>
         )}
 
-        {/* 独立管理后台视图（运维 / 管理员 / 渠道集成） */}
-        {appMode === 'admin' && activeAdminSection === 'overview' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载系统概览…</div>}>
-            <AdminOverviewView
-              workspaces={workspaces}
-              activeWorkspaceId={activeWorkspaceId}
-              knowledgeBases={knowledgeBases}
-              noteCount={noteCount}
-              backgroundTasks={backgroundTasks}
-              globalSettings={globalSettings}
-              canManageInstance={canManageInstance}
-              onNavigateAdmin={(section) => setActiveAdminSection(section)}
-            />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'channels' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载扩展与接入…</div>}>
-            <ChannelIntegrationsView
-              knowledgeBases={knowledgeBases}
-              canWrite={canWriteWorkspace}
-              onNotify={showActionNotice}
-              onServersChanged={setMcpServers}
-            />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'knowledge-ops' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载知识库运维…</div>}>
-            <KnowledgeOpsView
-              knowledgeBases={knowledgeBases}
-              globalSettings={globalSettings}
-              canWrite={canWriteWorkspace}
-              onRefreshKnowledgeBases={refreshKnowledgeBases}
-              onOpenKnowledgeConfig={(kbId) => {
-                setSelectedKbIdForManage(kbId);
-                setKbInitialTab('config');
-                backToWorkspace('knowledge');
-              }}
-              onNotify={showActionNotice}
-            />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'harness' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开运行审计…</div>}>
-            <HarnessRunsView onRunAction={(runId, action) => handleSubmitMessage(undefined, { runId, action }).catch((error: unknown) => {
-              showActionNotice(error instanceof Error ? error.message : '恢复运行失败，请稍后重试');
-            })} />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'tasks' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开任务中心…</div>}>
-            <TasksView
-              canWrite={canWriteWorkspace}
-              canManageInstance={canManageInstance}
-            />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'workspace' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开团队与同步…</div>}>
-            <WorkspaceView
-              workspaces={workspaces}
-              activeWorkspaceId={activeWorkspaceId}
-              notice={workspaceNotice}
-              onSelectWorkspace={(workspaceId) => void handleSelectWorkspace(workspaceId)}
-              onCreateWorkspace={handleCreateTeamWorkspace}
-            />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && (activeAdminSection === 'models' || activeAdminSection === 'storage') && (
-          canManageInstance ? (
-            <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开系统设置…</div>}>
-              <SettingsView
-                scope={activeAdminSection === 'storage' ? 'storage' : 'models'}
-                settings={globalSettings}
-                availableModels={availableModels}
-                canManageInstance={canManageInstance}
-                onSave={async (next) => {
-                  const saved = await api.saveSettings(next);
-                  setGlobalSettings(saved);
-                  setSelectedChatModel(saved.chat.model);
-                  await refreshKnowledgeBases();
-                }}
-                onModelsLoaded={setAvailableModels}
-              />
-            </Suspense>
-          ) : (
-            window.knowriaDesktop ? (
-              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8">
-                <div className="mx-auto max-w-[680px] space-y-6">
-                  <div>
-                    <h1 className="text-[20px] font-semibold text-ink">应用更新</h1>
-                    <p className="mt-1 text-[13.5px] text-muted">检查并安装 Knowria 桌面应用更新</p>
-                  </div>
-                  <DesktopUpdatePanel />
-                </div>
-              </div>
-            ) : (
-              <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-                <section role="status" className="max-w-[420px] rounded-2xl border border-line bg-surface p-6 text-center">
-                  <h1 className="text-[16px] font-semibold text-ink">实例设置由管理员管理</h1>
-                  <p className="mt-2 text-[12.5px] leading-6 text-muted">模型端点和文件存储配置会影响整个 Knowria 实例。请联系实例管理员调整这些配置。</p>
-                </section>
-              </div>
-            )
-          )
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'resources' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载资源中心…</div>}>
-            <ResourceCenterView
-              globalSettings={globalSettings}
-              availableModels={availableModels}
-              canWrite={canWriteWorkspace}
-              onNotify={showActionNotice}
-            />
-          </Suspense>
-        )}
-
-        {appMode === 'admin' && activeAdminSection === 'appearance' && (
-          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在加载外观设置…</div>}>
-            <AppearanceAdminView
-              theme={theme}
-              themePackId={themePackId}
-              mascotMounts={mascotMounts}
-              onSelectThemeMode={setTheme}
-              onUpdateMascotMount={updateMascotMount}
-              onOpenWardrobe={() => setIsWardrobeOpen(true)}
-            />
-          </Suspense>
-        )}
           </motion.div>
         </AnimatePresence>
       </main>
 
-      <AnimatePresence>
-        {(actionNotice || taskNotice) && (
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed right-4 bottom-4 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 sm:right-5 sm:bottom-5"
-          >
-            {actionNotice && (
-              <div role="alert" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.14)]">
-                <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink">{actionNotice}</p>
-                <button type="button" aria-label="关闭提示" onClick={() => {
-                  if (actionNoticeTimerRef.current !== null) window.clearTimeout(actionNoticeTimerRef.current);
-                  actionNoticeTimerRef.current = null;
-                  setActionNotice(null);
-                }} className="shrink-0 rounded px-1 text-[11px] text-muted hover:bg-hover hover:text-ink">关闭</button>
-              </div>
-            )}
-            {taskNotice && (
-              <div role="status" className="flex items-start gap-3 rounded-xl border border-line-strong bg-surface px-3.5 py-3 shadow-[0_12px_36px_rgba(0,0,0,0.14)]">
-                <p className="min-w-0 flex-1 text-[12px] leading-5 text-ink">{taskNotice}</p>
-                <button type="button" onClick={() => { if (navigateToSection('tasks')) setTaskNotice(null); }} className="shrink-0 text-[11px] font-medium text-accent hover:underline">查看</button>
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
 
-      {appMode === 'workspace' &&
-        mascotMounts.cornerCompanion &&
+      {mascotMounts.cornerCompanion &&
+        themePack.hasMascot &&
         !(activeSection === 'chat' && mascotMounts.composerPerch && canWriteWorkspace) && (
           <CornerCompanionMascot
             packId={themePackId}
@@ -1599,6 +1429,72 @@ function WorkspaceApp() {
         onUpdateMount={updateMascotMount}
       />
 
+      <SettingsDialog
+        open={isSettingsOpen}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+        onClose={() => setIsSettingsOpen(false)}
+        canManageInstance={canManageInstance}
+        canWriteWorkspace={canWriteWorkspace}
+        activeTaskCount={activeBackgroundTaskCount}
+        theme={theme}
+        themePackId={themePackId}
+        mascotMounts={mascotMounts}
+        onSelectThemeMode={setTheme}
+        onSelectThemePack={setThemePackId}
+        onUpdateMascotMount={updateMascotMount}
+        festivalTheme={festivalTheme}
+        globalSettings={globalSettings}
+        availableModels={availableModels}
+        onModelConfigurationSaved={async () => {
+          const fresh = await api.getSettings();
+          setGlobalSettings(fresh);
+          await refreshKnowledgeBases();
+          let mergedModels: RemoteModelInfo[] = fresh.chat.model ? [{ id: fresh.chat.model, name: fresh.chat.model }] : [];
+          try {
+            const remote = await api.listModels(undefined, { silent: true });
+            mergedModels = remote.models.length > 0 ? remote.models : mergedModels;
+          } catch {
+            // 忽略辅助拉取失败
+          }
+          try {
+            const cfg = await api.getModelConfiguration();
+            for (const entry of cfg.customChatModels ?? []) {
+              if (!mergedModels.some(m => m.id === entry.model)) {
+                mergedModels.push({ id: entry.model, name: entry.model });
+              }
+            }
+            // 若用户在设置里切换了默认模型，且当前 selectedChatModel 不在任何可用列表且与默认不同步时同步到默认
+          } catch {
+            // 忽略辅助拉取失败
+          }
+          setAvailableModels(mergedModels);
+          setSelectedChatModel(prev => prev && mergedModels.some(m => m.id === prev) ? prev : (fresh.chat.model || prev));
+        }}
+        onNotify={showActionNotice}
+        knowledgeBases={knowledgeBases}
+        onMcpServersChanged={setMcpServers}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        workspaceNotice={workspaceNotice}
+        onSelectWorkspace={(workspaceId) => void handleSelectWorkspace(workspaceId)}
+        onCreateWorkspace={handleCreateTeamWorkspace}
+        onOpenKnowledgeConfig={async (kbId) => {
+          if (!await confirmLeaveNotes()) return;
+          setIsSettingsOpen(false);
+          setActiveSection('knowledge');
+          setSelectedKbIdForManage(kbId);
+          setKbInitialTab('config');
+          if (isCompactViewport()) setIsSidebarOpen(false);
+        }}
+        onRefreshKnowledgeBases={refreshKnowledgeBases}
+        onRunHarnessAction={async (runId, action) => {
+          if (!await navigateToSection('chat')) return;
+          setIsSettingsOpen(false);
+          await handleSubmitMessage(undefined, { runId, action });
+        }}
+      />
+
       <CommandPalette
         isOpen={isCommandOpen}
         canWrite={canWriteWorkspace}
@@ -1608,19 +1504,21 @@ function WorkspaceApp() {
         onClose={() => setIsCommandOpen(false)}
         onNewChat={handleNewChat}
         onSelectSection={navigateToSection}
+        onOpenSettings={(section) => openSettings(section)}
+        onOpenAppearanceSettings={() => openSettings('appearance')}
         onSelectThread={(id) => void handleSelectThread(id)}
-        onSelectKnowledgeBase={(kbId) => {
-          if (!navigateToSection('knowledge')) return;
+        onSelectKnowledgeBase={async (kbId) => {
+          if (!await navigateToSection('knowledge')) return;
           setSelectedKbIdForManage(kbId);
         }}
-        onSelectNote={(noteId) => {
-          if (!confirmSwitchNote(noteId) || !navigateToSection('notes')) return;
+        onSelectNote={async (noteId) => {
+          if (!await confirmSwitchNote(noteId)) return;
+          if (!await navigateToSection('notes')) return;
           setSelectedNoteId(noteId);
         }}
         onToggleTheme={toggleTheme}
       />
 
-      <ConfirmDialogHost />
     </div>
     </MotionConfig>
   );

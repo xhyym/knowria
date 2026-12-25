@@ -5,9 +5,6 @@ export type {
   BackgroundTask,
   BackgroundTaskStatus,
   BackgroundTaskType,
-  BailianMcpConfigStatus,
-  BailianMcpListResponse,
-  BailianMcpServerItem,
   BuiltinKnowledgeBaseIconId,
   ChatMessage,
   ChatStreamEvent,
@@ -47,7 +44,6 @@ export type {
   IconAssetRecord,
   IconAssetSource,
   IconSvgStyle,
-  ImportBailianMcpServerRequest,
   IngestDocumentRequest,
   IngestNoteRequest,
   KnowledgeBase,
@@ -86,7 +82,6 @@ export type {
   RetrieveRequest,
   RetrieveResponse,
   RetrievedChunk,
-  SaveBailianMcpConfigRequest,
   StorageProviderConfig,
   StorageProviderHealth,
   UpdateIconAssetRequest,
@@ -146,21 +141,7 @@ export interface WorkspaceInvitationRecord {
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
 }
 
-export type ActiveSection = 'chat' | 'knowledge' | 'notes' | 'tasks' | 'harness' | 'workspace' | 'settings';
-
-export type AppMode = 'workspace' | 'admin';
-
-export type AdminSection =
-  | 'overview'
-  | 'channels'
-  | 'workspace'
-  | 'models'
-  | 'knowledge-ops'
-  | 'storage'
-  | 'tasks'
-  | 'harness'
-  | 'resources'
-  | 'appearance';
+export type ActiveSection = 'chat' | 'knowledge' | 'notes';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -186,3 +167,18 @@ export interface HarnessMessageTrace {
   finishedAt?: number;
   steps: HarnessTraceStep[];
 }
+export type {
+  ModelRole,
+  ModelEndpointCapability,
+  ModelConfigScope,
+  ModelConfigSourceKind,
+  ModelServiceProfile,
+  ModelRoleBinding,
+  ModelRuntimeParameters,
+  ModelConfiguration,
+  UpdateModelConfigurationRequest,
+  ModelRoleEndpointTestResult,
+  TestModelRoleEndpointRequest,
+  ListProfileModelsRequest,
+} from '../../../shared/contracts';
+export { MODEL_ROLE_LABELS, MODEL_ROLE_CAPABILITIES } from '../../../shared/contracts';

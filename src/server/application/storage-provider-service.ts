@@ -5,7 +5,7 @@ import type { StorageProviderConfig } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { createStorageProvider } from '../storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { storageProviderRepository } from '../repositories/index.ts';
+import { storageMigrationRepository, storageProviderRepository } from '../repositories/index.ts';
 
 function objectValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -62,8 +62,45 @@ function mergeStorageProvider(input: unknown, current?: StorageProviderConfig): 
   return config;
 }
 
+async function attachStorageStats(configs: StorageProviderConfig[]): Promise<StorageProviderConfig[]> {
+  return Promise.all(configs.map(async (config) => {
+    const pub = publicStorageProvider(config);
+    try {
+      const objects = await storageMigrationRepository.listObjects(config.id);
+      const readyObjects = objects.filter(o => o.status === 'ready');
+      pub.stats = {
+        fileCount: readyObjects.length,
+        totalBytes: readyObjects.reduce((sum, o) => sum + Math.max(0, Number(o.sizeBytes) || 0), 0),
+      };
+    } catch {
+      pub.stats = { fileCount: 0, totalBytes: 0 };
+    }
+    try {
+      const active = await storageMigrationRepository.findActiveTask(config.id);
+      if (active) {
+        pub.activeMigration = {
+          taskId: active.id,
+          ...(active.storageMigration ? {
+            targetProviderId: active.storageMigration.targetProviderId,
+            totalObjects: active.storageMigration.totalObjects,
+          } : { totalObjects: 0 }),
+          progress: active.progress,
+          status: active.status,
+        };
+      }
+    } catch {
+      // 活动迁移查询失败不影响配置列表展示
+    }
+    return pub;
+  }));
+}
+
 export async function listPublicStorageProviders(): Promise<StorageProviderConfig[]> {
-  return (await storageProviderRepository.list()).map(publicStorageProvider);
+  return attachStorageStats(await storageProviderRepository.list());
+}
+
+export async function listStorageProvidersWithHealthStats(): Promise<StorageProviderConfig[]> {
+  return listPublicStorageProviders();
 }
 
 export async function createStorageProviderFromInput(input: unknown): Promise<StorageProviderConfig> {
@@ -82,7 +119,40 @@ export async function chooseDefaultStorageProvider(id: string): Promise<StorageP
 }
 
 export async function removeStorageProvider(id: string): Promise<boolean> {
-  return storageProviderRepository.delete(id);
+  try {
+    return await storageProviderRepository.delete(id);
+  } catch (firstError) {
+    const firstRaw = firstError instanceof Error ? firstError.message : String(firstError);
+    const firstCause = (firstError as { cause?: unknown })?.cause instanceof Error ? (firstError as { cause: Error }).cause.message : '';
+    // 若仅因还有少量待清理旧副本而暂时拦截，先主动执行一次清理（仍无文件引用时直接删干净）
+    if (/待清理文件|清理旧文件/iu.test(firstRaw + firstCause)) {
+      try {
+        const { processStorageCleanupTasks } = await import('../storage/service.ts');
+        await processStorageCleanupTasks();
+        return await storageProviderRepository.delete(id);
+      } catch { /* 清理未完成或仍有关联文档则走下方统一友好报错 */ }
+    }
+    const error = firstError;
+
+    const raw = error instanceof Error ? error.message : String(error);
+    const cause = (error as { cause?: unknown })?.cause instanceof Error ? (error as { cause: Error }).cause.message : '';
+    const detail = `${raw} ${cause}`;
+    if (/关联文档|待清理文件|参与文件迁移|正在参与文件迁移/iu.test(detail)) {
+      const friendly = detail.includes('参与文件迁移') || detail.includes('正在参与文件迁移')
+        ? '该存储正在参与文件迁移任务，请等迁移完成后再移除'
+        : '该存储里还有未迁移走的文件，或后台正在清理旧文件副本，请稍等几秒或先迁移文件后再移除';
+      throw new StorageConflictError(friendly);
+    }
+    throw error;
+  }
+}
+
+export class StorageConflictError extends Error {
+  readonly statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageConflictError';
+  }
 }
 
 export async function checkStorageProviderHealth(id: string): Promise<{ providerId: string; available: boolean; message: string } | undefined> {
@@ -92,6 +162,37 @@ export async function checkStorageProviderHealth(id: string): Promise<{ provider
     const message = await createStorageProvider(provider).checkHealth();
     return { providerId: id, available: true, message };
   } catch (error) {
-    return { providerId: id, available: false, message: error instanceof Error ? error.message : String(error) };
+    return { providerId: id, available: false, message: describeStorageHealthError(error, provider) };
   }
+}
+
+function describeStorageHealthError(error: unknown, provider: StorageProviderConfig): string {
+  let cursor: unknown = error;
+  const texts: string[] = [];
+  const codes: string[] = [];
+  for (let depth = 0; depth < 5 && cursor; depth++) {
+    const e = cursor as { message?: unknown; cause?: unknown; Code?: unknown; name?: unknown; $metadata?: { httpStatusCode?: number } };
+    if (typeof e.message === 'string') texts.push(e.message);
+    if (typeof e.Code === 'string') codes.push(e.Code);
+    if (typeof e.name === 'string' && e.name !== 'Error') codes.push(e.name);
+    const status = e.$metadata?.httpStatusCode;
+    if (status === 403) codes.push('403');
+    if (status === 404) codes.push('404');
+    if (status === 301) codes.push('301');
+    cursor = e.cause;
+  }
+  const detailedHint = texts.find(m => /GetObject|DeleteObject|PutObject|下载权限|上传文件|删除文件|不兼容 S3 协议|不是标准 S3 格式/iu.test(m));
+  if (detailedHint) return detailedHint;
+  const blob = `${codes.join(' ')} ${texts.join(' ')}`.toLowerCase();
+  const where = provider.kind === 'local' ? '本地目录' : `Bucket「${provider.bucket || ''}」`;
+  if (/signaturedoesnotmatch|invalidaccesskeyid|403|accessdenied|forbidden/iu.test(blob)) {
+    if (/nosuchbucket/iu.test(blob)) return `存储桶 ${where} 不存在，请检查 Bucket 名称`;
+    return '访问密钥无效或没有权限（AccessKey 错误 / Secret 不匹配 / 权限不足），请检查密钥';
+  }
+  if (/nosuchbucket/iu.test(blob)) return `存储桶「${provider.bucket || ''}」不存在，请核对 Bucket 名称是否拼写正确`;
+  if (/permanentredirect|301|authorizationheadermalformed/iu.test(blob)) return 'Bucket 地域（Region）或服务地址（Endpoint）不匹配，请到控制台复制该地域的外网 Endpoint';
+  if (/enotfound|econnrefused|etimedout|fetch failed|network/iu.test(blob)) return '无法连接到对象存储服务器，请检查 Endpoint 地址与网络连接';
+  if (/enoent|eacces|not a directory/iu.test(blob)) return `本地存储目录不可读写（${texts[texts.length - 1] || '权限不足'}）`;
+  const lastClean = texts.filter(t => !t.includes('失败：')).pop();
+  return lastClean ? `${lastClean.slice(0, 160)}` : `${where} 连接测试未通过`;
 }

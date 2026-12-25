@@ -547,7 +547,8 @@ export async function handleSyncRoute(request: IncomingMessage, response: Server
   }
   if (request.method !== 'GET' || (pathname !== '/api/sync/changes' && pathname !== '/api/sync/conflicts')) return false;
   authorizeWorkspaceAction(context, 'read');
-  await requireTrustedSyncDevice(context);
+  // 读取冲突列表属于普通工作区只读操作；只有拉取同步变更批次才要求设备已信任
+  if (pathname === '/api/sync/changes') await requireTrustedSyncDevice(context);
   const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   if (pathname === '/api/sync/changes') {
     const position = readBoundedInteger(requestUrl.searchParams.get('cursor'), 0, 0, Number.MAX_SAFE_INTEGER, '同步游标');

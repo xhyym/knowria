@@ -123,20 +123,15 @@ function OriginalKbSvg({ id, size }: { id: BuiltinKnowledgeBaseIconId; size: num
       {id === 'book' && (
         <>
           <path
-            d="M4 5.5C4 4.67 4.67 4 5.5 4H10.5C11.33 4 12 4.67 12 5.5V19.5C12 18.67 11.33 18 10.5 18H5.5C4.67 18 4 17.33 4 16.5V5.5Z"
+            d="M12 6C10.2 4.6 7.6 4 4 4.5V18.5C7.6 18 10.2 18.6 12 20C13.8 18.6 16.4 18 20 18.5V4.5C16.4 4 13.8 4.6 12 6Z"
             fill="currentColor"
             fillOpacity="0.14"
             stroke="currentColor"
             strokeWidth="1.65"
             strokeLinejoin="round"
           />
-          <path
-            d="M20 5.5C20 4.67 19.33 4 18.5 4H13.5C12.67 4 12 4.67 12 5.5V19.5C12 18.67 12.67 18 13.5 18H18.5C19.33 18 20 17.33 20 16.5V5.5Z"
-            stroke="currentColor"
-            strokeWidth="1.65"
-            strokeLinejoin="round"
-          />
-          <path d="M15.2 4V9.5L16.7 8.4L18.2 9.5V4" stroke="currentColor" strokeWidth="1.45" strokeLinejoin="round" />
+          <path d="M12 6V20" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M15.4 5.1V9.8L17 8.7L18.6 9.8V5.3" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round" fill="none" />
         </>
       )}
 
@@ -231,14 +226,15 @@ function OriginalKbSvg({ id, size }: { id: BuiltinKnowledgeBaseIconId; size: num
       {id === 'bulb' && (
         <>
           <path
-            d="M12 3.8C8.6 3.8 6 6.4 6 9.6C6 11.8 7.2 13.6 8.8 14.7C9.2 15 9.5 15.6 9.5 16.2V17H14.5V16.2C14.5 15.6 14.8 15 15.2 14.7C16.8 13.6 18 11.8 18 9.6C18 6.4 15.4 3.8 12 3.8Z"
+            d="M12 3.8C8.5 3.8 5.8 6.5 5.8 9.9C5.8 12 6.8 13.6 8.2 14.8C8.7 15.2 9 15.8 9 16.4H15C15 15.8 15.3 15.2 15.8 14.8C17.2 13.6 18.2 12 18.2 9.9C18.2 6.5 15.5 3.8 12 3.8Z"
             fill="currentColor"
             fillOpacity="0.15"
             stroke="currentColor"
             strokeWidth="1.65"
             strokeLinejoin="round"
           />
-          <path d="M9.6 19.6H14.4M10.4 13.2L12 10.2L13.6 13.2" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M10.2 16.2V14.2L12 12L13.8 14.2V16.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d="M9 16.4H15M10 19.4H14" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
         </>
       )}
 
@@ -268,14 +264,14 @@ function OriginalKbSvg({ id, size }: { id: BuiltinKnowledgeBaseIconId; size: num
       {id === 'chat' && (
         <>
           <path
-            d="M4.5 6.8C4.5 5.53 5.53 4.5 6.8 4.5H17.2C18.47 4.5 19.5 5.53 19.5 6.8V13.8C19.5 15.07 18.47 16.1 17.2 16.1H10.6L6.4 19.3C5.8 19.75 4.95 19.33 4.95 18.58V16.1H6.8C5.53 16.1 4.5 15.07 4.5 13.8V6.8Z"
+            d="M6.8 4.5H17.2C18.75 4.5 20 5.75 20 7.3V13.4C20 14.95 18.75 16.2 17.2 16.2H10.4L5.6 19.6C5.05 20 4.3 19.6 4.3 18.95V7.3C4.3 5.75 5.55 4.5 7.3 4.5H6.8Z"
             fill="currentColor"
             fillOpacity="0.14"
             stroke="currentColor"
             strokeWidth="1.65"
             strokeLinejoin="round"
           />
-          <path d="M8.5 9.2H15.5M8.5 12.2H13" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" />
+          <path d="M8.3 9.2H15.7M8.3 12.2H13.2" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" />
         </>
       )}
 

@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { useEffect, useRef } from 'react';
 import { BookOpen, Eye, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { DRAWER_RIGHT_VARIANTS } from '../../lib/motion';
@@ -20,6 +21,11 @@ export function CitationDrawer({
   onPreviewDocument,
   onClose,
 }: CitationDrawerProps) {
+  const activeCardRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    activeCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [activeIndex]);
+
   return (
     <motion.aside
       variants={DRAWER_RIGHT_VARIANTS}
@@ -53,6 +59,7 @@ export function CitationDrawer({
           return (
             <div
               key={`${item.chunkId}-${item.index}`}
+              ref={isActive ? activeCardRef : undefined}
               role="button"
               tabIndex={0}
               onClick={() => onSelectIndex(item.index)}
@@ -88,6 +95,11 @@ export function CitationDrawer({
                   片段 #{item.chunkIndex + 1}
                 </span>
               </div>
+              {item.knowledgeBaseName && (
+                <div className="mt-1.5 flex items-center gap-1 text-micro text-muted">
+                  <span className="rounded bg-brand-soft px-1.5 py-0.5 text-brand-fg">{item.knowledgeBaseName}</span>
+                </div>
+              )}
 
               <p className="mt-2.5 whitespace-pre-wrap text-label leading-relaxed text-secondary">
                 {item.content}

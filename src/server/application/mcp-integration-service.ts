@@ -16,6 +16,8 @@ import type {
   UpdateMcpServerRequest,
 } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { AccessControlError } from './access-control-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { deleteCredential, getCredential, setCredential } from '../credential-store.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { discoverMcpTools, invokeMcpTool, type McpClientTarget } from '../mcp/client.ts';
@@ -137,6 +139,17 @@ function validateServerTarget(transport: 'http' | 'stdio', endpointUrl?: string,
   }
 }
 
+export interface McpManageOptions {
+  /** Stdio 扩展会在服务端启动进程，只有实例管理员可以配置或测试。 */
+  allowStdio: boolean;
+}
+
+function assertStdioAllowed(options: McpManageOptions, ...transports: string[]): void {
+  if (!options.allowStdio && transports.some(transport => transport !== 'http')) {
+    throw new AccessControlError('本地命令（Stdio）类型的 MCP 扩展会在服务端执行程序，仅实例管理员可以配置或测试', 403);
+  }
+}
+
 async function buildClientTargetAsync(server: McpServerRecord): Promise<McpClientTarget> {
   const headers = readSecretMap(headersCredentialKey(server.id));
 
@@ -200,11 +213,12 @@ export async function listWorkspaceMcpServers(workspaceId: string): Promise<McpS
   return mcpIntegrationRepository.listMcpServers(workspaceId);
 }
 
-export async function createWorkspaceMcpServer(workspaceId: string, input: CreateMcpServerRequest): Promise<McpServerRecord> {
+export async function createWorkspaceMcpServer(workspaceId: string, input: CreateMcpServerRequest, options: McpManageOptions): Promise<McpServerRecord> {
   const name = input.name?.trim();
   if (!name || name.length > 80) throw new Error('MCP 扩展名称不能为空且不超过 80 字');
   const category: McpDomainCategory = VALID_CATEGORIES.has(input.category) ? input.category : 'custom';
   const transport = input.transport === 'stdio' ? 'stdio' : 'http';
+  assertStdioAllowed(options, transport);
   validateServerTarget(transport, input.endpointUrl, input.command);
 
   const id = randomUUID();
@@ -255,6 +269,7 @@ export async function updateWorkspaceMcpServer(
   workspaceId: string,
   id: string,
   input: UpdateMcpServerRequest,
+  options: McpManageOptions,
 ): Promise<McpServerRecord | undefined> {
   const existing = await mcpIntegrationRepository.findMcpServer(workspaceId, id);
   if (!existing) return undefined;
@@ -262,7 +277,8 @@ export async function updateWorkspaceMcpServer(
   const name = input.name !== undefined ? input.name.trim() : existing.name;
   if (!name || name.length > 80) throw new Error('MCP 扩展名称不能为空且不超过 80 字');
   const category: McpDomainCategory = input.category && VALID_CATEGORIES.has(input.category) ? input.category : existing.category;
-  const transport = input.transport ?? existing.transport;
+  const transport = input.transport === undefined ? existing.transport : input.transport === 'stdio' ? 'stdio' : 'http';
+  assertStdioAllowed(options, existing.transport, transport);
   const endpointUrl = input.endpointUrl !== undefined ? input.endpointUrl.trim() : existing.endpointUrl;
   const command = input.command !== undefined ? input.command.trim() : existing.command;
   validateServerTarget(transport, endpointUrl, command);
@@ -419,7 +435,7 @@ export async function completeWorkspaceMcpOAuthCallback(query: URLSearchParams):
   // 授权成功后顺手拉取一次可用工具列表（即便暂未连通也不影响令牌已保存）
   let toolCount = server.discoveredTools.length;
   try {
-    const testResult = await testWorkspaceMcpServer(workspaceId, serverId);
+    const testResult = await testWorkspaceMcpServer(workspaceId, serverId, { allowStdio: false });
     toolCount = testResult.tools.length;
   } catch {
     // 忽略自动测试失败，用户可在面板中重试检测
@@ -444,9 +460,10 @@ export async function disconnectWorkspaceMcpOAuth(workspaceId: string, id: strin
 }
 
 /** 测试连通性并刷新已发现的工具列表，写入数据库供 Harness 和前端白名单勾选使用。 */
-export async function testWorkspaceMcpServer(workspaceId: string, id: string, signal?: AbortSignal): Promise<McpServerTestResult> {
+export async function testWorkspaceMcpServer(workspaceId: string, id: string, options: McpManageOptions, signal?: AbortSignal): Promise<McpServerTestResult> {
   const server = await mcpIntegrationRepository.findMcpServer(workspaceId, id);
   if (!server) throw new Error('MCP 扩展不存在');
+  assertStdioAllowed(options, server.transport);
   const startedAt = performance.now();
   try {
     const target = await buildClientTargetAsync(server);

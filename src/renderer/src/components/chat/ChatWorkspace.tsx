@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Settings2,
   ArrowDown,
   ArrowUpRight,
   BookmarkPlus,
@@ -9,6 +10,8 @@ import {
   ChevronRight,
   Copy,
   Download,
+  FileText,
+  MessageSquare,
   Loader2,
   Paperclip,
   Pencil,
@@ -22,11 +25,14 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { Button, MessagePlugin } from 'tdesign-react';
+import { notifyError } from '../../lib/notify';
+import { getThemePack } from '../../themes/packs';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { ThemePackId } from '../../themes/types';
 import type {
   ChatMessage,
+  ChatThreadSummary,
   CitationItem,
   ComposerAttachment,
   DocumentChunk,
@@ -34,12 +40,11 @@ import type {
   HarnessTaskMode,
   HarnessToolConfirmationRequest,
   KnowledgeBase,
+  NoteSummary,
   KnowledgeDocument,
   McpServerRecord,
   RemoteModelInfo,
 } from '../../types/workspace';
-import { AdminModuleIcon, type AdminIconKind } from '../icons/AdminIcons';
-import { KnowledgeBaseIcon } from '../icons/KnowledgeBaseIcon';
 import { DocumentPreviewModal, type DocumentPreviewTab } from '../knowledge/DocumentPreviewModal';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ChatComposer, readComposerFiles } from './ChatComposer';
@@ -54,9 +59,12 @@ interface ChatWorkspaceProps {
   attachments: ComposerAttachment[];
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
+  selectedKnowledgeBaseIds?: string[];
   linkedExtensions?: McpServerRecord[];
   disabledMcpServerIds?: string[];
   taskMode: HarnessTaskMode;
+  ragOnly?: boolean;
+  onToggleRagOnly?: (value: boolean) => void;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
   activeCitations: CitationItem[];
@@ -66,6 +74,7 @@ interface ChatWorkspaceProps {
   messageTraces?: Record<string, HarnessMessageTrace>;
   onDraftChange: (value: string) => void;
   onSelectKnowledgeBase: (kbId: string | null) => void;
+  onChangeKnowledgeBaseIds: (ids: string[]) => void;
   onToggleChatMcpServer?: (serverId: string) => void;
   onSelectTaskMode: (mode: HarnessTaskMode) => void;
   onSelectModel: (modelId: string) => void;
@@ -75,14 +84,20 @@ interface ChatWorkspaceProps {
   onTranscribeAudio: (audio: Blob, fileName: string, signal?: AbortSignal) => Promise<string>;
   audioSpeechEnabled: boolean;
   onSynthesizeSpeech: (text: string, signal?: AbortSignal) => Promise<Blob>;
+  isModelConfigured?: boolean;
+  onOpenModelSettings?: () => void;
   onOpenSettings: () => void;
   onOpenExtensions?: () => void;
   onOpenKnowledgeBase: (tab?: 'documents' | 'retrieve' | 'config') => void;
   onOpenNotes: () => void;
+  recentThreads?: ChatThreadSummary[];
+  recentNotes?: NoteSummary[];
+  onSelectThread?: (threadId: string) => void;
+  onOpenNote?: (noteId: string) => void;
   onSaveAsNote: (message: ChatMessage) => Promise<boolean>;
   onInspectCitation: (citations: CitationItem[], index: number) => void;
   onCloseCitationDrawer: () => void;
-  onDecideConfirmation: (decision: 'approved' | 'denied') => void;
+  onDecideConfirmation: (decision: 'approved' | 'denied', rememberForThread?: boolean) => void;
   onRegenerateMessage?: (assistantMessageIndex: number) => void;
   themePackId: ThemePackId;
   showMascotPerch: boolean;
@@ -92,50 +107,52 @@ interface ChatWorkspaceProps {
 }
 
 const SCENARIO_CHIPS: Array<{
-  iconKind: AdminIconKind;
   label: string;
-  desc: string;
   prompt: string;
   mode?: HarnessTaskMode;
   autoMountKb?: boolean;
 }> = [
   {
-    iconKind: 'notes',
     label: '精读总结重点',
-    desc: '提炼核心结论并自动标注原文出处',
     prompt: '请帮我精读当前资料，提炼出最核心的 3~5 个结论并标注来源。',
     mode: 'summary',
   },
   {
-    iconKind: 'knowledge',
     label: '知识库找答案',
-    desc: '跨文档混合检索，直达关键片段',
     prompt: '请结合我的知识库梳理相关资料，并用通俗的语言回答。',
     mode: 'answer',
     autoMountKb: true,
   },
   {
-    iconKind: 'harness',
     label: '对比方案优缺点',
-    desc: '多维度横向拆解选型与适用场景',
     prompt: '请对比资料中提到的不同方案，列出各自的优缺点和适用场景。',
     mode: 'research',
   },
   {
-    iconKind: 'tasks',
     label: '整理行动清单',
-    desc: '拆解为按优先级排序的执行步骤',
     prompt: '请把这些内容拆解成一份按优先级排序、可直接执行的行动清单。',
     mode: 'summary',
   },
 ];
 
+function formatFeedDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const isToday = date.toDateString() === now.toDateString();
+  if (isToday) {
+    return date.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
+  }
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
-  if (hour < 6) return '夜深了，想记录点什么？';
-  if (hour < 12) return '上午好，今天想聊点什么？';
-  if (hour < 18) return '下午好，想探索点什么？';
-  return '晚上好，想梳理哪些资料？';
+  if (hour < 6) return '夜深了';
+  if (hour < 12) return '上午好';
+  if (hour < 14) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
 }
 
 async function copyTextToClipboard(value: string): Promise<void> {
@@ -210,7 +227,7 @@ function ReasoningBlock({
           <button
             type="button"
             onClick={onOpenCitations}
-            className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-label font-medium text-brand transition-opacity hover:opacity-85"
+            className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-label font-medium text-brand-fg transition-opacity hover:opacity-85"
           >
             <BookOpen size={11.5} />
             <span>已参考 {citationCount} 处原文</span>
@@ -238,9 +255,12 @@ export function ChatWorkspace({
   attachments,
   knowledgeBases,
   selectedKnowledgeBaseId,
+  selectedKnowledgeBaseIds,
   linkedExtensions = [],
   disabledMcpServerIds = [],
   taskMode,
+  ragOnly = false,
+  onToggleRagOnly,
   availableModels,
   selectedModel,
   activeCitations,
@@ -250,6 +270,7 @@ export function ChatWorkspace({
   messageTraces,
   onDraftChange,
   onSelectKnowledgeBase,
+  onChangeKnowledgeBaseIds,
   onToggleChatMcpServer,
   onSelectTaskMode,
   onSelectModel,
@@ -259,6 +280,8 @@ export function ChatWorkspace({
   onTranscribeAudio,
   audioSpeechEnabled,
   onSynthesizeSpeech,
+  isModelConfigured = true,
+  onOpenModelSettings,
   onOpenSettings,
   onOpenExtensions,
   onOpenKnowledgeBase,
@@ -272,7 +295,12 @@ export function ChatWorkspace({
   onOpenWardrobe,
   onSubmit,
   onStopStreaming,
+  recentThreads = [],
+  recentNotes = [],
+  onSelectThread,
+  onOpenNote,
 }: ChatWorkspaceProps) {
+  const hasMascotForPack = getThemePack(themePackId).hasMascot;
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
@@ -324,7 +352,8 @@ export function ChatWorkspace({
   };
 
   const handleOpenCitationPreview = async (citation: CitationItem) => {
-    setPreviewTab('preview');
+    // 引用查看优先打开「切片」并定位到引用片段
+    setPreviewTab('chunks');
     setPreviewHighlightChunkIndex(citation.chunkIndex);
     setPreviewReaderContent('');
     setPreviewReaderError(null);
@@ -367,10 +396,7 @@ export function ChatWorkspace({
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      void MessagePlugin.error({
-        content: error instanceof Error ? error.message : '下载原件失败',
-        duration: 4000,
-      });
+      notifyError(error instanceof Error ? error.message : '下载原件失败', error);
     }
   };
 
@@ -406,6 +432,7 @@ export function ChatWorkspace({
 
   const selectedKb =
     knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId) ?? null;
+  const selectedKbBadges = knowledgeBases.filter((kb) => (selectedKnowledgeBaseIds ?? (selectedKnowledgeBaseId ? [selectedKnowledgeBaseId] : [])).includes(kb.id));
 
   const lastMessage = messages[messages.length - 1];
   const scrollSignal = `${messages.length}:${lastMessage?.content.length ?? 0}:${lastMessage?.reasoning?.length ?? 0}`;
@@ -587,7 +614,7 @@ export function ChatWorkspace({
           exit={{ opacity: 0 }}
           className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-canvas/88 backdrop-blur-sm"
         >
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand-fg">
             <Upload size={22} />
           </span>
           <p className="mt-3 text-body-lg font-medium text-ink">
@@ -601,10 +628,30 @@ export function ChatWorkspace({
     </AnimatePresence>
   );
 
-  // 空对话态：去黑话、大留白、专注居中的 C 端欢迎画布
+  // 空对话态：LobeHub 式松弛工作台 —— 左对齐问候 + 大输入框 + 轻快捷词 + 最近会话/笔记信息流
   if (messages.length === 0) {
     const featuredKbs = knowledgeBases.slice(0, 3);
     const hasAnyDocs = knowledgeBases.some((kb) => kb.documentCount > 0);
+    const feedItems = [
+      ...recentThreads.slice(0, 6).map((t) => ({
+        id: `thread-${t.id}`,
+        kind: 'thread' as const,
+        targetId: t.id,
+        title: t.title || '未命名对话',
+        preview: '继续这段对话，上下文与引用会自动恢复',
+        updatedAt: t.updatedAt,
+      })),
+      ...recentNotes.slice(0, 6).map((n) => ({
+        id: `note-${n.id}`,
+        kind: 'note' as const,
+        targetId: n.id,
+        title: n.title || '无标题笔记',
+        preview: (n.contentPreview || '打开笔记继续编辑').replace(/\s+/g, ' ').trim(),
+        updatedAt: n.updatedAt,
+      })),
+    ]
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .slice(0, 7);
 
     return (
       <div
@@ -612,7 +659,7 @@ export function ChatWorkspace({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={(event) => void handleDrop(event)}
-        className="hero-aura relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10"
+        className="hero-aura relative min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-12 sm:px-10 md:pt-8 lg:px-14 xl:px-20"
       >
         {dropOverlay}
 
@@ -620,39 +667,68 @@ export function ChatWorkspace({
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
-          className="w-full max-w-[760px]"
+          className="mx-auto w-full max-w-[920px] xl:max-w-[1040px] 2xl:max-w-[1120px]"
         >
-          <div
+          {/* 顶部小品牌行 + 轻提示胶囊 */}
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <img src="/knowria-app-icon.svg" alt="Knowria" className="h-7 w-7 rounded-lg shadow-sm" />
+              <span className="text-body-lg font-semibold tracking-[-0.01em] text-ink">Knowria</span>
+            </div>
+            <div className="hidden items-center rounded-full border border-line bg-surface/80 px-3.5 py-1.5 text-body-sm text-secondary shadow-[0_2px_10px_rgba(24,24,43,0.02)] sm:flex">
+              今天想读点什么、写点什么？
+            </div>
+          </div>
+
+          {/* 大问候语（左对齐、紧字距，不放副标题抢视觉） */}
+          <h1
             className={
-              showMascotPerch && themePackId !== 'pure-minimal'
-                ? 'mb-14 flex flex-col items-center text-center'
-                : 'mb-8 flex flex-col items-center text-center'
+              showMascotPerch && hasMascotForPack
+                ? 'mt-8 mb-10 text-[28px] font-semibold tracking-[-0.025em] text-ink sm:text-[30px]'
+                : 'mt-5 text-[28px] font-semibold tracking-[-0.025em] text-ink sm:text-[30px]'
             }
           >
-            <h1 className="text-display font-semibold text-ink sm:text-display">
-              {getTimeGreeting()}
-            </h1>
-            <p className="mt-2 text-body text-secondary">
-              直接提问，或挂载你的知识库开始阅读、溯源与创作
-            </p>
-          </div>
+            {getTimeGreeting()}
+          </h1>
+
+          {canWrite && !isModelConfigured ? (
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/20 bg-brand-soft/35 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-body-sm font-medium text-ink">开始对话前，先连接你的模型服务</p>
+                <p className="mt-0.5 text-caption text-muted">填入模型网关地址和 API Key 即可使用，密钥仅加密保存在本机。</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => (onOpenModelSettings ?? onOpenSettings)()}
+                className="mc-btn mc-btn-primary mc-btn-sm shrink-0"
+              >
+                <Settings2 size={13} />
+                <span>去配置模型</span>
+              </button>
+            </div>
+          ) : null}
 
           {canWrite ? (
             <ChatComposer
               autoFocus
+              spacious
+              placeholder="问点什么，或挂载知识库开始溯源阅读…"
               value={draft}
               isStreaming={isStreaming}
               attachments={attachments}
               knowledgeBases={knowledgeBases}
               selectedKnowledgeBaseId={selectedKnowledgeBaseId}
+              selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
               linkedExtensions={linkedExtensions}
               disabledMcpServerIds={disabledMcpServerIds}
               taskMode={taskMode}
+              ragOnly={ragOnly}
+              onToggleRagOnly={onToggleRagOnly}
               availableModels={availableModels}
               selectedModel={selectedModel}
               externalFeedback={dropFeedback}
               onChange={onDraftChange}
-              onSelectKnowledgeBase={onSelectKnowledgeBase}
+              onChangeKnowledgeBaseIds={onChangeKnowledgeBaseIds}
               onToggleChatMcpServer={onToggleChatMcpServer}
               onSelectTaskMode={onSelectTaskMode}
               onSelectModel={onSelectModel}
@@ -671,80 +747,107 @@ export function ChatWorkspace({
           ) : (
             <div
               role="status"
-              className="rounded-2xl border border-line bg-surface px-5 py-4 text-center text-body text-muted"
+              className="rounded-2xl border border-line bg-surface px-5 py-4 text-body text-muted"
             >
               当前空间为只读成员，你可以浏览已有对话、资料与笔记，无法发起新提问。
             </div>
           )}
 
-          {/* 快捷知识库挂载行（1 点即挂载） */}
+          {/* 轻量快捷词：文字链接式，不用 4 张彩色卡片抢视觉 */}
           {canWrite && (
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              {featuredKbs.map((kb) => {
-                const isMounted = selectedKnowledgeBaseId === kb.id;
-                return (
-                  <button
-                    key={kb.id}
-                    type="button"
-                    onClick={() =>
-                      onSelectKnowledgeBase(isMounted ? null : kb.id)
-                    }
-                    className={cn(
-                      'inline-flex items-center gap-2 rounded-full border py-1 pr-3 pl-1.5 text-body-sm transition-colors',
-                      isMounted
-                        ? 'border-line-strong bg-active font-medium text-ink'
-                        : 'border-line bg-surface text-secondary hover:border-line-strong hover:text-ink',
-                    )}
-                  >
-                    <KnowledgeBaseIcon name={kb.name} id={kb.id} icon={kb.icon} size="sm" />
-                    <span className="max-w-[150px] truncate">{kb.name}</span>
-                    <span className="text-label tabular-nums text-muted">
-                      {kb.documentCount} 篇
-                    </span>
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => onOpenKnowledgeBase('documents')}
-                className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong bg-surface px-3 py-1 text-body-sm text-muted transition-colors hover:border-ink/40 hover:text-ink"
-              >
-                <Plus size={13.5} />
-                <span>{hasAnyDocs ? '管理资料' : '导入第一份资料'}</span>
-              </button>
-            </div>
-          )}
-
-          {/* 4 张 Notion / Apple 风格极简场景快捷卡片 */}
-          {canWrite && (
-            <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2">
               {SCENARIO_CHIPS.map((chip) => (
                 <button
                   key={chip.label}
                   type="button"
                   onClick={() => handleScenarioClick(chip)}
-                  className="group flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 text-left transition-colors hover:border-line-strong hover:bg-hover/60"
+                  className="group inline-flex items-center gap-1 text-body-sm text-muted transition-colors hover:text-ink"
                 >
-                  <AdminModuleIcon
-                    kind={chip.iconKind}
-                    size={34}
-                    className="transition-transform duration-150 group-hover:scale-105"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-body font-medium text-ink">{chip.label}</span>
-                      <ArrowUpRight
-                        size={13.5}
-                        className="shrink-0 text-muted opacity-0 transition-all group-hover:opacity-100"
-                      />
-                    </div>
-                    <p className="mt-0.5 truncate text-label text-muted">{chip.desc}</p>
-                  </div>
+                  <span>{chip.label}</span>
+                  <ArrowUpRight size={12.5} className="opacity-40 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
                 </button>
               ))}
+              <span className="text-line-strong">|</span>
+              {featuredKbs.map((kb) => {
+                const currentIds = selectedKnowledgeBaseIds ?? (selectedKnowledgeBaseId ? [selectedKnowledgeBaseId] : []);
+                const isMounted = currentIds.includes(kb.id);
+                return (
+                  <button
+                    key={kb.id}
+                    type="button"
+                    onClick={() =>
+                      onChangeKnowledgeBaseIds(isMounted ? currentIds.filter(id => id !== kb.id) : [...currentIds, kb.id].slice(0, 5))
+                    }
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-body-sm transition-colors',
+                      isMounted ? 'bg-brand-soft font-medium text-brand-fg' : 'text-muted hover:bg-hover hover:text-ink',
+                    )}
+                  >
+                    <BookOpen size={12.5} />
+                    <span className="max-w-[120px] truncate">{kb.name}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => onOpenKnowledgeBase('documents')}
+                className="inline-flex items-center gap-1 text-body-sm text-muted transition-colors hover:text-ink"
+              >
+                <Plus size={12.5} />
+                <span>{hasAnyDocs ? '资料库' : '导入资料'}</span>
+              </button>
             </div>
           )}
+
+          {/* 最近会话与笔记信息流（LobeHub Recent topics 质感） */}
+          <div className="mt-9">
+            <div className="flex items-center gap-2 pb-2">
+              <span className="text-body font-semibold text-secondary">最近动态</span>
+              {feedItems.length > 0 && (
+                <span className="rounded-md bg-subtle px-1.5 py-0.5 text-caption font-medium tabular-nums text-muted">
+                  {feedItems.length}
+                </span>
+              )}
+            </div>
+
+            {feedItems.length > 0 ? (
+              <div className="divide-y divide-line/60">
+                {feedItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (item.kind === 'thread') onSelectThread?.(item.targetId);
+                      else onOpenNote?.(item.targetId);
+                    }}
+                    className="group flex w-full items-start gap-3.5 py-3.5 text-left transition-colors hover:bg-hover/40"
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105',
+                        item.kind === 'thread'
+                          ? 'bg-brand-soft text-brand-fg'
+                          : 'bg-[#f7efe2] text-[#b57023] dark:bg-amber-500/14 dark:text-amber-300',
+                      )}
+                    >
+                      {item.kind === 'thread' ? <MessageSquare size={16} strokeWidth={1.8} /> : <FileText size={16} strokeWidth={1.8} />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-4">
+                        <span className="truncate text-body-lg font-semibold text-ink">{item.title}</span>
+                        <span className="shrink-0 text-body-sm tabular-nums text-muted">{formatFeedDate(item.updatedAt)}</span>
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-body-sm text-muted">{item.preview}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="py-3 text-body-sm text-muted">
+                还没有最近记录。输入第一个问题，或到知识库导入资料开始整理。
+              </p>
+            )}
+          </div>
         </motion.div>
       </div>
     );
@@ -765,11 +868,15 @@ export function ChatWorkspace({
         {/* 顶部轻量操作条（导出 Markdown） */}
         <div className="flex shrink-0 items-center justify-between border-b border-line/60 bg-canvas px-5 py-2 sm:px-8">
           <div className="flex items-center gap-2 text-caption text-muted">
-            {selectedKb ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-subtle px-2 py-0.5 text-micro font-medium text-ink">
-                <BookOpen size={11.5} className="text-secondary" />
-                <span>{selectedKb.name}</span>
-              </span>
+            {selectedKbBadges.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedKbBadges.map((kb) => (
+                  <span key={kb.id} className="inline-flex items-center gap-1.5 rounded-md bg-subtle px-2 py-0.5 text-micro font-medium text-ink">
+                    <BookOpen size={11.5} className="text-secondary" />
+                    <span>{kb.name}</span>
+                  </span>
+                ))}
+              </div>
             ) : (
               <span>工作区对话</span>
             )}
@@ -807,15 +914,19 @@ export function ChatWorkspace({
                 return (
                   <div key={message.id} className="group/user flex justify-end">
                     <div className={cn('space-y-2', isEditingThis ? 'w-full max-w-[88%]' : 'max-w-[82%]')}>
-                      {(message.knowledgeBaseName ||
+                      {(message.knowledgeBaseName || (message.knowledgeBaseIds && message.knowledgeBaseIds.length > 0) ||
                         (message.attachments && message.attachments.length > 0)) && (
                         <div className="flex flex-wrap justify-end gap-1.5">
-                          {message.knowledgeBaseName && (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-micro font-medium text-secondary">
+                          {(message.knowledgeBaseNames && message.knowledgeBaseNames.length > 0
+                            ? message.knowledgeBaseNames
+                            : (message.knowledgeBaseIds ?? (message.knowledgeBaseId ? [message.knowledgeBaseId] : []))
+                              .map(kbId => knowledgeBases.find(k => k.id === kbId)?.name || message.knowledgeBaseName || '知识库')
+                          ).map((kbLabel, kbIdx) => (
+                            <span key={`${kbLabel}-${kbIdx}`} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-micro font-medium text-secondary">
                               <BookOpen size={11} />
-                              <span>{message.knowledgeBaseName}</span>
+                              <span>{kbLabel}</span>
                             </span>
-                          )}
+                          ))}
                           {message.attachments?.map((fileName, index) => (
                             <span
                               key={`${fileName}-${index}`}
@@ -1097,7 +1208,7 @@ export function ChatWorkspace({
               <button
                 type="button"
                 onClick={scrollToBottom}
-                className="popover-shadow pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-elevated px-3.5 text-body-sm font-medium text-secondary transition-colors hover:border-brand/40 hover:text-brand"
+                className="popover-shadow pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-elevated px-3.5 text-body-sm font-medium text-secondary transition-colors hover:border-brand/40 hover:text-brand-fg"
               >
                 <ArrowDown size={13.5} />
                 <span>回到底部</span>
@@ -1109,7 +1220,7 @@ export function ChatWorkspace({
         {/* 底部固定输入框 */}
         <div
           className={
-            showMascotPerch && themePackId !== 'pure-minimal'
+            showMascotPerch && hasMascotForPack
               ? 'shrink-0 bg-gradient-to-t from-canvas via-canvas to-canvas/85 px-5 pt-10 pb-5 sm:px-8'
               : 'shrink-0 bg-gradient-to-t from-canvas via-canvas to-canvas/85 px-5 pt-2 pb-5 sm:px-8'
           }
@@ -1169,16 +1280,27 @@ export function ChatWorkspace({
                       loading={pendingConfirmation.decision === 'denied'}
                       onClick={() => onDecideConfirmation('denied')}
                     >
-                      拒绝本次
+                      拒绝
                     </Button>
+                    {isExternalMcp && (
+                      <Button
+                        variant="outline"
+                        size="small"
+                        disabled={pendingConfirmation.decision !== null}
+                        title="本次对话后续调用该扩展的写操作不再弹确认（重启或新开会话失效）"
+                        onClick={() => onDecideConfirmation('approved', true)}
+                      >
+                        本会话自动执行
+                      </Button>
+                    )}
                     <Button
                       theme="primary"
                       size="small"
                       disabled={pendingConfirmation.decision !== null}
                       loading={pendingConfirmation.decision === 'approved'}
-                      onClick={() => onDecideConfirmation('approved')}
+                      onClick={() => onDecideConfirmation('approved', false)}
                     >
-                      {isExternalMcp ? '允许执行' : '确认写入'}
+                      {isExternalMcp ? '允许本次' : '确认写入'}
                     </Button>
                   </div>
                 </section>
@@ -1192,15 +1314,18 @@ export function ChatWorkspace({
                 attachments={attachments}
                 knowledgeBases={knowledgeBases}
                 selectedKnowledgeBaseId={selectedKnowledgeBaseId}
+                selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
                 linkedExtensions={linkedExtensions}
                 disabledMcpServerIds={disabledMcpServerIds}
                 taskMode={taskMode}
+                ragOnly={ragOnly}
+                onToggleRagOnly={onToggleRagOnly}
                 availableModels={availableModels}
                 selectedModel={selectedModel}
                 externalFeedback={dropFeedback}
                 placeholder="继续提问，敲 @ 切换知识库…"
                 onChange={onDraftChange}
-                onSelectKnowledgeBase={onSelectKnowledgeBase}
+                onChangeKnowledgeBaseIds={onChangeKnowledgeBaseIds}
                 onToggleChatMcpServer={onToggleChatMcpServer}
                 onSelectTaskMode={onSelectTaskMode}
                 onSelectModel={onSelectModel}
@@ -1271,6 +1396,13 @@ export function ChatWorkspace({
                 return (
                   <div
                     key={chunk.id}
+                    ref={isHighlighted ? (el) => {
+                      if (el && previewChunks.length > 0) {
+                        requestAnimationFrame(() => {
+                          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        });
+                      }
+                    } : undefined}
                     className={cn(
                       'rounded-xl border p-4 text-body-sm leading-relaxed text-secondary',
                       isHighlighted

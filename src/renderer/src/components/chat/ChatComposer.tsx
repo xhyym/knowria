@@ -1,6 +1,5 @@
 import {
   ArrowUp,
-  AtSign,
   BookOpen,
   Check,
   ChevronDown,
@@ -9,7 +8,7 @@ import {
   MessageCircle,
   Mic,
   Paperclip,
-  Sparkles,
+  ShieldCheck,
   Square,
   X,
 } from 'lucide-react';
@@ -96,9 +95,12 @@ interface ChatComposerProps {
   isStreaming: boolean;
   knowledgeBases: KnowledgeBase[];
   selectedKnowledgeBaseId: string | null;
+  selectedKnowledgeBaseIds?: string[];
   linkedExtensions?: McpServerRecord[];
   disabledMcpServerIds?: string[];
   taskMode: HarnessTaskMode;
+  ragOnly?: boolean;
+  onToggleRagOnly?: (value: boolean) => void;
   availableModels: RemoteModelInfo[];
   selectedModel: string;
   attachments: ComposerAttachment[];
@@ -106,7 +108,7 @@ interface ChatComposerProps {
   autoFocus?: boolean;
   externalFeedback?: string | null;
   onChange: (value: string) => void;
-  onSelectKnowledgeBase: (kbId: string | null) => void;
+  onChangeKnowledgeBaseIds: (ids: string[]) => void;
   onToggleChatMcpServer?: (serverId: string) => void;
   onSelectTaskMode: (mode: HarnessTaskMode) => void;
   onSelectModel: (modelId: string) => void;
@@ -120,7 +122,8 @@ interface ChatComposerProps {
   showMascotPerch?: boolean;
   onOpenWardrobe?: () => void;
   onSubmit: () => void;
-  onStopStreaming: () => void;
+  onStopStreaming: () => void;  spacious?: boolean;
+
 }
 
 export function ChatComposer({
@@ -128,17 +131,21 @@ export function ChatComposer({
   isStreaming,
   knowledgeBases,
   selectedKnowledgeBaseId,
+  selectedKnowledgeBaseIds,
   linkedExtensions = [],
   disabledMcpServerIds = [],
   taskMode,
+  ragOnly = false,
+  onToggleRagOnly,
   availableModels,
   selectedModel,
   attachments,
   placeholder = '输入问题，敲 @ 选择知识库，或拖入文档直接提问…',
   autoFocus = false,
+  spacious = false,
   externalFeedback = null,
   onChange,
-  onSelectKnowledgeBase,
+  onChangeKnowledgeBaseIds,
   onToggleChatMcpServer,
   onSelectTaskMode,
   onSelectModel,
@@ -148,7 +155,7 @@ export function ChatComposer({
   onTranscribeAudio,
   onOpenSettings,
   onOpenExtensions,
-  themePackId = 'celadon-cat',
+  themePackId = 'modern-ai',
   showMascotPerch = false,
   onOpenWardrobe,
   onSubmit,
@@ -173,8 +180,16 @@ export function ChatComposer({
   const [audioFeedback, setAudioFeedback] = useState<string | null>(null);
   const [attachmentFeedback, setAttachmentFeedback] = useState<string | null>(null);
 
-  const selectedKb =
-    knowledgeBases.find((kb) => kb.id === selectedKnowledgeBaseId) ?? null;
+  const selectedIds = useMemo(() => {
+    if (selectedKnowledgeBaseIds) return selectedKnowledgeBaseIds;
+    return selectedKnowledgeBaseId ? [selectedKnowledgeBaseId] : [];
+  }, [selectedKnowledgeBaseIds, selectedKnowledgeBaseId]);
+  const selectedKbs = useMemo(
+    () => selectedIds.map(id => knowledgeBases.find(kb => kb.id === id)).filter((kb): kb is KnowledgeBase => Boolean(kb)),
+    [selectedIds, knowledgeBases],
+  );
+  const selectedKb = selectedKbs[0] ?? null;
+  const ragOnlyActive = ragOnly && selectedIds.length > 0;
   const activeMode = TASK_MODES.find((item) => item.value === taskMode) ?? TASK_MODES[0]!;
   const ActiveModeIcon = activeMode.icon;
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !isStreaming;
@@ -251,7 +266,7 @@ export function ChatComposer({
       const nextText = value.slice(0, value.length - mentionMatch.tokenLength);
       onChange(nextText);
     }
-    onSelectKnowledgeBase(kb.id);
+    onChangeKnowledgeBaseIds(selectedIds.includes(kb.id) || selectedIds.length >= 5 ? selectedIds : [...selectedIds, kb.id]);
     setMentionDismissed(false);
     textareaRef.current?.focus();
   };
@@ -429,7 +444,7 @@ export function ChatComposer({
       active: item.value === taskMode,
       content: (
         <div className="flex items-start gap-2.5 py-1">
-          <Icon size={15} className="mt-0.5 shrink-0 text-brand" />
+          <Icon size={15} className="mt-0.5 shrink-0 text-brand-fg" />
           <div>
             <div className="text-body font-medium text-ink">{item.label}</div>
             <div className="text-label text-muted">{item.description}</div>
@@ -439,12 +454,11 @@ export function ChatComposer({
     };
   });
 
-  const hasContextBar =
-    Boolean(selectedKb) || attachments.length > 0 || linkedExtensions.length > 0;
+  const hasContextBar = selectedKbs.length > 0 || attachments.length > 0;
   const feedbackToShow = externalFeedback || attachmentFeedback;
 
   return (
-    <div className="composer-shadow relative rounded-composer border border-line-strong bg-surface transition-all focus-within:border-brand focus-within:ring-[3px] focus-within:ring-brand/12">
+    <div data-composer-shell className="relative rounded-[22px] border border-line bg-surface shadow-[0_2px_6px_rgba(24,24,43,0.02),0_16px_40px_-16px_rgba(24,24,43,0.08)] transition-all focus-within:border-line-strong focus-within:shadow-[0_2px_6px_rgba(24,24,43,0.03),0_20px_48px_-16px_rgba(24,24,43,0.12)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
       {/* 玩偶输入框趴件 */}
       {showMascotPerch && (
         <ComposerPerchMascot
@@ -472,7 +486,7 @@ export function ChatComposer({
                 className={cn(
                   'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-body transition-colors',
                   idx === mentionIndex
-                    ? 'bg-active font-medium text-brand'
+                    ? 'bg-active font-medium text-brand-fg'
                     : 'text-secondary hover:bg-hover hover:text-ink',
                 )}
               >
@@ -491,113 +505,24 @@ export function ChatComposer({
 
       {/* 顶部按需显示的上下文挂载条（知识库 + 附件） */}
       {hasContextBar && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-4 py-2.5">
-          {selectedKb && (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-subtle/80 py-1 pr-1.5 pl-1.5 text-body-sm text-ink">
-              <KnowledgeBaseIcon name={selectedKb.name} id={selectedKb.id} icon={selectedKb.icon} size="sm" className="!h-5 !w-5 !rounded-full" />
-              <span className="max-w-[180px] truncate font-medium">
-                {selectedKb.name}
-              </span>
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-0.5">
+          {selectedKbs.map(kb => (
+            <div key={kb.id} className="inline-flex items-center gap-1.5 rounded-full border border-brand/20 bg-brand-soft/60 py-1 pr-1.5 pl-1.5 text-body-sm text-ink">
+              <KnowledgeBaseIcon name={kb.name} id={kb.id} icon={kb.icon} size="sm" className="!h-5 !w-5 !rounded-full" />
+              <span className="max-w-[150px] truncate font-medium">{kb.name}</span>
               <button
                 type="button"
-                onClick={() => onSelectKnowledgeBase(null)}
-                aria-label="取消关联知识库"
+                onClick={() => onChangeKnowledgeBaseIds(selectedIds.filter(id => id !== kb.id))}
+                aria-label={`移除知识库 ${kb.name}`}
                 className="flex h-5 w-5 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink"
               >
                 <X size={12} />
               </button>
             </div>
+          ))}
+          {selectedKbs.length > 1 && (
+            <span className="text-caption text-muted">已同时挂载 {selectedKbs.length} 个库（跨库检索对比）</span>
           )}
-
-          {linkedExtensions.length > 0 && (() => {
-            const disabledSet = new Set(disabledMcpServerIds);
-            const activeInChat = linkedExtensions.filter((item) => !disabledSet.has(item.id));
-            const allPaused = activeInChat.length === 0;
-            const label = allPaused
-              ? `扩展已暂停 (${linkedExtensions.length})`
-              : activeInChat.length === 1 && linkedExtensions.length === 1
-                ? `已联动：${activeInChat[0]!.name}`
-                : `已联动 ${activeInChat.length}/${linkedExtensions.length} 项扩展`;
-
-            return (
-              <div ref={mcpMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setOpenMenu((m) => (m === 'mcp' ? null : 'mcp'))}
-                  title="点击按当前对话临时开关 MCP 扩展"
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors',
-                    allPaused
-                      ? 'border-line bg-subtle text-muted hover:text-ink'
-                      : 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'h-1.5 w-1.5 rounded-full',
-                      allPaused ? 'bg-muted' : 'bg-emerald-500',
-                    )}
-                  />
-                  <span className="max-w-[190px] truncate">{label}</span>
-                  <ChevronDown size={11.5} className="opacity-70" />
-                </button>
-
-                {openMenu === 'mcp' && (
-                  <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-2">
-                    <div className="flex items-center justify-between px-2 py-1">
-                      <span className="text-micro font-medium text-muted">本轮对话可用扩展</span>
-                      {onOpenExtensions && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenu(null);
-                            onOpenExtensions();
-                          }}
-                          className="text-micro font-medium text-secondary hover:text-ink"
-                        >
-                          管理全部 →
-                        </button>
-                      )}
-                    </div>
-                    <div className="mt-1 max-h-52 space-y-1 overflow-y-auto">
-                      {linkedExtensions.map((ext) => {
-                        const enabledHere = !disabledSet.has(ext.id);
-                        return (
-                          <div
-                            key={ext.id}
-                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-hover"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={cn(
-                                    'h-1.5 w-1.5 rounded-full',
-                                    enabledHere ? 'bg-emerald-500' : 'bg-muted',
-                                  )}
-                                />
-                                <span className="truncate text-body-sm font-medium text-ink">
-                                  {ext.name}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 text-micro text-muted">
-                                {ext.discoveredTools.length} 项能力
-                                {ext.requireConfirmation ? ' · 调用前确认' : ''}
-                              </div>
-                            </div>
-                            <Switch
-                              size="small"
-                              value={enabledHere}
-                              onChange={() => onToggleChatMcpServer?.(ext.id)}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
 
           {attachments.map((file, index) => (
             <Tag
@@ -644,71 +569,90 @@ export function ChatComposer({
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className="block max-h-[210px] min-h-[60px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-body-lg leading-relaxed text-ink outline-none placeholder:text-muted"
+        className={cn("block max-h-[240px] w-full resize-none bg-transparent px-5 pt-4 pb-2 text-[15px] leading-relaxed text-ink outline-none placeholder:text-muted", spacious ? "min-h-[136px]" : "min-h-[62px]")}
       />
 
       {/* 精简两区底部工具栏 */}
       <div
         ref={toolbarRef}
-        className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3"
+        className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3.5 pt-1.5"
       >
-        {/* 左侧仅留最核心 3 项 */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {/* 左侧轻量文字工具项 */}
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           {/* @ 选择知识库 */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'kb' ? null : 'kb'))}
               className={cn(
-                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-body-sm transition-colors',
-                selectedKb
-                  ? 'border-brand/30 bg-brand-soft font-medium text-brand'
-                  : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
+                'flex h-8 items-center gap-1.5 rounded-lg px-2 text-body-sm transition-colors hover:bg-hover',
+                selectedKbs.length > 0
+                  ? 'font-medium text-ink'
+                  : 'text-secondary hover:text-ink',
               )}
             >
-              <AtSign size={14} strokeWidth={1.9} />
-              <span>{selectedKb ? '切换知识库' : '知识库'}</span>
+              <BookOpen size={14.5} strokeWidth={1.8} className="text-muted" />
+              <span className="max-w-[110px] truncate">{selectedKbs.length > 1 ? `${selectedKbs.length} 个知识库` : selectedKb ? selectedKb.name : '知识库'}</span>
+              <ChevronDown size={12.5} className="text-muted" />
             </button>
 
             {openMenu === 'kb' && (
-              <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-1.5">
-                <div className="px-3 py-1.5 text-label font-medium text-muted">
-                  选择检索范围（输入 @ 也可快速唤起）
+              <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-80 rounded-2xl border border-line bg-elevated p-2">
+                <div className="flex items-center justify-between px-2.5 py-1.5">
+                  <span className="text-label font-medium text-muted">选择检索知识库（可多选，最多 5 个）</span>
+                  {selectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeKnowledgeBaseIds([])}
+                      className="text-micro font-medium text-secondary hover:text-ink"
+                    >
+                      清空
+                    </button>
+                  )}
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    onSelectKnowledgeBase(null);
-                    setOpenMenu(null);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
+                  onClick={() => onChangeKnowledgeBaseIds([])}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
                 >
                   <span>自由对话（不关联知识库）</span>
-                  {selectedKnowledgeBaseId === null && (
-                    <Check size={14} className="text-brand" />
-                  )}
+                  {selectedIds.length === 0 && <Check size={14} className="text-brand-fg" />}
                 </button>
-                <div className="max-h-56 overflow-y-auto">
+                <div className="mt-1 max-h-60 space-y-0.5 overflow-y-auto">
                   {knowledgeBases.map((kb) => {
-                    const isSelected = selectedKnowledgeBaseId === kb.id;
+                    const isSelected = selectedIds.includes(kb.id);
+                    const reachedMax = !isSelected && selectedIds.length >= 5;
                     return (
                       <button
                         key={kb.id}
                         type="button"
+                        disabled={reachedMax}
                         onClick={() => {
-                          onSelectKnowledgeBase(kb.id);
-                          setOpenMenu(null);
+                          onChangeKnowledgeBaseIds(
+                            isSelected
+                              ? selectedIds.filter(id => id !== kb.id)
+                              : [...selectedIds, kb.id].slice(0, 5),
+                          );
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-body transition-colors',
+                          isSelected ? 'bg-brand-soft/60 font-medium text-brand-fg' : 'text-secondary hover:bg-hover hover:text-ink',
+                          reachedMax && 'cursor-not-allowed opacity-45',
+                        )}
                       >
-                        <span className="min-w-0 truncate">{kb.name}</span>
-                        <span className="flex shrink-0 items-center gap-1.5 text-label tabular-nums text-muted">
-                          <span>{kb.documentCount} 篇</span>
-                          {isSelected && <Check size={14} className="text-brand" />}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className={cn('flex h-4 w-4 shrink-0 items-center justify-center rounded border', isSelected ? 'border-brand bg-accent text-accent-fg' : 'border-line-strong')}>
+                            {isSelected && <Check size={11} />}
+                          </span>
+                          <span className="min-w-0 truncate">{kb.name}</span>
                         </span>
+                        <span className="shrink-0 text-label tabular-nums text-muted">{kb.documentCount} 篇</span>
                       </button>
                     );
                   })}
+                </div>
+                <div className="mt-1.5 border-t border-line px-2.5 pt-2 text-right">
+                  <button type="button" onClick={() => setOpenMenu(null)} className="rounded-lg px-2 py-0.5 text-label font-medium text-brand-fg hover:bg-hover">完成</button>
                 </div>
               </div>
             )}
@@ -725,17 +669,146 @@ export function ChatComposer({
             <button
               type="button"
               className={cn(
-                'flex h-8.5 items-center gap-1.5 rounded-full border px-3 text-body-sm transition-colors',
-                taskMode !== 'answer'
-                  ? 'border-brand/30 bg-brand-soft font-medium text-brand'
-                  : 'border-line bg-subtle/65 text-secondary hover:border-line-strong hover:text-ink',
+                'flex h-8 items-center gap-1.5 rounded-lg px-2 text-body-sm transition-colors hover:bg-hover',
+                taskMode !== 'answer' ? 'font-medium text-ink' : 'text-secondary hover:text-ink',
               )}
             >
-              <ActiveModeIcon size={14} strokeWidth={1.85} />
+              <ActiveModeIcon size={14.5} strokeWidth={1.8} className="text-muted" />
               <span>{activeMode.label}</span>
-              <ChevronDown size={13} className="opacity-70" />
+              <ChevronDown size={12.5} className="text-muted" />
             </button>
           </Dropdown>
+
+          {/* 仅知识库回答：严格只依据已选知识库作答，不调用外部工具或通用知识 */}
+          <Tooltip
+            content={
+              selectedKbs.length > 0
+                ? ragOnlyActive
+                  ? `已开启：严格只根据「${selectedKbs.map(k => k.name).join('、')}」回答，已停用外部工具与通用知识补充`
+                  : '开启后严格只依据所选知识库回答，资料不足时明确说明'
+                : '先选择知识库后，可开启仅知识库回答'
+            }
+            placement="top"
+          >
+            <button
+              type="button"
+              disabled={selectedKbs.length === 0}
+              aria-pressed={ragOnlyActive}
+              onClick={() => onToggleRagOnly?.(!ragOnlyActive)}
+              className={cn(
+                'flex h-8 items-center gap-1.5 rounded-lg px-2 text-body-sm transition-colors',
+                selectedKbs.length === 0
+                  ? 'cursor-not-allowed text-muted opacity-50'
+                  : ragOnlyActive
+                    ? 'font-medium text-brand-fg hover:bg-brand-soft/60'
+                    : 'text-secondary hover:bg-hover hover:text-ink',
+              )}
+            >
+              <ShieldCheck size={14.5} strokeWidth={1.8} />
+              <span>仅知识库</span>
+            </button>
+          </Tooltip>
+
+          {linkedExtensions.length > 0 && (() => {
+            const disabledSet = new Set(disabledMcpServerIds);
+            const activeInChat = linkedExtensions.filter((item) => !disabledSet.has(item.id));
+            const allPaused = activeInChat.length === 0;
+            const label = allPaused
+              ? `已暂停 ${linkedExtensions.length}`
+              : activeInChat.length === 1 && linkedExtensions.length === 1
+                ? activeInChat[0]!.name
+                : `扩展 ${activeInChat.length}/${linkedExtensions.length}`;
+
+            if (ragOnlyActive) {
+              return (
+                <div
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle px-2.5 py-1 text-caption text-secondary"
+                  title="仅知识库模式下不会调用外部 MCP 扩展"
+                >
+                  <ShieldCheck size={11.5} className="text-brand-fg" />
+                  <span>外部扩展已停用</span>
+                </div>
+              );
+            }
+
+            return (
+              <div ref={mcpMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu((m) => (m === 'mcp' ? null : 'mcp'))}
+                  title="点击按当前对话临时开关 MCP 扩展"
+                  className={cn(
+                    'flex h-8 items-center gap-1.5 rounded-lg px-2 text-body-sm transition-colors hover:bg-hover',
+                    allPaused ? 'text-muted' : 'text-secondary hover:text-ink',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      allPaused ? 'bg-muted' : 'bg-brand-fg/70',
+                    )}
+                  />
+                  <span className="max-w-[190px] truncate">{label}</span>
+                  <ChevronDown size={11.5} className="opacity-70" />
+                </button>
+
+                {openMenu === 'mcp' && (
+                  <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-line bg-elevated p-2">
+                    <div className="flex items-center justify-between px-2 py-1">
+                      <span className="text-micro font-medium text-muted">本轮对话可用扩展</span>
+                      {onOpenExtensions && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            onOpenExtensions();
+                          }}
+                          className="text-micro font-medium text-secondary hover:text-ink"
+                        >
+                          管理全部 →
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 max-h-52 space-y-1 overflow-y-auto">
+                      {linkedExtensions.map((ext) => {
+                        const enabledHere = !disabledSet.has(ext.id);
+                        return (
+                          <div
+                            key={ext.id}
+                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 transition-colors hover:bg-hover"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    enabledHere ? 'bg-emerald-500' : 'bg-muted',
+                                  )}
+                                />
+                                <span className="truncate text-body-sm font-medium text-ink">
+                                  {ext.name}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-micro text-muted">
+                                {ext.discoveredTools.length} 项能力
+                                {ext.requireConfirmation ? ' · 写入前确认' : ' · 全部自动'}
+                              </div>
+                            </div>
+                            <Switch
+                              size="small"
+                              value={enabledHere}
+                              onChange={() => onToggleChatMcpServer?.(ext.id)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
         </div>
 
         {/* 右侧：模型 + 附件 + 语音 + 发送 */}
@@ -744,10 +817,9 @@ export function ChatComposer({
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
-              className="flex h-8.5 items-center gap-1.5 rounded-full px-2.5 text-body-sm text-secondary transition-colors hover:bg-hover hover:text-ink"
+              className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-body-sm text-secondary transition-colors hover:bg-hover hover:text-ink"
             >
-              <Sparkles size={13.5} className="text-brand" />
-              <span className="max-w-[138px] truncate">
+              <span className="max-w-[160px] truncate font-medium text-secondary">
                 {selectedModel || '选择模型'}
               </span>
               <ChevronDown size={12.5} className="text-muted" />
@@ -782,7 +854,7 @@ export function ChatComposer({
                       >
                         <span className="min-w-0 truncate">{model.id}</span>
                         {selectedModel === model.id && (
-                          <Check size={14} className="shrink-0 text-brand" />
+                          <Check size={14} className="shrink-0 text-brand-fg" />
                         )}
                       </button>
                     ))
@@ -795,7 +867,7 @@ export function ChatComposer({
                       setOpenMenu(null);
                       onOpenSettings();
                     }}
-                    className="w-full rounded-xl px-3 py-1.5 text-left text-body-sm text-brand transition-colors hover:bg-hover"
+                    className="w-full rounded-xl px-3 py-1.5 text-left text-body-sm text-brand-fg transition-colors hover:bg-hover"
                   >
                     管理外部 API 与模型设置…
                   </button>
@@ -877,11 +949,11 @@ export function ChatComposer({
               className={cn(
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all',
                 canSend
-                  ? 'bg-brand text-white shadow-accent hover:opacity-92 active:scale-95'
+                  ? 'bg-[#1f1f2b] text-white shadow-sm hover:bg-[#34344a] active:scale-95 dark:bg-white dark:text-[#16161d] dark:hover:bg-zinc-200'
                   : 'cursor-not-allowed bg-subtle text-muted',
               )}
             >
-              <ArrowUp size={17} strokeWidth={2.2} />
+              <ArrowUp size={17} strokeWidth={2.4} />
             </button>
           )}
         </div>

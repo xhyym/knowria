@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { readPublicSettings, updateSettings } from '../application/settings-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { checkStorageProviderHealth, chooseDefaultStorageProvider, createStorageProviderFromInput, listPublicStorageProviders, removeStorageProvider, updateStorageProviderFromInput } from '../application/storage-provider-service.ts';
+import { checkStorageProviderHealth, chooseDefaultStorageProvider, createStorageProviderFromInput, listPublicStorageProviders, removeStorageProvider, StorageConflictError, updateStorageProviderFromInput } from '../application/storage-provider-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { listAvailableModelProviders, listConfiguredRemoteModels } from '../application/model-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -82,8 +82,17 @@ export async function handleAdminRoute(request: IncomingMessage, response: Serve
     return true;
   }
   if (providerMatch && request.method === 'DELETE') {
-    const deleted = await removeStorageProvider(providerMatch[1]!);
-    sendJson(response, deleted ? 200 : 404, { deleted });
+    try {
+      const deleted = await removeStorageProvider(providerMatch[1]!);
+      if (!deleted) sendJson(response, 400, { error: '默认存储位置不能直接移除，请先把另一个存储设为默认，并迁移其中的文件' });
+      else sendJson(response, 200, { deleted });
+    } catch (error) {
+      if (error instanceof StorageConflictError) {
+        sendJson(response, 409, { error: error.message });
+        return true;
+      }
+      throw error;
+    }
     return true;
   }
   const healthMatch = /^\/api\/storage\/providers\/([^/]+)\/health$/u.exec(pathname);

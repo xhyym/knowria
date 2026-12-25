@@ -3,8 +3,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
   CreateApiKeyRequest,
   CreateMcpServerRequest,
-  ImportBailianMcpServerRequest,
-  SaveBailianMcpConfigRequest,
   UpdateMcpServerRequest,
 } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -23,14 +21,6 @@ import {
   testWorkspaceMcpServer,
   updateWorkspaceMcpServer,
 } from '../application/mcp-integration-service.ts';
-// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import {
-  clearBailianMcpConfig,
-  getBailianMcpConfigStatus,
-  importBailianMcpServer,
-  listBailianMcpServers,
-  saveBailianMcpConfig,
-} from '../mcp/bailian.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { objectBody, readBody, sendJson } from '../http.ts';
 
@@ -142,53 +132,6 @@ export async function handleMcpIntegrationRoute(
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/integrations/')) return false;
 
-  if (pathname === '/api/integrations/bailian/config') {
-    if (request.method === 'GET') {
-      authorizeWorkspaceAction(context, 'read');
-      sendJson(response, 200, getBailianMcpConfigStatus(context.workspaceId));
-      return true;
-    }
-    if (request.method === 'PUT') {
-      authorizeWorkspaceAction(context, 'write');
-      const body = objectBody(await readBody(request)) as unknown as SaveBailianMcpConfigRequest;
-      sendJson(response, 200, saveBailianMcpConfig(context.workspaceId, body));
-      return true;
-    }
-    if (request.method === 'DELETE') {
-      authorizeWorkspaceAction(context, 'write');
-      clearBailianMcpConfig(context.workspaceId);
-      sendJson(response, 200, { cleared: true });
-      return true;
-    }
-  }
-
-  if (pathname === '/api/integrations/bailian/servers' && request.method === 'GET') {
-    authorizeWorkspaceAction(context, 'read');
-    const requestUrl = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
-    const typeParam = requestUrl.searchParams.get('type') ?? '';
-    const keywords = requestUrl.searchParams.get('keywords') ?? '';
-    const classification = requestUrl.searchParams.get('classification') ?? '';
-    const pageNo = Number(requestUrl.searchParams.get('pageNo') ?? '1');
-    const pageSize = Number(requestUrl.searchParams.get('pageSize') ?? '20');
-    const result = await listBailianMcpServers(context.workspaceId, {
-      type: typeParam === 'OFFICIAL' || typeParam === 'CUSTOMER' ? typeParam : '',
-      keywords,
-      classification,
-      pageNo: Number.isFinite(pageNo) ? pageNo : 1,
-      pageSize: Number.isFinite(pageSize) ? pageSize : 20,
-    });
-    sendJson(response, 200, result);
-    return true;
-  }
-
-  if (pathname === '/api/integrations/bailian/import' && request.method === 'POST') {
-    authorizeWorkspaceAction(context, 'write');
-    const body = objectBody(await readBody(request)) as unknown as ImportBailianMcpServerRequest;
-    const result = await importBailianMcpServer(context.workspaceId, body);
-    sendJson(response, 201, result);
-    return true;
-  }
-
   if (pathname === '/api/integrations/mcp-servers') {
     if (request.method === 'GET') {
       authorizeWorkspaceAction(context, 'read');
@@ -198,7 +141,7 @@ export async function handleMcpIntegrationRoute(
     if (request.method === 'POST') {
       authorizeWorkspaceAction(context, 'write');
       const body = objectBody(await readBody(request)) as unknown as CreateMcpServerRequest;
-      const created = await createWorkspaceMcpServer(context.workspaceId, body);
+      const created = await createWorkspaceMcpServer(context.workspaceId, body, { allowStdio: context.isInstanceAdmin });
       sendJson(response, 201, created);
       return true;
     }
@@ -235,7 +178,7 @@ export async function handleMcpIntegrationRoute(
   const testMatch = /^\/api\/integrations\/mcp-servers\/([^/]+)\/test$/u.exec(pathname);
   if (testMatch && request.method === 'POST') {
     authorizeWorkspaceAction(context, 'write');
-    const result = await testWorkspaceMcpServer(context.workspaceId, decodeURIComponent(testMatch[1]!));
+    const result = await testWorkspaceMcpServer(context.workspaceId, decodeURIComponent(testMatch[1]!), { allowStdio: context.isInstanceAdmin });
     sendJson(response, 200, result);
     return true;
   }
@@ -246,7 +189,7 @@ export async function handleMcpIntegrationRoute(
     if (request.method === 'PATCH') {
       authorizeWorkspaceAction(context, 'write');
       const body = objectBody(await readBody(request)) as unknown as UpdateMcpServerRequest;
-      const updated = await updateWorkspaceMcpServer(context.workspaceId, serverId, body);
+      const updated = await updateWorkspaceMcpServer(context.workspaceId, serverId, body, { allowStdio: context.isInstanceAdmin });
       if (!updated) sendJson(response, 404, { error: 'MCP 扩展不存在' });
       else sendJson(response, 200, updated);
       return true;

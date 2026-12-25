@@ -1,6 +1,10 @@
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { resolveDiscoveredToolReadOnly } from './tool-risk.ts';
 import { spawn } from 'node:child_process';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { McpDiscoveredTool, McpTransportType } from '../../shared/contracts.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { guardedMcpFetch } from './guarded-fetch.ts';
 
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const DEFAULT_MCP_TIMEOUT_MS = 25_000;
@@ -60,7 +64,7 @@ function normalizeTools(rawTools: unknown): McpDiscoveredTool[] {
     const schema = record.inputSchema && typeof record.inputSchema === 'object' && !Array.isArray(record.inputSchema)
       ? (record.inputSchema as Record<string, unknown>)
       : { type: 'object', properties: {} };
-    tools.push({ name, description, inputSchema: schema });
+    tools.push({ name, description, inputSchema: schema, readOnly: resolveDiscoveredToolReadOnly(name, record.annotations) });
   }
   return tools;
 }
@@ -122,7 +126,7 @@ async function withHttpMcpSession<T>(
     const body = isNotification
       ? { jsonrpc: '2.0', method, ...(Object.keys(params).length > 0 ? { params } : {}) }
       : { jsonrpc: '2.0', id, method, params };
-    const response = await fetch(endpointUrl, {
+    const response = await guardedMcpFetch(endpointUrl, {
       method: 'POST',
       headers: {
         ...baseHeaders,

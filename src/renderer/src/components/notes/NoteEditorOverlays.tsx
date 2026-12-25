@@ -622,7 +622,7 @@ export function NoteAiAssistPanel({
 
         {/* 报错提示 */}
         {errorMsg && (
-          <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-3.5 py-2.5 text-caption text-red-700 dark:text-red-400">
+          <div role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-caption text-danger">
             {errorMsg}
           </div>
         )}

@@ -1,22 +1,10 @@
 import type { KnowledgeBaseRagConfig } from '../../shared/contracts.ts';
 import { deleteCredential, getCredential, setCredential } from '../credential-store.ts';
-import { loadEnvConfig } from '../env.ts';
+import { createDefaultKnowledgeBaseRagConfig } from '../models/default-settings.ts';
 
-const INITIAL_SETTINGS = loadEnvConfig().initialSettings;
-
-/** 返回与本地服务初始模型配置一致的知识库默认检索参数。 */
+/** 返回未配置模型端点的默认知识库检索参数（跟随全局模型配置服务）。 */
 export function getDefaultKnowledgeBaseRag(): KnowledgeBaseRagConfig {
-  return structuredClone({
-    useGlobalEmbedding: true,
-    embedding: INITIAL_SETTINGS.embedding,
-    useGlobalReranker: true,
-    reranker: INITIAL_SETTINGS.reranker,
-    chunkSize: 900,
-    chunkOverlap: 120,
-    topK: 6,
-    scoreThreshold: 0,
-    retrievalMode: 'hybrid',
-  });
+  return createDefaultKnowledgeBaseRagConfig();
 }
 
 /** 从系统凭据库恢复知识库专属密钥，配置正文始终只包含非敏感字段。 */

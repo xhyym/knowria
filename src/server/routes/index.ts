@@ -29,6 +29,8 @@ import { handleSyncRoute } from './sync.ts';
 import { handleMcpIntegrationRoute } from './mcp.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleIconAssetRoute } from './icon-assets.ts';
+import { handleFestivalThemeRoute } from './festival-themes.ts';
+import { handleModelConfigRoute } from './model-config.ts';
 
 /** 按领域分发 API 请求，返回 false 表示没有匹配的路由。 */
 export async function dispatchApiRequest(request: IncomingMessage, response: ServerResponse, pathname: string, context: RequestContext): Promise<boolean> {
@@ -82,6 +84,7 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
       workspaceId: context.workspaceId,
       userId: context.userId,
       decision,
+      rememberForThread: body.rememberForThread === true,
     });
     sendJson(response, resolved ? 200 : 409, { resolved });
     return true;
@@ -112,7 +115,8 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
       sendJson(response, 409, { error: '此运行缺少续跑所需的上下文' });
       return true;
     }
-    if (previous.knowledgeBaseId) await assertKnowledgeBaseAccess(context, previous.knowledgeBaseId, 'read');
+    const replayKbIds = retryContext.knowledgeBaseIds?.length ? retryContext.knowledgeBaseIds : (previous.knowledgeBaseId ? [previous.knowledgeBaseId] : []);
+    for (const kbId of replayKbIds) await assertKnowledgeBaseAccess(context, kbId, 'read');
     if (!await readConversation(previous.threadId, context) && retryContext.threadExisted !== false) {
       sendJson(response, 409, { error: '原会话已删除或当前用户无权访问' });
       return true;
@@ -121,6 +125,7 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
       threadId: previous.threadId,
       message: previous.query,
       ...(previous.knowledgeBaseId ? { knowledgeBaseId: previous.knowledgeBaseId } : {}),
+      ...(replayKbIds.length > 0 ? { knowledgeBaseIds: replayKbIds } : {}),
       ...(previous.model ? { model: previous.model } : {}),
       enableThinking: retryContext.enableThinking,
       ragOnly: retryContext.ragOnly,
@@ -151,7 +156,8 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
       sendJson(response, 409, { error: '此运行已开始写入操作，整轮重试可能重复产生副作用。请检查工作区后重新发起问答' });
       return true;
     }
-    if (previous.knowledgeBaseId) await assertKnowledgeBaseAccess(context, previous.knowledgeBaseId, 'read');
+    const replayKbIds = retryContext.knowledgeBaseIds?.length ? retryContext.knowledgeBaseIds : (previous.knowledgeBaseId ? [previous.knowledgeBaseId] : []);
+    for (const kbId of replayKbIds) await assertKnowledgeBaseAccess(context, kbId, 'read');
     if (!await readConversation(previous.threadId, context) && retryContext.threadExisted !== false) {
       sendJson(response, 409, { error: '原会话已删除或当前用户无权访问' });
       return true;
@@ -160,6 +166,7 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
       threadId: previous.threadId,
       message: previous.query,
       ...(previous.knowledgeBaseId ? { knowledgeBaseId: previous.knowledgeBaseId } : {}),
+      ...(replayKbIds.length > 0 ? { knowledgeBaseIds: replayKbIds } : {}),
       ...(previous.model ? { model: previous.model } : {}),
       enableThinking: retryContext.enableThinking,
       ragOnly: retryContext.ragOnly,
@@ -193,8 +200,10 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
     sendJson(response, 200, { ...detail, actions: { canResume, canRetry } });
     return true;
   }
+  if (await handleModelConfigRoute(request, response, pathname, context)) return true;
   if (await handleAdminRoute(request, response, pathname, context)) return true;
   if (await handleMcpIntegrationRoute(request, response, pathname, context)) return true;
+  if (await handleFestivalThemeRoute(request, response, pathname, context)) return true;
   if (await handleIconAssetRoute(request, response, pathname, context)) return true;
   if (await handleMediaRoute(request, response, pathname, context)) return true;
   if (await handleKnowledgeRoute(request, response, pathname, context)) return true;

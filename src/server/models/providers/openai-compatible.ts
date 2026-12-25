@@ -18,6 +18,42 @@ async function readJson(response: Response, operation: string): Promise<Record<s
   return value as Record<string, unknown>;
 }
 
+/** 把上游返回的 JSON 错误体尽量提取成人类可读的 message（不要整段 JSON 甩给用户）。 */
+export function cleanUpstreamErrorDetail(raw: string, status: number): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    if (status === 401 || status === 403) return '鉴权失败（API Key 无效或未授权），请检查密钥设置';
+    if (status === 404) return '接口地址不存在（404），请检查模型服务地址是否填对（如是否需要 /v1 后缀）';
+    if (status === 429) return '请求过于频繁或额度已用尽（429），请稍后重试';
+    return `服务返回异常状态（HTTP ${status}）`;
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (parsed && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      const errObj = obj.error && typeof obj.error === 'object' ? obj.error as Record<string, unknown> : null;
+      const msg = (typeof errObj?.message === 'string' && errObj.message)
+        || (typeof obj.message === 'string' && obj.message)
+        || (typeof obj.error === 'string' && obj.error)
+        || (typeof obj.msg === 'string' && obj.msg);
+      if (msg) {
+        // 常见英文上游报错翻译成简洁中文，保留关键数值信息
+        if (/invalid api key|authentication fails|incorrect api key|unauthorized|invalid_api_key/iu.test(msg)) {
+          return 'API Key 无效或鉴权失败（401），请前往「模型服务」检查并更新密钥';
+        }
+        if (/model.*not found|does not exist|not_found_error/iu.test(msg)) {
+          return `模型不存在或未开通：${msg.slice(0, 120)}`;
+        }
+        return msg.replace(/\s+/gu, ' ').slice(0, 220);
+      }
+    }
+  } catch {
+    // 非 JSON 响应（如 HTML 错误页），截取纯文本
+  }
+  if (/<!doctype html|<html/iu.test(trimmed)) return `服务返回了网页而非接口数据（HTTP ${status}），请检查服务地址是否正确`;
+  return trimmed.replace(/\s+/gu, ' ').slice(0, 220);
+}
+
 /** 将上游错误响应限制在 2 KiB，避免大响应占满内存或污染服务端错误信息。 */
 async function readErrorResponse(response: Response): Promise<string> {
   if (!response.body) return '服务未提供错误详情';
@@ -46,7 +82,8 @@ async function readErrorResponse(response: Response): Promise<string> {
     reader.releaseLock();
   }
   const detail = decoder.decode(Buffer.concat(chunks.map(chunk => Buffer.from(chunk)), totalBytes));
-  return `${detail}${truncated ? '…（错误详情已截断）' : ''}` || '服务未提供错误详情';
+  const cleaned = cleanUpstreamErrorDetail(detail, response.status);
+  return `${cleaned}${truncated ? '…（错误详情已截断）' : ''}` || '服务未提供错误详情';
 }
 
 async function listRemoteModels(baseUrl: string, apiKey: string, options: { signal?: AbortSignal } = {}): Promise<RemoteModelInfo[]> {
@@ -62,6 +99,9 @@ async function listRemoteModels(baseUrl: string, apiKey: string, options: { sign
 
 async function embedTexts(config: EmbeddingConfig, texts: string[], options: { signal?: AbortSignal } = {}): Promise<number[][]> {
   if (texts.length === 0) return [];
+  if (!config.baseUrl || !config.baseUrl.trim() || !config.model || !config.model.trim()) {
+    throw new Error('向量模型尚未配置服务地址或模型名称，请先前往「设置 → 模型服务」配置向量模型后再使用语义检索');
+  }
   const vectors: number[][] = [];
   for (let start = 0; start < texts.length; start += 16) {
     const batch = texts.slice(start, start + 16);
@@ -76,11 +116,27 @@ async function embedTexts(config: EmbeddingConfig, texts: string[], options: { s
   return vectors;
 }
 
+function buildRerankEndpointCandidates(baseUrl: string): string[] {
+  const base = normalizeBase(baseUrl);
+  if (base.endsWith('/rerank')) return [base];
+  if (/\/v\d+$/iu.test(base)) return [`${base}/rerank`];
+  // 优先尝试标准子路径 ${base}/rerank，404 时再尝试 OpenAI 风格的 ${base}/v1/rerank（兼容只填根域名的用户）
+  return [`${base}/rerank`, `${base}/v1/rerank`];
+}
+
 async function rerankDocuments(config: ProviderEndpointConfig, query: string, documents: string[], topN: number, options: { signal?: AbortSignal } = {}): Promise<Array<{ index: number; score: number }>> {
-  const base = normalizeBase(config.baseUrl);
-  const endpoint = base.endsWith('/rerank') ? base : `${base}/rerank`;
-  const response = await fetch(endpoint, { method: 'POST', headers: headers(config.apiKey), body: JSON.stringify({ model: config.model, query, documents, top_n: topN }), signal: options.signal });
-  const payload = await readJson(response, '重排请求');
+  const endpoints = buildRerankEndpointCandidates(config.baseUrl);
+  let payload: Record<string, unknown> | undefined;
+  for (let i = 0; i < endpoints.length; i++) {
+    const response = await fetch(endpoints[i]!, { method: 'POST', headers: headers(config.apiKey), body: JSON.stringify({ model: config.model, query, documents, top_n: topN }), signal: options.signal });
+    if (!response.ok && response.status === 404 && i < endpoints.length - 1) {
+      await response.body?.cancel().catch(() => {});
+      continue;
+    }
+    payload = await readJson(response, '重排请求');
+    break;
+  }
+  if (!payload) throw new Error('重排请求失败：未获取到响应');
   const data = Array.isArray(payload.results) ? payload.results : Array.isArray(payload.data) ? payload.data : [];
   return data.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')).map(item => ({ index: Number(item.index ?? item.document_index ?? 0), score: Number(item.relevance_score ?? item.score ?? 0) })).filter(item => Number.isInteger(item.index) && item.index >= 0 && item.index < documents.length && Number.isFinite(item.score));
 }

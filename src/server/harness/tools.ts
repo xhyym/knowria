@@ -1,5 +1,5 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { CreateNoteRequest, RetrievedChunk, RetrieveResponse } from '../../shared/contracts.ts';
+import type { CreateNoteRequest, ExternalMcpConfirmationPolicy, RetrievedChunk, RetrieveResponse } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ModelToolCall, ModelToolDefinition } from '../models/types.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -15,6 +15,8 @@ import { retrieveKnowledgeBase } from '../application/retrieval-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { executeScopedExternalMcpTool, type ScopedExternalMcpTool } from '../application/mcp-integration-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { isMcpToolReadOnly } from '../mcp/tool-risk.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { WorkspaceRole } from '../repositories/workspace-repository.ts';
 
 export interface HarnessToolContext {
@@ -26,7 +28,17 @@ export interface HarnessToolContext {
   isInstanceAdmin?: boolean;
   canWriteWorkspace: boolean;
   knowledgeBaseId?: string;
+  /** 当前会话挂载的知识库 ID 集合（支持多库） */
+  knowledgeBaseIds?: string[];
+  /** 仅知识库回答：只开放当前挂载知识库的只读检索/精读工具，禁用外部 MCP、跨库检索、笔记与写工具。 */
+  ragOnly?: boolean;
   externalMcpTools?: ScopedExternalMcpTool[];
+  /** 本次会话中用户已选择「本会话自动执行」的外部 MCP serverId 集合（内存态，仅跳过写操作确认） */
+  autoApprovedExternalServerIds?: ReadonlySet<string>;
+  /** 外部 MCP 工具确认策略（来自「设置 → 行为」） */
+  externalMcpConfirmationPolicy?: ExternalMcpConfirmationPolicy;
+  /** 禁止主动补充检索（行为设置关闭 proactiveRetrieval 时生效） */
+  disableProactiveSearch?: boolean;
   signal?: AbortSignal;
 }
 
@@ -138,6 +150,20 @@ const listDocumentsTool: HarnessToolRegistration = {
       return {
         content: JSON.stringify({ knowledgeBaseId: explicitKbId, total: page.total, documents: items }),
         summary: query ? `按「${query}」找到 ${items.length} 篇资料` : `读取到 ${items.length}/${page.total} 篇资料清单`,
+      };
+    }
+
+    const allowedKbIds = Array.isArray(input.__allowedKbIds) ? input.__allowedKbIds.filter((v): v is string => typeof v === 'string') : [];
+    if (allowedKbIds.length > 1) {
+      const pages = await Promise.all(allowedKbIds.map(async (kbId) => {
+        await assertKnowledgeBaseAccess(reqCtx, kbId, 'read');
+        const page = await listKnowledgeBaseDocumentsPage(kbId, { offset: 0, limit: Math.min(limit, 20), query });
+        return page.items.map((doc) => ({ documentId: doc.id, knowledgeBaseId: kbId, title: doc.title, mimeType: doc.mimeType, chunkCount: doc.chunkCount, summary: doc.summary ? doc.summary.slice(0, 200) : undefined }));
+      }));
+      const combined = pages.flat().slice(0, limit);
+      return {
+        content: JSON.stringify({ knowledgeBaseIds: allowedKbIds, total: combined.length, documents: combined }),
+        summary: `在 ${allowedKbIds.length} 个挂载知识库中找到 ${combined.length} 篇资料`,
       };
     }
 
@@ -257,6 +283,23 @@ const searchKnowledgeBaseTool: HarnessToolRegistration = {
   confirmation: 'none',
   async execute(input, context) {
     const reqCtx = toRequestContext(context);
+    const allowedKbIds = Array.isArray(input.__allowedKbIds) ? input.__allowedKbIds.filter((v): v is string => typeof v === 'string') : [];
+    if (allowedKbIds.length > 1 && !(typeof input.knowledgeBaseId === 'string' && input.knowledgeBaseId.trim())) {
+      const { retrieveAcrossKnowledgeBases } = await import('../application/multi-kb-retrieval-service.ts');
+      const queryRaw = typeof input.query === 'string' ? input.query.trim() : '';
+      if (!queryRaw || queryRaw.length > 1000) throw new Error('补充检索问题必须为 1 到 1000 个字符');
+      const topKRaw = typeof input.topK === 'number' && Number.isInteger(input.topK) ? Math.max(1, Math.min(6, input.topK)) : 4;
+      const multi = await retrieveAcrossKnowledgeBases({ context: reqCtx, knowledgeBaseIds: allowedKbIds, query: queryRaw, topK: topKRaw, useReranker: true, signal: context.signal });
+      const mapped: RetrievedChunk[] = multi.chunks.map(c => ({
+        ...c,
+        knowledgeBaseName: c.knowledgeBaseName,
+        finalScore: c.rerankScore ?? c.finalScore,
+      }));
+      return formatRetrievalResult({
+        query: queryRaw, chunks: mapped, usedEmbeddingModel: 'multi-kb', usedEmbeddingDimensions: 0,
+        retrievalMode: multi.retrievalMode ?? 'hybrid', stages: multi.stages, timingMs: multi.timingMs,
+      });
+    }
     let targetKbId = (typeof input.knowledgeBaseId === 'string' && input.knowledgeBaseId.trim())
       ? input.knowledgeBaseId.trim()
       : context.knowledgeBaseId;
@@ -383,17 +426,22 @@ function findExternalMcpTool(toolName: string, context?: Pick<HarnessToolContext
   return context?.externalMcpTools?.find(item => item.qualifiedName === toolName);
 }
 
+const RAG_ONLY_ALLOWED_TOOL_NAMES = new Set(['list_documents', 'read_document_overview', 'search_knowledge_base']);
+
 /** 仅向模型公开当前运行具备权限的内置工具 + 匹配当前工作区/知识库作用域的外部 MCP 工具。 */
 export function listAvailableHarnessTools(context: HarnessToolContext): ModelToolDefinition[] {
+  const ragOnly = context.ragOnly === true && Boolean(context.knowledgeBaseId);
   const builtin = [...registeredTools.values()]
     .filter((tool) => {
+      if (ragOnly) return RAG_ONLY_ALLOWED_TOOL_NAMES.has(tool.definition.name);
+      if (context.disableProactiveSearch && tool.definition.name === 'search_knowledge_base') return false;
       if (tool.permission === 'write') return context.canWriteWorkspace;
       if (tool.scope === 'knowledge_base') return context.knowledgeBaseId !== undefined;
       return true;
     })
     .map((tool) => tool.definition);
 
-  const external: ModelToolDefinition[] = (context.externalMcpTools ?? []).map((item) => ({
+  const external: ModelToolDefinition[] = (ragOnly ? [] : (context.externalMcpTools ?? [])).map((item) => ({
     name: item.qualifiedName,
     description: `[扩展·${item.serverName}] ${item.tool.description || item.tool.name}`,
     parameters: item.tool.inputSchema && typeof item.tool.inputSchema === 'object'
@@ -404,15 +452,36 @@ export function listAvailableHarnessTools(context: HarnessToolContext): ModelToo
   return [...builtin, ...external];
 }
 
-export function requiresHarnessToolConfirmation(toolName: string, context?: Pick<HarnessToolContext, 'externalMcpTools'>): boolean {
+export function isHarnessToolAllowedInRagOnly(toolName: string): boolean {
+  return RAG_ONLY_ALLOWED_TOOL_NAMES.has(toolName);
+}
+
+export function requiresHarnessToolConfirmation(
+  toolName: string,
+  context?: Pick<HarnessToolContext, 'externalMcpTools' | 'ragOnly' | 'autoApprovedExternalServerIds' | 'externalMcpConfirmationPolicy'>,
+): boolean {
+  if (context?.ragOnly === true) return false;
   const external = findExternalMcpTool(toolName, context);
-  if (external) return external.requireConfirmation;
+  if (external) {
+    const policy = context?.externalMcpConfirmationPolicy ?? 'read_only_auto';
+    if (policy === 'auto_all') return false;
+    if (policy === 'confirm_all') {
+      if (context?.autoApprovedExternalServerIds?.has(external.serverId)) return false;
+      return true;
+    }
+    // 默认策略 read_only_auto：只读工具自动执行，写入按需确认
+    if (isMcpToolReadOnly(external.tool)) return false;
+    // 用户已在当前会话中选择过「本会话自动执行」此扩展
+    if (context?.autoApprovedExternalServerIds?.has(external.serverId)) return false;
+    return external.requireConfirmation;
+  }
   return registeredTools.get(toolName)?.confirmation === 'required';
 }
 
 export function isHarnessToolWrite(toolName: string, context?: Pick<HarnessToolContext, 'externalMcpTools'>): boolean {
   const external = findExternalMcpTool(toolName, context);
-  if (external) return external.requireConfirmation;
+  // 写入判定必须按工具本身的只读/写入属性，不能因用户关闭确认而把删除/写入当成只读（否则失去防重放保护）
+  if (external) return !isMcpToolReadOnly(external.tool);
   return registeredTools.get(toolName)?.permission === 'write';
 }
 
@@ -435,11 +504,21 @@ export function describeHarnessToolConfirmation(call: ModelToolCall, context?: P
 
 /** 校验工具名、确认策略、权限范围和参数，再执行注册工具或外部 MCP 工具。 */
 export async function executeHarnessTool(call: ModelToolCall, context: HarnessToolContext, confirmationGranted = false): Promise<HarnessToolResult> {
+  if (context.disableProactiveSearch && call.name === 'search_knowledge_base') {
+    throw new HarnessToolAuthorizationError('当前已在「设置 → 行为」中关闭主动补充检索，请仅依据首轮检索资料回答');
+  }
   if (!call.id || call.id.length > 200) throw new Error('模型工具调用 ID 无效');
   if (call.arguments.length > 16_000) throw new Error('模型工具调用参数超过 16 KiB 限制');
+  if (context.ragOnly === true) {
+    const allowedKbIds = context.knowledgeBaseIds?.length ? context.knowledgeBaseIds : (context.knowledgeBaseId ? [context.knowledgeBaseId] : []);
+    if (allowedKbIds.length === 0) throw new HarnessToolAuthorizationError('仅知识库模式未关联有效的知识库');
+    if (!RAG_ONLY_ALLOWED_TOOL_NAMES.has(call.name)) {
+      throw new HarnessToolAuthorizationError('当前已开启「仅知识库回答」，不能调用外部扩展、笔记、写操作或其他知识库工具');
+    }
+  }
   const external = findExternalMcpTool(call.name, context);
   if (external) {
-    if (external.requireConfirmation && !confirmationGranted) {
+    if (requiresHarnessToolConfirmation(call.name, context) && !confirmationGranted) {
       throw new HarnessToolAuthorizationError(`外部 MCP 工具需要用户确认后才能执行：${external.serverName} / ${external.tool.name}`);
     }
     const argumentsValue = parseHarnessToolInput(call);
@@ -466,6 +545,26 @@ export async function executeHarnessTool(call: ModelToolCall, context: HarnessTo
     throw new HarnessToolAuthorizationError(`当前运行没有知识库读取权限：${call.name}`);
   }
   const argumentsValue = parseHarnessToolInput(call);
+  if (context.ragOnly === true) {
+    const allowedKbIds = context.knowledgeBaseIds?.length ? context.knowledgeBaseIds : (context.knowledgeBaseId ? [context.knowledgeBaseId] : []);
+    if (call.name === 'search_knowledge_base' || call.name === 'list_documents') {
+      if (typeof argumentsValue.knowledgeBaseId === 'string' && argumentsValue.knowledgeBaseId.trim() && !allowedKbIds.includes(argumentsValue.knowledgeBaseId.trim())) {
+        throw new HarnessToolAuthorizationError('仅知识库模式只允许检索本次已挂载的知识库范围');
+      }
+      if (allowedKbIds.length === 1) argumentsValue.knowledgeBaseId = allowedKbIds[0];
+      else delete argumentsValue.knowledgeBaseId;
+      (argumentsValue as Record<string, unknown>).__allowedKbIds = allowedKbIds;
+    } else if (call.name === 'read_document_overview') {
+      const reader = await readDocumentForReader(String(argumentsValue.documentId ?? ''));
+      if (reader && !allowedKbIds.includes(reader.document.knowledgeBaseId)) {
+        throw new HarnessToolAuthorizationError('仅知识库模式只允许读取本次已挂载知识库内的文档');
+      }
+    }
+  } else if ((call.name === 'search_knowledge_base' || call.name === 'list_documents') && context.knowledgeBaseIds && context.knowledgeBaseIds.length > 1) {
+    if (typeof argumentsValue.knowledgeBaseId !== 'string' || !argumentsValue.knowledgeBaseId.trim()) {
+      (argumentsValue as Record<string, unknown>).__allowedKbIds = context.knowledgeBaseIds;
+    }
+  }
   return tool.execute(argumentsValue, context);
 }
 
@@ -486,6 +585,7 @@ function formatRetrievalResult(retrieval: RetrieveResponse): HarnessToolResult {
   const snippets = retrieval.chunks.map((chunk, index) => ({
     index: index + 1,
     documentTitle: chunk.documentTitle,
+    ...(chunk.knowledgeBaseName ? { knowledgeBaseName: chunk.knowledgeBaseName } : {}),
     chunkIndex: chunk.chunkIndex,
     content: chunk.content.slice(0, 1800),
     score: chunk.finalScore,

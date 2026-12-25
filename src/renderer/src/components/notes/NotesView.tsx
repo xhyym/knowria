@@ -55,6 +55,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import type { Editor } from '@tiptap/react';
 import { Dropdown, MessagePlugin, type DropdownOption } from 'tdesign-react';
+import { notifyError } from '../../lib/notify';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import type { KnowledgeBase, NoteItem, NoteSummary } from '../../types/workspace';
@@ -562,10 +563,7 @@ export function NotesView({
       }
       return savedNote;
     } catch (error) {
-      void MessagePlugin.error({
-        content: error instanceof Error ? error.message : '保存笔记失败',
-        duration: 4000,
-      });
+      notifyError(error instanceof Error ? error.message : '保存笔记失败', error);
       return null;
     } finally {
       isSavingRef.current = false;
@@ -639,14 +637,14 @@ export function NotesView({
       setOpenedNoteId(created.id);
       onSelectNote(created.id);
     } catch (error) {
-      void MessagePlugin.error({ content: error instanceof Error ? error.message : '新建笔记失败', duration: 4000 });
+      notifyError(error instanceof Error ? error.message : '新建笔记失败', error);
     }
   };
 
   const handleImportMarkdownFile = async (file: File) => {
     if (!canWrite) return;
     if (file.size > 200_000) {
-      void MessagePlugin.error({ content: 'Markdown 文件不能超过 200 KB', duration: 3500 });
+      notifyError('Markdown 文件不能超过 200 KB', undefined);
       return;
     }
     await flushBeforeSwitch();
@@ -659,7 +657,7 @@ export function NotesView({
       onSelectNote(created.id);
       void MessagePlugin.success({ content: `已导入「${created.title}」`, duration: 2500 });
     } catch (error) {
-      void MessagePlugin.error({ content: error instanceof Error ? error.message : '导入 Markdown 失败', duration: 4000 });
+      notifyError(error instanceof Error ? error.message : '导入 Markdown 失败', error);
     }
   };
 
@@ -703,7 +701,7 @@ export function NotesView({
       await navigator.clipboard.writeText(`# ${titleDraft.trim() || '未命名笔记'}\n\n${contentDraft}`);
       void MessagePlugin.success({ content: '已复制 Markdown 全文', duration: 2000 });
     } catch {
-      void MessagePlugin.error({ content: '复制失败，请检查剪贴板权限', duration: 3000 });
+      notifyError('复制失败，请检查剪贴板权限', undefined);
     }
   };
 
@@ -721,9 +719,9 @@ export function NotesView({
     if (!canWrite) return;
     const target = noteSummaries.find((n) => n.id === noteId);
     const confirmed = await confirmAction({
-      title: target ? `删除「${target.title || '未命名笔记'}」？` : '删除这篇笔记？',
-      description: '删除后该笔记无法恢复。',
-      confirmText: '确认删除',
+      title: target ? `删除笔记「${target.title || '未命名笔记'}」？` : '删除这篇笔记？',
+      description: '笔记内容会被永久删除，无法找回。',
+      confirmText: '删除',
       danger: true,
     });
     if (!confirmed) return;
@@ -740,7 +738,7 @@ export function NotesView({
       await refreshNoteData();
       void MessagePlugin.success({ content: '笔记已删除', duration: 2200 });
     } catch (error) {
-      void MessagePlugin.error({ content: error instanceof Error ? error.message : '删除笔记失败', duration: 4000 });
+      notifyError(error instanceof Error ? error.message : '删除笔记失败', error);
     }
   };
 
@@ -765,7 +763,7 @@ export function NotesView({
       setIsSyncPopoverOpen(false);
       void MessagePlugin.success({ content: '已同步切片并向量化到知识库', duration: 2800 });
     } catch (error) {
-      void MessagePlugin.error({ content: error instanceof Error ? error.message : '同步入库失败', duration: 4500 });
+      notifyError(error instanceof Error ? error.message : '同步入库失败', error);
     } finally {
       setIsIngesting(false);
     }
@@ -1217,13 +1215,13 @@ export function NotesView({
                     <span>正在保存…</span>
                   </span>
                 ) : isDirty ? (
-                  <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span className="inline-flex items-center gap-1 text-warning">
+                    <span className="h-1.5 w-1.5 rounded-full bg-warning" />
                     <span>编辑中</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1">
-                    <Check size={12} className="text-emerald-600 dark:text-emerald-400" />
+                    <Check size={12} className="text-success" />
                     <span>已保存{lastSavedAt ? ` · ${formatClockTime(lastSavedAt)}` : ''}</span>
                   </span>
                 )}
@@ -1401,7 +1399,7 @@ export function NotesView({
           {/* 主编辑区 + 右侧可折叠目录大纲 */}
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 sm:px-10">
-              <div className="mx-auto flex w-full max-w-[780px] flex-col pb-24">
+              <div className="mx-auto flex min-h-full w-full max-w-[780px] flex-col pb-16">
                 {/* 无边界超大标题 */}
                 <input
                   value={titleDraft}
@@ -1463,13 +1461,9 @@ export function NotesView({
                   />
                 </div>
 
-                {/* 无边界 Tiptap 写作画布 */}
-                <div className="note-editor relative mt-2 flex-1">
-                  <EditorContent editor={editor} />
-
                   {/* 空白笔记时的 Notion 风格轻量起手模板条 */}
                   {!contentDraft.trim() && canWrite && (
-                    <div className="mt-6 rounded-2xl border border-dashed border-line-strong/80 bg-surface/50 p-4">
+                    <div className="mt-5 rounded-xl border border-line bg-subtle/40 p-3.5">
                       <p className="text-caption text-muted">直接输入正文、输入 <code className="rounded bg-subtle px-1 font-mono">/</code> 插入内容块，或一键套用模板：</p>
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
                         {NOTE_TEMPLATES.map((tpl) => (
@@ -1489,7 +1483,7 @@ export function NotesView({
                             setAiSelectionContext(null);
                             setIsAiPanelOpen(true);
                           }}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-ink px-2.5 text-caption font-medium text-canvas transition-opacity hover:opacity-90"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-caption font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90"
                         >
                           <Sparkles size={12} />
                           <span>让 AI 帮我起草</span>
@@ -1497,6 +1491,11 @@ export function NotesView({
                       </div>
                     </div>
                   )}
+
+                {/* 无边界 Tiptap 写作画布 */}
+                <div className="note-editor relative mt-3">
+                  <EditorContent editor={editor} />
+
                 </div>
               </div>
             </div>

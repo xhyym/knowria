@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type {
   ChatMessage,
   ChatThreadDetail,
@@ -18,6 +18,22 @@ import type { ConversationRepository, SaveConversationTurnInput } from './conver
 type ThreadRow = typeof threads.$inferSelect;
 type MessageRow = typeof messages.$inferSelect;
 
+function parseKbIds(json: string | null, fallback: string | null): string[] {
+  const ids = new Set<string>();
+  if (json) {
+    try {
+      const arr = JSON.parse(json);
+      if (Array.isArray(arr)) {
+        for (const v of arr) if (typeof v === 'string' && v.trim()) ids.add(v.trim());
+      }
+    } catch {
+      // ignore malformed json, fall back to knowledgeBaseId
+    }
+  }
+  if (ids.size === 0 && fallback) ids.add(fallback);
+  return [...ids].slice(0, 10);
+}
+
 function parseJson<Value>(json: string, fieldName: string): Value {
   try {
     return JSON.parse(json) as Value;
@@ -27,10 +43,12 @@ function parseJson<Value>(json: string, fieldName: string): Value {
 }
 
 function mapThread(row: ThreadRow, messageCount = 0): ChatThreadSummary {
+  const ids = parseKbIds(row.knowledgeBaseIdsJson ?? null, row.knowledgeBaseId);
   return {
     id: row.id,
     title: row.title,
     knowledgeBaseId: row.knowledgeBaseId,
+    ...(ids.length > 0 ? { knowledgeBaseIds: ids } : {}),
     ...(row.model ? { model: row.model } : {}),
     messageCount: Number(messageCount),
     createdAt: row.createdAt,
@@ -38,7 +56,9 @@ function mapThread(row: ThreadRow, messageCount = 0): ChatThreadSummary {
   };
 }
 
-function mapMessage(row: MessageRow): ChatMessage {
+function mapMessage(row: MessageRow, kbNames: Map<string, string> = new Map()): ChatMessage {
+  const ids = parseKbIds(row.knowledgeBaseIdsJson ?? null, row.knowledgeBaseId);
+  const names = ids.map(id => kbNames.get(id) ?? (row.knowledgeBaseId === id ? row.knowledgeBaseName ?? undefined : undefined)).filter((n): n is string => Boolean(n));
   return {
     id: row.id,
     threadId: row.threadId,
@@ -49,6 +69,8 @@ function mapMessage(row: MessageRow): ChatMessage {
     ...(row.citationValidationJson ? { citationValidation: parseJson<CitationValidation>(row.citationValidationJson, 'citation_validation_json') } : {}),
     ...(row.knowledgeBaseId ? { knowledgeBaseId: row.knowledgeBaseId } : {}),
     ...(row.knowledgeBaseName ? { knowledgeBaseName: row.knowledgeBaseName } : {}),
+    ...(ids.length > 0 ? { knowledgeBaseIds: ids } : {}),
+    ...(names.length > 0 ? { knowledgeBaseNames: names } : {}),
     ...(row.model ? { model: row.model } : {}),
     ...(row.attachmentsJson ? { attachments: parseJson<string[]>(row.attachmentsJson, 'attachments_json') } : {}),
     createdAt: row.createdAt,
@@ -74,6 +96,12 @@ function boundedPage(input: { offset: number; limit: number }): { offset: number
 
 /** 使用 Drizzle 保存会话和消息，Harness 完成状态及同步修订在同一事务提交。 */
 export class SqliteConversationRepository implements ConversationRepository {
+  private async loadKbNames(ids: string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await sqliteDrizzle.select({ id: knowledgeBases.id, name: knowledgeBases.name }).from(knowledgeBases).where(inArray(knowledgeBases.id, ids));
+    return new Map(rows.map(r => [r.id, r.name]));
+  }
+
   async list(workspaceId?: string): Promise<ChatThreadSummary[]> {
     try {
       const count = sql<number>`(SELECT count(*) FROM ${messages} WHERE ${messages.threadId} = ${threads.id})`;
@@ -116,7 +144,11 @@ export class SqliteConversationRepository implements ConversationRepository {
         .from(threads).leftJoin(messages, eq(messages.threadId, threads.id)).where(conditions).groupBy(threads.id).limit(1);
       if (!thread) return undefined;
       const rows = await sqliteDrizzle.select().from(messages).where(eq(messages.threadId, id)).orderBy(messages.createdAt, messages.id);
-      return { ...mapThread(thread.thread, thread.messageCount), messages: rows.map(mapMessage) };
+      const kbIds = new Set<string>();
+      for (const id of parseKbIds(thread.thread.knowledgeBaseIdsJson, thread.thread.knowledgeBaseId)) kbIds.add(id);
+      for (const r of rows) for (const id of parseKbIds(r.knowledgeBaseIdsJson, r.knowledgeBaseId)) kbIds.add(id);
+      const kbNames = await this.loadKbNames([...kbIds]);
+      return { ...mapThread(thread.thread, thread.messageCount), messages: rows.map(r => mapMessage(r, kbNames)) };
     } catch (error) {
       throw new Error(`读取 SQLite 会话详情失败：${id}`, { cause: error });
     }
@@ -132,39 +164,48 @@ export class SqliteConversationRepository implements ConversationRepository {
       await sqliteDrizzle.transaction(async transaction => {
         const [existing] = await transaction.select().from(threads).where(eq(threads.id, input.threadId)).limit(1);
         if (existing && existing.workspaceId !== workspaceId) throw new Error(`会话不属于当前工作区：${input.threadId}`);
-        if (input.knowledgeBaseId) {
-          const [knowledgeBase] = await transaction.select({ id: knowledgeBases.id, name: knowledgeBases.name })
-            .from(knowledgeBases).where(and(eq(knowledgeBases.id, input.knowledgeBaseId), eq(knowledgeBases.workspaceId, workspaceId))).limit(1);
-          if (!knowledgeBase) throw new Error(`会话知识库不存在或不属于当前工作区：${input.knowledgeBaseId}`);
+        const requestedIds = [...new Set([
+          ...(input.knowledgeBaseIds ?? []).map(id => id.trim()).filter(Boolean),
+          ...(input.knowledgeBaseId ? [input.knowledgeBaseId.trim()] : []),
+        ])];
+        const primaryKbId = input.knowledgeBaseId ?? requestedIds[0] ?? null;
+        const kbNamesInTx = new Map<string, string>();
+        if (requestedIds.length > 0) {
+          const foundRows = await transaction.select({ id: knowledgeBases.id, name: knowledgeBases.name })
+            .from(knowledgeBases).where(and(inArray(knowledgeBases.id, requestedIds), eq(knowledgeBases.workspaceId, workspaceId)));
+          for (const r of foundRows) kbNamesInTx.set(r.id, r.name);
+          if (foundRows.length !== requestedIds.length) throw new Error('部分挂载的知识库不存在，请刷新后重试');
         }
         if (existing) {
           await transaction.update(threads).set({
             title: input.title,
-            knowledgeBaseId: input.knowledgeBaseId ?? null,
+            knowledgeBaseId: primaryKbId,
+            knowledgeBaseIdsJson: requestedIds.length > 0 ? JSON.stringify(requestedIds) : null,
             model: input.model,
             updatedAt: timestamp,
           }).where(eq(threads.id, input.threadId));
         } else {
           await transaction.insert(threads).values({
             id: input.threadId, workspaceId, createdBy: userId, title: input.title,
-            knowledgeBaseId: input.knowledgeBaseId ?? null, model: input.model,
+            knowledgeBaseId: primaryKbId, knowledgeBaseIdsJson: requestedIds.length > 0 ? JSON.stringify(requestedIds) : null, model: input.model,
             createdAt: timestamp, updatedAt: timestamp,
           });
         }
-        const [knowledgeBase] = input.knowledgeBaseId
-          ? await transaction.select({ name: knowledgeBases.name }).from(knowledgeBases).where(eq(knowledgeBases.id, input.knowledgeBaseId)).limit(1)
-          : [];
+        const kbIdsJson = requestedIds.length > 0 ? JSON.stringify(requestedIds) : null;
+        const kbDisplayNames = requestedIds.map(id => kbNamesInTx.get(id)).filter((n): n is string => Boolean(n));
+        const primaryName = primaryKbId ? kbNamesInTx.get(primaryKbId) ?? kbDisplayNames[0] ?? null : null;
         await transaction.insert(messages).values([
           {
             id: userMessageId, threadId: input.threadId, role: 'user', content: input.userContent,
-            knowledgeBaseId: input.knowledgeBaseId ?? null, model: input.model,
+            knowledgeBaseId: primaryKbId, knowledgeBaseIdsJson: kbIdsJson, model: input.model,
             attachmentsJson: JSON.stringify(input.userAttachments), createdAt: timestamp,
           },
           {
             id: assistantMessageId, threadId: input.threadId, role: 'assistant', content: input.assistantContent,
             reasoning: input.reasoning || null, citationsJson: JSON.stringify(input.citations),
             citationValidationJson: input.citationValidation ? JSON.stringify(input.citationValidation) : null,
-            knowledgeBaseId: input.knowledgeBaseId ?? null, knowledgeBaseName: knowledgeBase?.name ?? null,
+            knowledgeBaseId: primaryKbId, knowledgeBaseName: primaryName,
+            knowledgeBaseIdsJson: kbIdsJson,
             model: input.model, attachmentsJson: '[]',
             createdAt: new Date(Date.parse(timestamp) + 1).toISOString(),
           },

@@ -1,14 +1,4 @@
 @layer base {
-  .rounded-control { border-radius: var(--radius-control); }
-  .rounded-card { border-radius: var(--radius-card); }
-  .rounded-panel { border-radius: var(--radius-panel); }
-  .rounded-composer { border-radius: var(--radius-composer); }
-  .shadow-card { box-shadow: var(--shadow-card); }
-  .shadow-composer { box-shadow: var(--shadow-composer); }
-  .shadow-popover { box-shadow: var(--shadow-popover); }
-  .shadow-accent { box-shadow: var(--shadow-accent); }
-  .shadow-card-hover { box-shadow: var(--shadow-card-hover); }
-
   html,
   body,
   #root {
@@ -22,12 +12,6 @@
     line-height: 1.6;
     background-color: var(--bg-frame);
     color: var(--text-ink);
-    -webkit-font-smoothing: auto;
-    -moz-osx-font-smoothing: auto;
-  }
-
-  [theme-mode='dark'] body,
-  [data-theme='dark'] body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -54,6 +38,16 @@
   ::selection {
     background: var(--brand-soft);
     color: var(--text-ink);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-placeholder);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--brand-primary) 55%, transparent);
+    outline-offset: 2px;
   }
 }
 
@@ -82,6 +76,104 @@
 }
 
 /* TDesign 弹窗 / 卡片细节微调，让中文桌面端更舒展柔和 */
+.t-message {
+  border-radius: 12px;
+  background-color: var(--bg-elevated);
+  box-shadow: var(--popover-shadow), 0 0 0 1px var(--border-line);
+  padding: 10px 16px;
+  font-size: 13px;
+}
+
+.t-dialog__mask {
+  background-color: rgba(15, 15, 22, 0.42);
+  backdrop-filter: blur(3px);
+}
+
+
+
+/* 配置面板统一按钮规范：彻底替代 TDesign 小胶囊与混用原生按钮导致的间距/高度差 */
+.mc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
+  user-select: none;
+}
+.mc-btn svg {
+  flex-shrink: 0;
+  display: block;
+}
+.mc-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.mc-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.mc-btn-primary {
+  background-color: var(--bg-accent);
+  color: var(--text-accent-fg);
+  box-shadow: 0 1px 2px rgba(20, 18, 45, 0.08);
+}
+.mc-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+.mc-btn-secondary {
+  background-color: var(--bg-surface);
+  border-color: var(--border-line);
+  color: var(--text-secondary);
+}
+.mc-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--border-line-strong);
+  color: var(--text-ink);
+}
+.mc-btn-danger {
+  background-color: #dc2626;
+  color: #ffffff;
+}
+.mc-btn-danger:hover:not(:disabled) {
+  background-color: #b91c1c;
+}
+.mc-btn-sm {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  gap: 5px;
+}
+
+/* 统一表单下拉框与原生 input 高度（36px / 13px），消除 TDesign Select 32px 与原生 36px 的错位 */
+.mc-select-36.t-select,
+.mc-select-36 .t-select {
+  height: 36px;
+}
+.mc-select-36 .t-input {
+  height: 36px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+.mc-select-36 .t-input__inner {
+  height: 100% !important;
+  line-height: 34px !important;
+  font-size: 13px !important;
+}
+.mc-select-36 .t-input__suffix-icon {
+  height: 34px;
+}
+
 .t-card {
   border-radius: 16px;
   border-color: var(--border-line);
@@ -89,12 +181,49 @@
 }
 
 .t-dialog {
+  z-index: auto !important;
   border-radius: 16px;
+  background-color: var(--bg-elevated);
+}
+
+/* 设置中心弹窗：内部自绘顶栏与侧栏，去掉 TDesign 默认边框与留白 */
+.settings-dialog-shell {
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--border-line);
+  background-color: var(--bg-canvas);
+  box-shadow: var(--popover-shadow);
+}
+
+.t-dialog.settings-dialog,
+.t-dialog--default.settings-dialog {
+  overflow: hidden;
+  padding: 0 !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: var(--popover-shadow) !important;
+}
+
+.t-dialog.settings-dialog .t-dialog__close {
+  display: none;
+}
+
+.t-dialog.settings-dialog .t-dialog__body {
+  padding: 0;
+  overflow: hidden;
+  color: var(--text-ink);
+}
+
+@media (max-width: 767px) {
+  .t-dialog.settings-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
 }
 
 /* Tiptap Markdown 笔记排版（Notion × Apple 舒展编辑质感） */
 .note-editor .tiptap {
-  min-height: 460px;
+  min-height: 280px;
   overflow-wrap: anywhere;
   font-size: 15.5px;
   line-height: 1.82;
@@ -268,4 +397,172 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ---------------- 节日氛围动画（纯 CSS 合成层动画，零 JS 帧循环） ---------------- */
+@keyframes ft-fall {
+  0% { transform: translate3d(0, -48px, 0) rotate(0deg); opacity: 0; }
+  8% { opacity: 1; }
+  50% { transform: translate3d(18px, 48vh, 0) rotate(160deg); }
+  92% { opacity: 1; }
+  100% { transform: translate3d(-10px, 98vh, 0) rotate(330deg); opacity: 0; }
+}
+@keyframes ft-sway {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+@keyframes ft-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -8px, 0); }
+}
+@keyframes ft-twinkle {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.ft-anim-fall { animation-name: ft-fall; animation-timing-function: linear; animation-iteration-count: infinite; will-change: transform, opacity; }
+.ft-anim-sway { animation-name: ft-sway; animation-timing-function: ease-in-out; animation-iteration-count: infinite; will-change: transform; transform-origin: 50% 10%; }
+.ft-anim-float { animation-name: ft-float; animation-timing-function: ease-in-out; animation-iteration-count: infinite; will-change: transform; }
+.ft-anim-twinkle { animation-name: ft-twinkle; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-anim-fall, .ft-anim-sway, .ft-anim-float, .ft-anim-twinkle {
+    animation: none !important;
+  }
+  .ft-anim-fall { display: none; }
+}
+
+/* ---------------- 节日主题「控件级染色」 ----------------
+   由根节点 data-festival-chrome="1" 控制，只覆盖交互控件颜色，
+   不触碰主题包本身的画布/侧栏底色，避免与换肤注入冲突。 */
+:root[data-festival-chrome="1"] {
+  --td-brand-color: var(--fest-btn-bg) !important;
+  --td-brand-color-hover: var(--fest-btn-hover) !important;
+  --td-brand-color-active: var(--fest-btn-hover) !important;
+  --td-brand-color-light: var(--fest-soft-bg) !important;
+  --td-brand-color-light-hover: var(--fest-soft-bg) !important;
+  --td-brand-color-focus: var(--fest-input-ring) !important;
+}
+
+:root[data-festival-chrome="1"] .mc-btn-primary {
+  background-color: var(--fest-btn-bg) !important;
+  color: var(--fest-btn-fg) !important;
+}
+:root[data-festival-chrome="1"] .mc-btn-primary:hover:not(:disabled) {
+  background-color: var(--fest-btn-hover) !important;
+}
+
+/* 主色实心类按钮（新建对话、新建知识库等 bg-accent 按钮）跟随节日色，但不动文字链接色 text-brand-fg */
+:root[data-festival-chrome="1"] button.bg-accent:not(.bg-brand-soft) {
+  background-color: var(--fest-btn-bg) !important;
+  color: var(--fest-btn-fg) !important;
+}
+:root[data-festival-chrome="1"] button.bg-accent:hover:not(:disabled) {
+  background-color: var(--fest-btn-hover) !important;
+}
+
+/* 输入框聚焦边框与光晕：
+   对话大输入框（ChatComposer 外层 .rounded-3xl）本身负责外发光，内部 textarea 必须保持透明，避免画出内嵌双层框 */
+:root[data-festival-chrome="1"] [data-composer-shell]:focus-within {
+  border-color: var(--fest-input-border) !important;
+  box-shadow: 0 0 0 3px var(--fest-input-ring), var(--composer-shadow, 0 8px 24px -8px rgba(0,0,0,0.06)) !important;
+}
+:root[data-festival-chrome="1"] [data-composer-shell] textarea:focus,
+:root[data-festival-chrome="1"] [data-composer-shell] textarea:focus-visible {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+/* 独立表单 input（搜索框、弹窗输入框等不在 .rounded-3xl 内的） */
+:root[data-festival-chrome="1"] input[type="text"]:not(:where(.rounded-3xl input)):focus,
+:root[data-festival-chrome="1"] input:not([type]):not(:where(.rounded-3xl input)):focus,
+:root[data-festival-chrome="1"] input[type="search"]:focus {
+  border-color: var(--fest-input-border) !important;
+  box-shadow: 0 0 0 3px var(--fest-input-ring) !important;
+}
+
+/* TDesign Switch 选中轨道 */
+:root[data-festival-chrome="1"] .t-switch.t-is-checked {
+  background-color: var(--fest-switch-bg) !important;
+}
+
+/* 柔色小胶囊与选中态（背景与文字色配对锁定，避免出现「绿底紫字」） */
+:root[data-festival-chrome="1"] .bg-brand-soft {
+  background-color: var(--fest-soft-bg) !important;
+}
+:root[data-festival-chrome="1"] .bg-brand-soft.text-brand-fg,
+:root[data-festival-chrome="1"] .bg-brand-soft .text-brand-fg,
+:root[data-festival-chrome="1"] .bg-brand-soft span {
+  color: var(--fest-soft-fg) !important;
+}
+:root[data-festival-chrome="1"] .t-button--theme-primary.t-button--variant-base:not(.t-is-disabled) {
+  background-color: var(--fest-btn-bg) !important;
+  border-color: var(--fest-btn-bg) !important;
+  color: var(--fest-btn-fg) !important;
+}
+
+/* ---------------- 节日「控件挂件小装饰」 ----------------
+   通过 --fest-emblem-img（data:image/svg+xml,...）把圣诞帽/小树/灯笼等直接挂在控件外角，
+   伪元素 pointer-events: none，不挡任何点击；仅在 data-festival-emblems="1" 时生效。 */
+:root[data-festival-emblems="1"] .mc-btn-primary:not(.rounded-full),
+:root[data-festival-emblems="1"] button.bg-accent:not(.rounded-full):not(.t-button) {
+  position: relative;
+  overflow: visible !important;
+}
+:root[data-festival-emblems="1"] .mc-btn-primary:not(.rounded-full)::after,
+:root[data-festival-emblems="1"] button.bg-accent:not(.rounded-full):not(.t-button)::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  background-image: var(--fest-emblem-img);
+  background-size: contain;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  transform: rotate(12deg);
+  filter: drop-shadow(0 2px 3px rgba(15, 12, 30, 0.18));
+  z-index: 2;
+}
+
+/* 发送圆钮 / 停止圆钮：正上方戴一顶小帽子（圣诞帽自然倾斜在圆钮上沿） */
+:root[data-festival-emblems="1"] button[aria-label="发送"] {
+  position: relative;
+  overflow: visible !important;
+}
+:root[data-festival-emblems="1"] button[aria-label="发送"]::after {
+  content: "";
+  position: absolute;
+  top: -19px;
+  right: -5px;
+  width: 30px;
+  height: 30px;
+  background-image: var(--fest-emblem-img);
+  background-size: contain;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  transform: rotate(14deg);
+  transform-origin: bottom center;
+  filter: drop-shadow(0 2px 4px rgba(15, 12, 30, 0.2));
+  z-index: 3;
+}
+
+/* 对话大输入框左上角挂一枚小装饰（避开右上角趴趴玩偶的位置 right-6） */
+:root[data-festival-emblems="1"] [data-composer-shell] {
+  position: relative;
+}
+:root[data-festival-emblems="1"] [data-composer-shell]::after {
+  content: "";
+  position: absolute;
+  top: -16px;
+  left: 26px;
+  width: 36px;
+  height: 36px;
+  background-image: var(--fest-composer-emblem-img, var(--fest-emblem-img));
+  background-size: contain;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 3px 5px rgba(15, 12, 30, 0.18));
+  z-index: 5;
 }

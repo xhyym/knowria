@@ -60,7 +60,7 @@ export class GlobalErrorBoundary extends React.Component<
       <div className="flex h-screen w-screen items-center justify-center bg-canvas px-6 text-ink">
         <div className="w-full max-w-[440px] rounded-2xl border border-line bg-surface p-6 shadow-[0_18px_48px_rgba(0,0,0,0.08)]">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-danger-soft text-danger">
               <AlertTriangle size={20} strokeWidth={1.9} />
             </div>
             <div className="min-w-0 flex-1">

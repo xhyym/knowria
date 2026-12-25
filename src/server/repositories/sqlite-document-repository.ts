@@ -153,7 +153,9 @@ export class SqliteDocumentRepository implements DocumentRepository {
     try {
       const [row] = await sqliteDrizzle.select({ rawContent: documents.rawContent, parsedContent: documents.parsedContent })
         .from(documents).where(eq(documents.id, id)).limit(1);
-      return row ? row.parsedContent || row.rawContent : undefined;
+      if (!row) return undefined;
+      const content = row.parsedContent || row.rawContent;
+      return content ? content : undefined;
     } catch (error) {
       throw new Error(`读取 SQLite 文档正文失败：${id}`, { cause: error });
     }

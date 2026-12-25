@@ -5,6 +5,7 @@ import type { AudioSpeechConfig, GlobalModelSettings } from '../../shared/contra
 import { requireModelCapability } from '../models/registry.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { settingsRepository } from '../repositories/index.ts';
+import { readEffectiveModelSettings } from './model-config-service.ts';
 
 function objectValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -32,7 +33,7 @@ function mergeEndpointSettings<T extends GlobalModelSettings['chat']>(incoming: 
 }
 
 export async function readPublicSettings(): Promise<GlobalModelSettings> {
-  const settings = await settingsRepository.readGlobal();
+  const settings = await readEffectiveModelSettings();
   const publicEndpoint = <T extends GlobalModelSettings['chat']>(endpoint: T): T => ({ ...endpoint, apiKey: '', apiKeyConfigured: Boolean(endpoint.apiKey) });
   return {
     chat: publicEndpoint(settings.chat),
@@ -50,7 +51,7 @@ export async function readPublicSettings(): Promise<GlobalModelSettings> {
 
 /** 读取内部模型调用所需配置，调用方必须确保不会将密钥返回给客户端。 */
 export async function readRuntimeSettings(): Promise<GlobalModelSettings> {
-  return settingsRepository.readGlobal();
+  return readEffectiveModelSettings();
 }
 
 export async function updateSettings(input: unknown): Promise<GlobalModelSettings> {
@@ -99,7 +100,15 @@ export async function updateSettings(input: unknown): Promise<GlobalModelSetting
   if (settings.imageUnderstanding && (!settings.imageUnderstanding.baseUrl.trim() || !settings.imageUnderstanding.model.trim())) throw new Error('图像理解服务需要配置服务地址和模型名称');
   if (settings.audioTranscription && (!settings.audioTranscription.baseUrl.trim() || !settings.audioTranscription.model.trim())) throw new Error('音频转写服务需要配置服务地址和模型名称');
   if (settings.audioSpeech && (!settings.audioSpeech.baseUrl.trim() || !settings.audioSpeech.model.trim() || !settings.audioSpeech.voice.trim() || settings.audioSpeech.voice.length > 100)) throw new Error('语音合成服务需要配置服务地址、模型名称和有效音色');
-  const saved = await settingsRepository.saveGlobal(settings);
+  // 向后兼容：若旧客户端仍通过 PUT /api/settings 修改模型配置，按角色差异安全合并到统一配置文档，保留既有 Profile 分组与凭据。
+  const savedLegacy = await settingsRepository.saveGlobal(settings);
+  const currentDoc = await settingsRepository.readModelConfigurationDoc();
+  if (currentDoc && currentDoc.source === 'local') {
+    const { mergeLegacySettingsIntoConfiguration } = await import('../models/model-config-domain.ts');
+    const merged = mergeLegacySettingsIntoConfiguration(currentDoc, savedLegacy);
+    await settingsRepository.saveModelConfigurationDoc(merged);
+  }
+  const saved = savedLegacy;
   return {
     chat: { ...saved.chat, apiKey: '', apiKeyConfigured: Boolean(saved.chat.apiKey) },
     ...(saved.chatFallback ? { chatFallback: { ...saved.chatFallback, apiKey: '', apiKeyConfigured: Boolean(saved.chatFallback.apiKey) } } : {}),

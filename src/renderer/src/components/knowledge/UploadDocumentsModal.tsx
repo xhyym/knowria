@@ -289,19 +289,14 @@ function HoppingFilesAnimation({
               strokeWidth="1.45"
               strokeLinejoin="round"
             />
-            {/* 知识库书页纹章 */}
+            {/* 知识库书页纹章（左右对称打开书本） */}
             <path
-              d="M22 25.5C22 24.4 22.9 23.5 24 23.5H29C29.8 23.5 30 24 30 24.6V35.5C30 34.7 29.3 34.2 28.5 34.2H24C22.9 34.2 22 33.3 22 32.2V25.5Z"
-              className="fill-ink/10 stroke-ink/75"
+              d="M30 24.6C28.6 23.6 26.6 23.2 23.5 23.5V34.6C26.6 34.3 28.6 34.7 30 35.8C31.4 34.7 33.4 34.3 36.5 34.6V23.5C33.4 23.2 31.4 23.6 30 24.6Z"
+              className="fill-brand/10 stroke-brand/80"
               strokeWidth="1.35"
               strokeLinejoin="round"
             />
-            <path
-              d="M38 25.5C38 24.4 37.1 23.5 36 23.5H31C30.2 23.5 30 24 30 24.6V35.5C30 34.7 30.7 34.2 31.5 34.2H36C37.1 34.2 38 33.3 38 32.2V25.5Z"
-              className="stroke-ink/75"
-              strokeWidth="1.35"
-              strokeLinejoin="round"
-            />
+            <path d="M30 24.6V35.8" className="stroke-brand/80" strokeWidth="1.2" strokeLinecap="round" />
             {/* 完成态绿色对勾徽章 */}
             {completed && !active && (
               <g className="knowria-done-badge" transform="translate(39, -1)">
@@ -797,7 +792,7 @@ export function UploadDocumentsModal({
               )}
 
               {errors.length > 0 && (
-                <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/[0.05] px-3.5 py-2.5 text-caption text-red-700 dark:text-red-400">
+                <div role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-caption text-danger">
                   <div className="font-medium">部分文件未能入库（{errors.length}）：</div>
                   <ul className="mt-1 space-y-0.5">
                     {errors.slice(0, 4).map((err, idx) => (

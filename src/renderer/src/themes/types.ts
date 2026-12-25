@@ -5,7 +5,8 @@ export type ThemePackId =
   | 'matcha-shiba'
   | 'cloud-bunny'
   | 'amber-fox'
-  | 'pure-minimal';
+  | 'pure-minimal'
+  | 'modern-ai';
 
 export type MascotMood = 'idle' | 'typing' | 'thinking' | 'happy';
 

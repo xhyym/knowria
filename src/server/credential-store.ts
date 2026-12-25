@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync as readFileSyncNode, writeFileSync as writeFileSyncNode } from 'node:fs';
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -123,6 +124,35 @@ export class EncryptedFileCredentialStore implements CredentialStore {
   private validateName(name: string): void {
     if (typeof name !== 'string' || !name.trim() || name.length > 200 || name.includes('\0')) throw new Error('凭据名称无效');
   }
+}
+
+/**
+ * 桌面本地加密文件凭据库的主密钥：首次运行生成 256 位随机密钥并以 0600 权限保存到本机。
+ * 不依赖系统钥匙串，因此应用未签名或每次重新打包也不会触发「登录钥匙串」密码弹窗。
+ */
+export function ensureLocalCredentialMasterKey(keyFilePath: string): string {
+  const fullPath = resolve(keyFilePath);
+  mkdirSync(dirname(fullPath), { recursive: true, mode: 0o700 });
+  if (existsSync(fullPath)) {
+    const existing = readFileSyncNode(fullPath, 'utf8').trim();
+    if (!/^[a-f0-9]{64}$/iu.test(existing)) {
+      throw new Error('本机凭据主密钥文件格式无效，请检查文件是否被损坏');
+    }
+    chmodSync(fullPath, 0o600);
+    return existing.toLowerCase();
+  }
+  const generated = randomBytes(32).toString('hex');
+  try {
+    writeFileSyncNode(fullPath, generated, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST' && existsSync(fullPath)) {
+      const concurrent = readFileSyncNode(fullPath, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/iu.test(concurrent)) return concurrent.toLowerCase();
+    }
+    throw error;
+  }
+  chmodSync(fullPath, 0o600);
+  return generated;
 }
 
 function createEntry(name: string, serviceName = SERVICE_NAME): KeyringEntry {

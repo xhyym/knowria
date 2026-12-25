@@ -39,8 +39,19 @@ function cosineSimilarity(query: number[], stored: Float32Array): number | undef
   return dotProduct / (queryMagnitude * Math.sqrt(storedMagnitudeSquared));
 }
 
-function sanitizedFtsQuery(query: string): string {
-  return query.split(/\s+/u).map(token => token.replace(/["*:^(){}\[\]]/gu, '')).filter(Boolean).join(' OR ');
+/**
+ * 构造安全的 FTS5 查询表达式：
+ * FTS5 会把未加引号的连字符(-)、冒号(:)、加号(+)等解析为列过滤或特殊语法，导致 `no such column: TO` / `syntax error` 抛错。
+ * 这里把非中英文数字字符作为分隔符拆出词元，并对每个词元加双引号，组合为 OR 查询。
+ */
+export function sanitizedFtsQuery(query: string): string {
+  const tokens = query
+    .split(/[^\p{L}\p{N}_.]+/gu)
+    .map(token => token.trim().replace(/^\.|\.$/gu, ''))
+    .filter(token => token.length >= 2)
+    .slice(0, 24);
+  const unique = [...new Set(tokens.map(t => t.toLocaleLowerCase()))].slice(0, 24);
+  return unique.map(token => `"${token.replace(/"/gu, '""')}"`).join(' OR ');
 }
 
 function getOrCreateScore(scores: Map<string, CandidateScore>, chunkId: string): CandidateScore {
@@ -67,28 +78,45 @@ export async function retrieveCandidates(input: {
   const candidateLimit = Math.max(30, input.topK * 5);
   let usedEmbeddingDimensions = input.config.embedding.dimensions;
 
+  let effectiveMode: RetrievalMode = input.mode;
   if (input.mode === 'vector' || input.mode === 'hybrid') {
     const stageStartedAt = performance.now();
-    const queryVectors = await embedTexts(input.config.embedding, [input.query], { signal: input.signal });
-    const queryDimensions = validateEmbeddingVectors(queryVectors, input.config.embedding, '检索查询向量');
-    usedEmbeddingDimensions = queryDimensions;
-    const queryVector = queryVectors[0]!;
-    const embeddingKey = createEmbeddingIndexKey(input.config.embedding, queryDimensions);
-    const embeddings = await indexRepository.listEmbeddings(input.knowledgeBaseId, embeddingKey);
-    for (const embedding of embeddings) {
-      const score = cosineSimilarity(queryVector, embedding.vector);
-      if (score === undefined) continue;
-      const candidate = getOrCreateScore(scores, embedding.chunkId);
-      candidate.vectorScore = score;
-      candidate.sources.add('vector');
+    try {
+      const queryVectors = await embedTexts(input.config.embedding, [input.query], { signal: input.signal });
+      const queryDimensions = validateEmbeddingVectors(queryVectors, input.config.embedding, '检索查询向量');
+      usedEmbeddingDimensions = queryDimensions;
+      const queryVector = queryVectors[0]!;
+      const embeddingKey = createEmbeddingIndexKey(input.config.embedding, queryDimensions);
+      const embeddings = await indexRepository.listEmbeddings(input.knowledgeBaseId, embeddingKey);
+      for (const embedding of embeddings) {
+        const score = cosineSimilarity(queryVector, embedding.vector);
+        if (score === undefined) continue;
+        const candidate = getOrCreateScore(scores, embedding.chunkId);
+        candidate.vectorScore = score;
+        candidate.sources.add('vector');
+      }
+      stages.push({ name: 'vector', candidateCount: embeddings.filter(item => item.dimensions === queryVector.length).length, durationMs: performance.now() - stageStartedAt, providerId: input.config.embedding.providerId ?? 'openai-compatible', model: input.config.embedding.model });
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
+      // 向量服务不可用/未配置时自动降级到关键词检索，保证知识库仍然能搜
+      console.warn('向量召回失败，已自动降级为关键词检索：', error instanceof Error ? error.message : error);
+      effectiveMode = 'keyword';
+      stages.push({ name: 'vector', candidateCount: 0, durationMs: performance.now() - stageStartedAt, providerId: input.config.embedding.providerId ?? 'openai-compatible', model: input.config.embedding.model });
     }
-    stages.push({ name: 'vector', candidateCount: embeddings.filter(item => item.dimensions === queryVector.length).length, durationMs: performance.now() - stageStartedAt, providerId: input.config.embedding.providerId ?? 'openai-compatible', model: input.config.embedding.model });
   }
 
-  if (input.mode === 'keyword' || input.mode === 'hybrid') {
+  if (effectiveMode === 'keyword' || effectiveMode === 'hybrid') {
     const stageStartedAt = performance.now();
     const sanitized = sanitizedFtsQuery(input.query);
-    const fts = sanitized ? await indexRepository.searchChunksFts(input.knowledgeBaseId, sanitized, candidateLimit) : [];
+    let fts: Array<{ chunkId: string; score: number }> = [];
+    if (sanitized) {
+      try {
+        fts = await indexRepository.searchChunksFts(input.knowledgeBaseId, sanitized, candidateLimit);
+      } catch (error) {
+        // FTS5 查询失败时降级到内存子串匹配，绝不因关键词语法问题导致整个库召回失败
+        console.warn('FTS 查询失败，降级为子串匹配：', error instanceof Error ? error.message : error);
+      }
+    }
     for (const item of fts) {
       const candidate = getOrCreateScore(scores, item.chunkId);
       candidate.keywordScore = item.score;
@@ -96,10 +124,17 @@ export async function retrieveCandidates(input: {
     }
     if (fts.length === 0) {
       const lowerQuery = input.query.toLocaleLowerCase();
+      const subTerms = input.query.toLocaleLowerCase().split(/[^\p{L}\p{N}_.]+/gu).filter(t => t.length >= 2).slice(0, 12);
       for (const chunk of await indexRepository.listKnowledgeBaseChunks(input.knowledgeBaseId)) {
-        if (!chunk.content.toLocaleLowerCase().includes(lowerQuery)) continue;
+        const hay = chunk.content.toLocaleLowerCase();
+        let hits = 0;
+        if (hay.includes(lowerQuery)) hits += 3;
+        for (const term of subTerms) {
+          if (hay.includes(term)) hits += 1;
+        }
+        if (hits === 0) continue;
         const candidate = getOrCreateScore(scores, chunk.id);
-        candidate.keywordScore = Math.min(1, lowerQuery.length / Math.max(1, chunk.content.length));
+        candidate.keywordScore = Math.min(1, hits / Math.max(3, subTerms.length));
         candidate.sources.add('keyword');
       }
     }
@@ -112,7 +147,7 @@ export async function retrieveCandidates(input: {
     const score = scores.get(chunk.chunkId)!;
     const vectorScore = score.vectorScore ?? 0;
     const keywordScore = score.keywordScore ?? 0;
-    score.finalScore = input.mode === 'vector' ? vectorScore : input.mode === 'keyword' ? keywordScore : vectorScore * 0.7 + keywordScore * 0.3;
+    score.finalScore = effectiveMode === 'vector' ? vectorScore : effectiveMode === 'keyword' ? keywordScore : vectorScore * 0.7 + keywordScore * 0.3;
     return { ...chunk, vectorScore: score.vectorScore, keywordScore: score.keywordScore, finalScore: score.finalScore };
   }).filter(candidate => candidate.finalScore >= input.config.scoreThreshold)
     .sort((left, right) => right.finalScore - left.finalScore)
@@ -122,16 +157,23 @@ export async function retrieveCandidates(input: {
   let usedRerankerModel: string | undefined;
   if (input.useReranker && input.config.reranker.baseUrl && input.config.reranker.model && candidates.length > 0) {
     const stageStartedAt = performance.now();
-    const reranked = await rerankDocuments(input.config.reranker, input.query, candidates.map(item => item.content), candidates.length, { signal: input.signal });
-    for (const item of reranked) {
-      const candidate = candidates[item.index];
-      if (!candidate) continue;
-      candidate.rerankScore = item.score;
-      const score = scores.get(candidate.chunkId);
-      if (score) score.rerankScore = item.score;
+    try {
+      const reranked = await rerankDocuments(input.config.reranker, input.query, candidates.map(item => item.content), candidates.length, { signal: input.signal });
+      for (const item of reranked) {
+        const candidate = candidates[item.index];
+        if (!candidate) continue;
+        candidate.rerankScore = item.score;
+        const score = scores.get(candidate.chunkId);
+        if (score) score.rerankScore = item.score;
+      }
+      usedRerankerModel = input.config.reranker.model;
+      stages.push({ name: 'rerank', candidateCount: reranked.length, durationMs: performance.now() - stageStartedAt, providerId: input.config.reranker.providerId ?? 'openai-compatible', model: input.config.reranker.model });
+    } catch (error) {
+      if (input.signal?.aborted) throw error;
+      // 重排服务异常（如 404、超时、鉴权失败）时自动降级使用粗排结果，不阻断整个问答
+      console.warn('重排请求失败，已自动降级为粗排结果：', error instanceof Error ? error.message : error);
+      stages.push({ name: 'rerank', candidateCount: 0, durationMs: performance.now() - stageStartedAt, providerId: input.config.reranker.providerId ?? 'openai-compatible', model: input.config.reranker.model });
     }
-    usedRerankerModel = input.config.reranker.model;
-    stages.push({ name: 'rerank', candidateCount: reranked.length, durationMs: performance.now() - stageStartedAt, providerId: input.config.reranker.providerId ?? 'openai-compatible', model: input.config.reranker.model });
   }
 
   const result: RetrievedChunk[] = candidates.map(item => ({
@@ -155,7 +197,7 @@ export async function retrieveCandidates(input: {
     usedEmbeddingDimensions,
     usedEmbeddingProviderId: input.config.embedding.providerId ?? 'openai-compatible',
     ...(usedRerankerModel ? { usedRerankerModel } : {}),
-    retrievalMode: input.mode,
+    retrievalMode: effectiveMode,
     stages,
     timingMs: performance.now() - startedAt,
   };

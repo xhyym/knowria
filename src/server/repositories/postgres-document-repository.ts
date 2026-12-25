@@ -217,7 +217,8 @@ export class PostgresDocumentRepository implements DocumentRepository {
       const [row] = await this.database.select({ rawContent: documents.rawContent, parsedContent: documents.parsedContent })
         .from(documents).where(eq(documents.id, id)).limit(1);
       if (!row) return undefined;
-      return row.parsedContent || row.rawContent;
+      const content = row.parsedContent || row.rawContent;
+      return content ? content : undefined;
     } catch (error) {
       throw new Error(`读取 PostgreSQL 文档正文失败：${id}`, { cause: error });
     }

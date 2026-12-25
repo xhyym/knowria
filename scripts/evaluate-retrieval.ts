@@ -169,7 +169,7 @@ function writeOutput(outputPath: string | undefined, content: string): void {
 }
 
 async function runEvaluation(): Promise<void> {
-  await configureSqliteRepositories(getGlobalSettings());
+  await configureSqliteRepositories();
   const requestedDatasetPath = readArgument('dataset') ?? 'docs/evaluation/retrieval-cases.json';
   const datasetPath = resolve(process.cwd(), requestedDatasetPath);
   const datasetLabel = isAbsolute(requestedDatasetPath) ? basename(datasetPath) : requestedDatasetPath;

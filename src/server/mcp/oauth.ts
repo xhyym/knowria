@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { guardedMcpFetch } from './guarded-fetch.ts';
 
 export interface StoredMcpOAuthTokens {
   accessToken: string;
@@ -70,7 +72,7 @@ async function fetchJsonSafe<T>(url: string, init?: RequestInit): Promise<T | nu
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OAUTH_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(url, {
+    const response = await guardedMcpFetch(url, {
       ...init,
       headers: {
         Accept: 'application/json',
@@ -131,7 +133,7 @@ async function discoverOAuthMetadata(endpointUrl: string): Promise<{
   const probeController = new AbortController();
   const probeTimer = setTimeout(() => probeController.abort(), 8_000);
   try {
-    const probeResp = await fetch(endpointUrl, {
+    const probeResp = await guardedMcpFetch(endpointUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -214,7 +216,7 @@ async function registerDynamicOAuthClient(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OAUTH_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(registrationEndpoint, {
+    const response = await guardedMcpFetch(registrationEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -379,7 +381,7 @@ export async function exchangeMcpOAuthCallback(query: URLSearchParams): Promise<
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OAUTH_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(session.tokenEndpoint, {
+    const response = await guardedMcpFetch(session.tokenEndpoint, {
       method: 'POST',
       headers: tokenHeaders,
       body: form.toString(),
@@ -449,7 +451,7 @@ export async function refreshMcpOAuthTokens(tokens: StoredMcpOAuthTokens): Promi
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OAUTH_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(tokens.tokenEndpoint, {
+    const response = await guardedMcpFetch(tokens.tokenEndpoint, {
       method: 'POST',
       headers: tokenHeaders,
       body: form.toString(),

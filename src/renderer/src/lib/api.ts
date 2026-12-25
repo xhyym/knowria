@@ -6,8 +6,6 @@ import type {
   ChatThreadSummary,
   ChatThreadSummaryPage,
   BackgroundTask,
-  BailianMcpConfigStatus,
-  BailianMcpListResponse,
   CreateApiKeyRequest,
   CreatedApiKeyResult,
   CreateIconAssetRequest,
@@ -22,13 +20,17 @@ import type {
   DocumentMindMapRecord,
   DocumentMindMapStatusSummary,
   GlobalModelSettings,
+  ModelConfiguration,
+  UpdateModelConfigurationRequest,
+  ModelRoleEndpointTestResult,
+  TestModelRoleEndpointRequest,
+  ListProfileModelsRequest,
   GenerateIconSvgRequest,
   GenerateIconSvgResponse,
   UpdateGlobalModelSettings,
   HarnessRun,
   HarnessRunDetail,
   IconAssetRecord,
-  ImportBailianMcpServerRequest,
   IngestDocumentRequest,
   KnowledgeBase,
   KnowledgeBasePermission,
@@ -51,7 +53,6 @@ import type {
   RagModelEndpointTestResult,
   RetrieveRequest,
   RetrieveResponse,
-  SaveBailianMcpConfigRequest,
   StorageProviderConfig,
   StorageProviderHealth,
   SharedKnowledgeAnswer,
@@ -79,6 +80,7 @@ import type {
 import { getOidcAccessToken } from './oidc-auth';
 import { getDocumentMimeType, MAX_DOCUMENT_UPLOAD_BYTES } from '../../../shared/document-types';
 import { markErrorAsReported, reportApiError } from './error-reporter';
+import type { AgentBehaviorSettings, CustomChatModelEntry } from '../../../shared/contracts';
 
 const API_BASE = '/api';
 const ACTIVE_WORKSPACE_KEY = 'knowria.workspace.active';
@@ -175,10 +177,11 @@ export async function getApiRequestHeaders(workspaceId = activeWorkspaceId): Pro
   return requestHeaders(workspaceId);
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestJson<T>(path: string, init?: RequestInit, options?: { silent?: boolean }): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const url = `${API_BASE}${path}`;
   let response: Response;
+  const silent = options?.silent === true;
   try {
     response = await fetch(url, {
       ...init,
@@ -189,12 +192,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch (error) {
-    reportApiError({
-      method,
-      url,
-      message: error instanceof Error ? error.message : '网络请求失败，请检查服务是否在线',
-      error,
-    });
+    if (!silent) {
+      reportApiError({
+        method,
+        url,
+        message: error instanceof Error ? error.message : '网络请求失败，请检查服务是否在线',
+        error,
+      });
+    }
     markErrorAsReported(error);
     throw error;
   }
@@ -215,14 +220,16 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       }
     }
     const apiError = new ApiRequestError(message, response.status);
-    reportApiError({
-      method,
-      url,
-      statusCode: response.status,
-      message,
-      detail: rawDetail && rawDetail !== message ? rawDetail : undefined,
-      error: apiError,
-    });
+    if (!silent) {
+      reportApiError({
+        method,
+        url,
+        statusCode: response.status,
+        message,
+        detail: rawDetail && rawDetail !== message ? rawDetail : undefined,
+        error: apiError,
+      });
+    }
     markErrorAsReported(apiError);
     throw apiError;
   }
@@ -652,7 +659,7 @@ export const api = {
   ),
 
   listSyncConflicts: (limit = 100) =>
-    requestJson<SyncConflict[]>(`/sync/conflicts?limit=${encodeURIComponent(String(limit))}`),
+    requestJson<SyncConflict[]>(`/sync/conflicts?limit=${encodeURIComponent(String(limit))}`, undefined, { silent: true }),
 
   resolveSyncConflict: (conflictId: string, resolution: 'local' | 'remote' | 'merged' | 'manual', mergedData?: Record<string, SyncJsonValue>) =>
     requestJson<SyncConflictResolutionResult>(`/sync/conflicts/${encodeURIComponent(conflictId)}/resolve`, {
@@ -708,6 +715,21 @@ export const api = {
       body: JSON.stringify({ providerId }),
     }),
 
+  getFestivalThemes: (options?: { silent?: boolean }) =>
+    requestJson<import('../../../shared/festival-themes').FestivalThemeSettings>('/festival-themes', undefined, options),
+
+  saveFestivalThemes: (payload: Partial<import('../../../shared/festival-themes').FestivalThemeSettings>, options?: { silent?: boolean }) =>
+    requestJson<import('../../../shared/festival-themes').FestivalThemeSettings>('/festival-themes', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }, options),
+
+  generateFestivalTheme: (payload: { prompt: string; refinement?: string; previousTheme?: import('../../../shared/festival-themes').FestivalThemeDefinition | null }) =>
+    requestJson<import('../../../shared/festival-themes').FestivalThemeDefinition>('/festival-themes/generate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   checkStorageProvider: (id: string) =>
     requestJson<StorageProviderHealth>(`/storage/providers/${encodeURIComponent(id)}/health`, {
       method: 'POST',
@@ -726,16 +748,38 @@ export const api = {
       body: JSON.stringify(settings),
     }),
 
-  listModels: async (params?: { baseUrl?: string; apiKey?: string }) => {
+  listModels: async (params?: { baseUrl?: string; apiKey?: string }, options?: { silent?: boolean }) => {
     const data = await requestJson<RemoteModelInfo[] | { models: RemoteModelInfo[] }>(
       '/models/list',
       {
         method: 'POST',
         body: JSON.stringify(params ?? {}),
       },
+      options,
     );
     return { models: Array.isArray(data) ? data : data.models ?? [] };
   },
+
+  getModelConfiguration: () =>
+    requestJson<ModelConfiguration>('/model-config'),
+
+  saveModelConfiguration: (config: UpdateModelConfigurationRequest) =>
+    requestJson<ModelConfiguration>('/model-config', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    }),
+
+  listProfileModels: (params: ListProfileModelsRequest, options?: { silent?: boolean }) =>
+    requestJson<{ models: RemoteModelInfo[] }>('/model-config/models/list', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }, options),
+
+  testModelRoleEndpoint: (params: TestModelRoleEndpointRequest, options?: { silent?: boolean }) =>
+    requestJson<ModelRoleEndpointTestResult>('/model-config/test', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }, options),
 
   testGlobalModelEndpoint: (capability: RagModelEndpointCapability, config: object) =>
     requestJson<RagModelEndpointTestResult>('/models/test', {
@@ -759,6 +803,18 @@ export const api = {
       `/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/permissions/${encodeURIComponent(userId)}`,
       { method: 'PUT', body: JSON.stringify({ permission }) },
     ),
+
+  saveCustomChatModels: (entries: CustomChatModelEntry[], options?: { silent?: boolean }) =>
+    requestJson<{ entries: CustomChatModelEntry[] }>('/model-config/custom-chat-models', {
+      method: 'PUT',
+      body: JSON.stringify({ entries }),
+    }, options),
+
+  getAgentBehaviorSettings: (options?: { silent?: boolean }) =>
+    requestJson<AgentBehaviorSettings>('/model-config/behavior', undefined, options),
+
+  saveAgentBehaviorSettings: (next: Partial<AgentBehaviorSettings>, options?: { silent?: boolean }) =>
+    requestJson<AgentBehaviorSettings>('/model-config/behavior', { method: 'PUT', body: JSON.stringify(next) }, options),
 
   clearKnowledgeBasePermission: (knowledgeBaseId: string, userId: string) =>
     requestJson<{ deleted: boolean }>(
@@ -1033,10 +1089,10 @@ export const api = {
     throw new Error('任务仍在后台处理中，可稍后查看任务状态');
   },
 
-  decideHarnessApproval: (runId: string, approvalId: string, decision: 'approved' | 'denied') =>
+  decideHarnessApproval: (runId: string, approvalId: string, decision: 'approved' | 'denied', rememberForThread = false) =>
     requestJson<{ resolved: boolean }>(
       `/harness/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
-      { method: 'POST', body: JSON.stringify({ decision }) },
+      { method: 'POST', body: JSON.stringify({ decision, rememberForThread }) },
     ),
 
   ingestDocument: (kbId: string, payload: IngestDocumentRequest) =>
@@ -1410,42 +1466,6 @@ export const api = {
     requestJson<McpServerRecord>(`/integrations/mcp-servers/${encodeURIComponent(id)}/oauth/disconnect`, {
       method: 'POST',
       body: JSON.stringify({}),
-    }),
-
-  getBailianMcpConfig: () => requestJson<BailianMcpConfigStatus>('/integrations/bailian/config'),
-
-  saveBailianMcpConfig: (payload: SaveBailianMcpConfigRequest) =>
-    requestJson<BailianMcpConfigStatus>('/integrations/bailian/config', {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
-
-  clearBailianMcpConfig: () =>
-    requestJson<{ cleared: boolean }>('/integrations/bailian/config', {
-      method: 'DELETE',
-    }),
-
-  listBailianMcpServers: (params: {
-    type?: 'OFFICIAL' | 'CUSTOMER' | '';
-    keywords?: string;
-    classification?: string;
-    pageNo?: number;
-    pageSize?: number;
-  }) => {
-    const sp = new URLSearchParams();
-    if (params.type) sp.set('type', params.type);
-    if (params.keywords?.trim()) sp.set('keywords', params.keywords.trim());
-    if (params.classification?.trim()) sp.set('classification', params.classification.trim());
-    if (params.pageNo) sp.set('pageNo', String(params.pageNo));
-    if (params.pageSize) sp.set('pageSize', String(params.pageSize));
-    const qs = sp.toString();
-    return requestJson<BailianMcpListResponse>(`/integrations/bailian/servers${qs ? `?${qs}` : ''}`);
-  },
-
-  importBailianMcpServer: (payload: ImportBailianMcpServerRequest) =>
-    requestJson<{ server: McpServerRecord; testResult: McpServerTestResult }>('/integrations/bailian/import', {
-      method: 'POST',
-      body: JSON.stringify(payload),
     }),
 
   listApiKeys: () => requestJson<ApiKeyRecord[]>('/integrations/api-keys'),

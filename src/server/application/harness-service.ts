@@ -7,7 +7,9 @@ import { harnessRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { HarnessCheckpoint, HarnessCheckpointRecord, HarnessRetryContext, HarnessToolApproval } from '../repositories/harness-repository.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { isHarnessToolWrite } from '../harness/tools.ts';
+import { isHarnessToolWrite, type HarnessToolContext } from '../harness/tools.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { listScopedExternalMcpTools } from './mcp-integration-service.ts';
 
 const confirmationWaiters = new Map<string, (approved: boolean) => void>();
 const HARNESS_CONFIRMATION_TIMEOUT_MS = 15 * 60 * 1000;
@@ -84,10 +86,54 @@ export async function requestHarnessToolConfirmation(input: {
   return { approval, result };
 }
 
+/**
+ * 会话级「自动执行此扩展」记忆（仅存内存，重启即失效；键为 `${workspaceId}:${threadId}`）：
+ * 用户在确认卡片上点「本会话自动执行」后，该会话后续对同一外部扩展的写操作不再弹确认。
+ * 只影响确认提示，不修改数据库中扩展的 requireConfirmation 配置。
+ */
+const MAX_REMEMBERED_THREADS = 2000;
+const threadAutoApprovedServers = new Map<string, Set<string>>();
+
+export function getThreadAutoApprovedExternalServers(workspaceId: string, threadId: string): ReadonlySet<string> {
+  return threadAutoApprovedServers.get(`${workspaceId}:${threadId}`) ?? new Set<string>();
+}
+
+export function clearThreadAutoApprovedExternalServers(workspaceId: string, threadId: string): void {
+  threadAutoApprovedServers.delete(`${workspaceId}:${threadId}`);
+}
+
 /** 仅确认发起者可答复，且必须命中当前进程中实际等待的执行。 */
-export async function resolveHarnessToolConfirmation(input: { approvalId: string; runId: string; workspaceId: string; userId: string; decision: 'approved' | 'denied' }): Promise<boolean> {
+export async function resolveHarnessToolConfirmation(input: {
+  approvalId: string;
+  runId: string;
+  workspaceId: string;
+  userId: string;
+  decision: 'approved' | 'denied';
+  rememberForThread?: boolean;
+}): Promise<boolean> {
   const settle = confirmationWaiters.get(input.approvalId);
   if (!settle) return false;
+
+  // 用户选择「本会话自动执行」：记录当前外部扩展 serverId 到本会话白名单
+  if (input.decision === 'approved' && input.rememberForThread) {
+    const approval = await harnessRepository.findToolApproval(input.approvalId, input.workspaceId);
+    const run = await harnessRepository.findRun(input.runId, input.workspaceId);
+    if (approval && run && approval.toolName.startsWith('mcp_')) {
+      const scoped = await listScopedExternalMcpTools(input.workspaceId);
+      const matched = scoped.find(t => t.qualifiedName === approval.toolName);
+      if (matched) {
+        const key = `${input.workspaceId}:${run.threadId}`;
+        const existing = threadAutoApprovedServers.get(key) ?? new Set<string>();
+        existing.add(matched.serverId);
+        if (threadAutoApprovedServers.size >= MAX_REMEMBERED_THREADS) {
+          const oldest = threadAutoApprovedServers.keys().next().value;
+          if (oldest !== undefined) threadAutoApprovedServers.delete(oldest);
+        }
+        threadAutoApprovedServers.set(key, existing);
+      }
+    }
+  }
+
   if (!await harnessRepository.resolveToolApproval(input.approvalId, input.runId, input.workspaceId, input.userId, input.decision)) return false;
   settle(input.decision === 'approved');
   return true;
@@ -104,13 +150,17 @@ export async function completeHarnessToolConfirmation(approvalId: string, status
   await harnessRepository.completeToolApproval(approvalId, status);
 }
 
-/** 保存事件并同步运行阶段，终态由 done 和 error 事件驱动。 */
-export async function recordHarnessEvent(runId: string, event: ChatStreamEvent): Promise<HarnessRunEvent | undefined> {
+/** 保存事件并同步运行阶段，终态由 done 和 error 事件驱动。外部 MCP 工具的读写属性只能从本轮上下文判定，须一并传入。 */
+export async function recordHarnessEvent(
+  runId: string,
+  event: ChatStreamEvent,
+  toolContext?: Pick<HarnessToolContext, 'externalMcpTools'>,
+): Promise<HarnessRunEvent | undefined> {
   if (event.type === 'delta' || event.type === 'reasoning') return undefined;
   const persistedEvent: ChatStreamEvent = event.type === 'tool_execution' && event.status === 'awaiting_confirmation'
-    ? { ...event, permission: isHarnessToolWrite(event.toolName) ? 'write' : 'read', confirmationSummary: '等待发起者确认此操作' }
+    ? { ...event, permission: isHarnessToolWrite(event.toolName, toolContext) ? 'write' : 'read', confirmationSummary: '等待发起者确认此操作' }
     : event.type === 'tool_execution'
-      ? { ...event, permission: isHarnessToolWrite(event.toolName) ? 'write' : 'read' }
+      ? { ...event, permission: isHarnessToolWrite(event.toolName, toolContext) ? 'write' : 'read' }
     : event;
   const currentStep = getStepForEvent(event);
   const status = event.type === 'done' ? 'succeeded' : event.type === 'error' ? 'failed' : undefined;

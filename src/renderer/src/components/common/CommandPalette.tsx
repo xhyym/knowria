@@ -5,6 +5,7 @@ import {
   ListTodo,
   MessageSquare,
   Moon,
+  Palette,
   Plus,
   Search,
   Settings,
@@ -31,6 +32,8 @@ interface CommandPaletteProps {
   onClose: () => void;
   onNewChat: () => void;
   onSelectSection: (section: ActiveSection) => void;
+  onOpenAppearanceSettings?: () => void;
+  onOpenSettings?: (section: 'models' | 'tasks' | 'workspace') => void;
   onSelectThread: (threadId: string) => void;
   onSelectKnowledgeBase: (kbId: string) => void;
   onSelectNote: (noteId: string) => void;
@@ -55,6 +58,8 @@ export function CommandPalette({
   onClose,
   onNewChat,
   onSelectSection,
+  onOpenAppearanceSettings,
+  onOpenSettings,
   onSelectThread,
   onSelectKnowledgeBase,
   onSelectNote,
@@ -165,10 +170,10 @@ export function CommandPalette({
       {
         id: 'action-tasks',
         group: '快捷操作',
-        label: '打开任务中心',
+        label: '打开后台任务',
         icon: ListTodo,
         onRun: () => {
-          onSelectSection('tasks');
+          onOpenSettings?.('tasks');
           onClose();
         },
       },
@@ -178,7 +183,7 @@ export function CommandPalette({
         label: '团队与空间管理',
         icon: UsersRound,
         onRun: () => {
-          onSelectSection('workspace');
+          onOpenSettings?.('workspace');
           onClose();
         },
       },
@@ -188,7 +193,17 @@ export function CommandPalette({
         label: '模型与 API 设置',
         icon: Settings,
         onRun: () => {
-          onSelectSection('settings');
+          onOpenSettings?.('models');
+          onClose();
+        },
+      },
+      {
+        id: 'action-appearance',
+        group: '快捷操作',
+        label: '外观与主题设置',
+        icon: Palette,
+        onRun: () => {
+          onOpenAppearanceSettings?.();
           onClose();
         },
       },
@@ -268,6 +283,8 @@ export function CommandPalette({
     onSelectThread,
     onToggleTheme,
     query,
+    onOpenAppearanceSettings,
+    onOpenSettings,
     shortcutModifier,
     theme,
     threads,

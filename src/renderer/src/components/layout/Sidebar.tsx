@@ -9,7 +9,7 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
-  SlidersHorizontal,
+  Settings2,
   Sun,
   Trash2,
   UsersRound,
@@ -45,7 +45,8 @@ interface SidebarProps {
   isStreaming: boolean;
   onOpen: () => void;
   onClose: () => void;
-  onOpenAdmin: () => void;
+  onOpenSettings: () => void;
+  onManageWorkspace: () => void;
   onOpenWardrobe: () => void;
   onOpenCommandPalette: () => void;
   onSelectSection: (section: ActiveSection) => void;
@@ -120,7 +121,8 @@ export function Sidebar({
   isStreaming,
   onOpen,
   onClose,
-  onOpenAdmin,
+  onOpenSettings,
+  onManageWorkspace,
   onOpenWardrobe,
   onOpenCommandPalette,
   onSelectSection,
@@ -177,7 +179,7 @@ export function Sidebar({
   const handleWorkspaceDropdown = (data: DropdownOption) => {
     const val = String(data.value ?? '');
     if (val === '__manage_workspace__') {
-      onOpenAdmin();
+      onManageWorkspace();
       return;
     }
     if (val) {
@@ -188,7 +190,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'h-full shrink-0 flex-col overflow-hidden border-r border-line bg-sidebar select-none transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'h-full shrink-0 flex-col overflow-hidden bg-sidebar select-none transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
         isOpen
           ? 'fixed inset-y-0 left-0 z-40 flex w-[min(288px,86vw)] md:relative md:z-auto md:w-[258px]'
           : isMacDesktop
@@ -277,7 +279,7 @@ export function Sidebar({
                   className={cn(
                     'relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
                     isActive
-                      ? 'text-brand'
+                      ? 'text-brand-fg'
                       : 'text-muted hover:bg-hover hover:text-ink',
                   )}
                 >
@@ -297,19 +299,19 @@ export function Sidebar({
 
         <div className="flex-1" />
 
-        {/* 底部：管理后台 + 浅/深切换 */}
+        {/* 底部：设置 + 浅/深切换 */}
         <div className="flex flex-col items-center gap-1 border-t border-line py-2.5">
           <Tooltip
-            content={activeTaskCount > 0 ? `管理后台 (${activeTaskCount} 个运行中任务)` : '管理后台'}
+            content={activeTaskCount > 0 ? `设置 (${activeTaskCount} 个后台任务进行中)` : '设置'}
             placement="right"
           >
             <button
               type="button"
-              onClick={onOpenAdmin}
-              aria-label="管理后台"
+              onClick={onOpenSettings}
+              aria-label="设置"
               className="relative flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-hover hover:text-ink"
             >
-              <SlidersHorizontal size={16.5} strokeWidth={1.75} />
+              <Settings2 size={16.5} strokeWidth={1.75} />
               {activeTaskCount > 0 && (
                 <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-sidebar" />
               )}
@@ -392,8 +394,8 @@ export function Sidebar({
           <Button
             variant="text"
             shape="square"
-            size="small"
-            className="no-drag shrink-0"
+            size="medium"
+            className="no-drag h-9 w-9 shrink-0"
             onClick={onClose}
             aria-label="收起侧边栏"
             icon={<PanelLeftClose size={17} strokeWidth={1.75} className="text-secondary" />}
@@ -401,72 +403,65 @@ export function Sidebar({
         </Tooltip>
       </div>
 
-      {/* 主操作：开启新对话 + 快捷搜索 */}
-      <div className="flex items-center gap-2 px-3.5 pt-1 pb-3">
-        {canWrite ? (
-          <button
-            type="button"
-            onClick={onNewChat}
-            className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-line bg-surface px-3 text-body font-medium text-ink shadow-sm transition-colors hover:bg-hover"
-          >
-            <Plus size={15} strokeWidth={1.9} />
-            <span>开启新对话</span>
-          </button>
-        ) : (
-          <div className="flex h-9 flex-1 items-center justify-center rounded-lg bg-subtle text-body-sm text-muted">
-            只读模式
-          </div>
-        )}
-
-        <Tooltip content={`快速跳转 (${shortcutModifier}K)`} placement="bottom">
+      {/* 主操作：轻量文本行搜索 + 开启新对话 */}
+      <div className="space-y-0.5 px-3 pt-1 pb-2">
+        <Tooltip content={`快速跳转 (${shortcutModifier}K)`} placement="right">
           <button
             type="button"
             onClick={onOpenCommandPalette}
             aria-label="快速跳转"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-secondary shadow-sm transition-colors hover:bg-hover hover:text-ink"
+            className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
           >
-            <Search size={15} strokeWidth={1.75} />
+            <Search size={16} strokeWidth={1.75} className="shrink-0 text-muted" />
+            <span className="flex-1 text-left">搜索</span>
+            <span className="text-caption font-normal text-muted">{shortcutModifier}K</span>
           </button>
         </Tooltip>
+
+        {canWrite ? (
+          <button
+            type="button"
+            onClick={onNewChat}
+            className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body font-medium text-ink transition-colors hover:bg-hover"
+          >
+            <Plus size={16} strokeWidth={1.85} className="shrink-0 text-muted" />
+            <span>开启新对话</span>
+          </button>
+        ) : (
+          <div className="flex h-9 items-center px-2.5 text-body-sm text-muted">只读模式</div>
+        )}
       </div>
 
-      {/* 前台三大核心导航（淡雅克制单色线性图标 + 滑移高亮） */}
-      <nav aria-label="核心工作区" className="space-y-0.5 px-3">
-        {navItems.map((item) => {
+      {/* 前台三大核心导航 */}
+      <nav aria-label="核心工作区" className="mt-1 space-y-1 px-3">
+        {navItems.map((item, index) => {
           const Icon = item.icon;
           const isActive = activeSection === item.id;
+          const iconColor = [
+            'text-brand-fg',
+            'text-[#c47a12] dark:text-[#e5a44b]',
+            'text-[#0f8a7e] dark:text-[#4ecdc4]',
+          ][index] ?? 'text-muted';
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onSelectSection(item.id)}
               className={cn(
-                'group relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-body transition-colors',
+                'group relative flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[14px] transition-colors',
                 isActive
-                  ? 'font-medium text-brand'
+                  ? 'bg-active font-medium text-ink'
                   : 'text-secondary hover:bg-hover hover:text-ink',
               )}
             >
-              {isActive && (
-                <motion.span
-                  layoutId="sidebar-nav-pill"
-                  transition={NAV_PILL_SPRING}
-                  className="absolute inset-0 rounded-lg bg-brand-soft"
-                />
-              )}
               <Icon
-                size={16}
-                strokeWidth={1.75}
-                className={cn(
-                  'relative z-10 shrink-0 transition-colors',
-                  isActive ? 'text-brand' : 'text-muted group-hover:text-secondary',
-                )}
+                size={17}
+                strokeWidth={isActive ? 1.95 : 1.75}
+                className={cn('relative z-10 shrink-0 transition-colors', isActive ? iconColor : 'text-muted group-hover:text-secondary')}
               />
               <span className="relative z-10">{item.label}</span>
-              {item.count !== undefined && item.count > 0 && (
-                <span className="relative z-10 ml-auto rounded-full bg-subtle px-2 py-0.5 text-label tabular-nums text-muted">
-                  {item.count}
-                </span>
+              {isActive && (
+                <span className="relative z-10 ml-auto h-1.5 w-1.5 rounded-full bg-brand-fg/70" />
               )}
             </button>
           );
@@ -474,12 +469,14 @@ export function Sidebar({
       </nav>
 
       {/* 最近对话列表（按日期分组） */}
-      <div className="mt-5 flex min-h-0 flex-1 flex-col px-3">
-        <div className="flex items-center justify-between px-3 pb-2 text-label font-medium text-muted">
+      <div className="mt-6 flex min-h-0 flex-1 flex-col px-3">
+        <div className="flex items-center gap-2 px-3 pb-2 text-[12px] font-medium text-muted">
           <span>最近对话</span>
-          {threadTotal > 0 && (
-            <span className="tabular-nums text-label text-muted">{threadTotal}</span>
-          )}
+          <span className="ml-auto flex items-center gap-1.5">
+            {threadTotal > 0 && (
+              <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[11px] tabular-nums text-muted">{threadTotal}</span>
+            )}
+          </span>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
@@ -502,12 +499,13 @@ export function Sidebar({
                         <div
                           key={thread.id}
                           className={cn(
-                            'group flex h-9 items-center rounded-xl px-3 text-body transition-colors',
+                            'group flex h-10 items-center gap-2.5 rounded-xl px-3 text-[13.5px] transition-colors',
                             isSelected
                               ? 'bg-active font-medium text-ink'
                               : 'text-secondary hover:bg-hover hover:text-ink',
                           )}
                         >
+                          <span className={cn('h-2 w-2 shrink-0 rounded-full', isSelected ? 'bg-brand-fg' : 'bg-muted/35')} />
                           <button
                             type="button"
                             onClick={() => onSelectThread(thread.id)}
@@ -558,20 +556,21 @@ export function Sidebar({
         />
       )}
 
-      {/* 底部：独立的「管理后台」入口 + 浅/深切换 */}
-      <div className="border-t border-line px-3 py-2.5">
-        <div className="flex items-center gap-1">
+      {/* 底部：设置入口 + 浅/深切换 */}
+      <div className="flex h-[56px] shrink-0 items-center px-3 py-2.5">
+        <div className="flex h-9 w-full items-center gap-1">
           <button
             type="button"
-            onClick={onOpenAdmin}
+            onClick={onOpenSettings}
+            aria-label="设置"
             className="group flex h-9 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-body text-secondary transition-colors hover:bg-hover hover:text-ink"
           >
-            <SlidersHorizontal
-              size={15.5}
+            <Settings2
+              size={16}
               strokeWidth={1.75}
               className="shrink-0 text-muted transition-colors group-hover:text-secondary"
             />
-            <span className="truncate">管理后台</span>
+            <span className="truncate">设置</span>
             {activeTaskCount > 0 && (
               <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-caption font-medium tabular-nums text-secondary">
                 {activeTaskCount}

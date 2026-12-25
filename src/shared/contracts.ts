@@ -397,12 +397,28 @@ export interface IngestDocumentRequest {
 
 export type StorageProviderKind = 'local' | 's3-compatible';
 
+export interface StorageProviderStats {
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface StorageActiveMigration {
+  taskId: string;
+  targetProviderId?: string;
+  sourceProviderId?: string;
+  progress: number;
+  status: string;
+  totalObjects: number;
+}
+
 export interface StorageProviderConfig {
   id: string;
   name: string;
   kind: StorageProviderKind;
   enabled: boolean;
   isDefault: boolean;
+  stats?: StorageProviderStats;
+  activeMigration?: StorageActiveMigration;
   rootPath?: string;
   endpoint?: string;
   region?: string;
@@ -429,6 +445,7 @@ export interface RetrievedChunk {
   documentId: string;
   documentTitle: string;
   knowledgeBaseId: string;
+  knowledgeBaseName?: string;
   chunkIndex: number;
   content: string;
   vectorScore?: number;
@@ -471,6 +488,8 @@ export interface CitationItem {
   documentId: string;
   documentTitle: string;
   knowledgeBaseId: string;
+  /** 所属知识库名称，多知识库对比问答时用于标明引用来源库 */
+  knowledgeBaseName?: string;
   chunkIndex: number;
   content: string;
   score: number;
@@ -497,6 +516,10 @@ export interface ChatMessage {
   citationValidation?: CitationValidation;
   knowledgeBaseId?: string | null;
   knowledgeBaseName?: string;
+  /** 本轮对话挂载的全部知识库 ID 列表 */
+  knowledgeBaseIds?: string[];
+  /** 本轮对话挂载的全部知识库名称列表 */
+  knowledgeBaseNames?: string[];
   model?: string;
   attachments?: string[];
   createdAt: string;
@@ -506,6 +529,8 @@ export interface ChatThreadSummary {
   id: string;
   title: string;
   knowledgeBaseId: string | null;
+  /** 会话挂载的知识库 ID 列表（包含单库兼容场景） */
+  knowledgeBaseIds?: string[];
   model?: string;
   messageCount: number;
   createdAt: string;
@@ -528,6 +553,8 @@ export interface ChatStreamRequest {
   threadId?: string | null;
   message: string;
   knowledgeBaseId?: string | null;
+  /** 多知识库同时挂载（最多 5 个）；与 knowledgeBaseId 合并去重 */
+  knowledgeBaseIds?: string[];
   model?: string;
   /** 仅依据已选知识库资料回答，资料不足时要求模型明确说明。 */
   ragOnly?: boolean;
@@ -546,7 +573,7 @@ export type ChatStreamEvent =
   | { type: 'tool_execution'; toolCallId: string; toolName: string; status: 'started' | 'awaiting_confirmation' | 'succeeded' | 'denied' | 'failed'; permission?: 'read' | 'write'; durationMs?: number; message?: string; confirmationId?: string; confirmationSummary?: string }
   | { type: 'citations'; citations: CitationItem[] }
   | { type: 'citation_validation'; validation: CitationValidation }
-  | { type: 'retrieval_trace'; query?: string; retrievalMode: RetrievalMode; usedEmbeddingProviderId: string; usedEmbeddingModel: string; usedEmbeddingDimensions: number; usedRerankerModel?: string; stages: RetrievalStageTrace[]; timingMs: number }
+  | { type: 'retrieval_trace'; query?: string; retrievalMode: RetrievalMode; usedEmbeddingProviderId: string; usedEmbeddingModel: string; usedEmbeddingDimensions: number; usedRerankerModel?: string; stages: RetrievalStageTrace[]; timingMs: number; degradedKnowledgeBases?: string[] }
   | { type: 'reasoning'; delta: string }
   | { type: 'delta'; delta: string }
   | { type: 'done'; thread: ChatThreadSummary; message: ChatMessage }
@@ -764,6 +791,8 @@ export interface McpDiscoveredTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** 只读工具标记（来自 MCP readOnlyHint 或名称动词推断）：只读工具默认自动执行无需逐次确认 */
+  readOnly?: boolean;
 }
 
 /** 工作区已配置的外部 MCP Server 记录（敏感 Header/Env/OAuth Token 值仅存加密凭据库，此处只返回元数据）。 */
@@ -888,54 +917,6 @@ export interface CreatedApiKeyResult {
 }
 
 /** 阿里云百炼 MCP 广场连接配置状态（API Key 仅加密存于服务端，不返回明文）。 */
-export interface BailianMcpConfigStatus {
-  configured: boolean;
-  workspaceId: string;
-  region: string;
-  hasApiKey: boolean;
-  apiKeyHint?: string;
-}
-
-export interface SaveBailianMcpConfigRequest {
-  workspaceId: string;
-  region?: string;
-  apiKey?: string;
-}
-
-export interface BailianMcpServerItem {
-  mcpCode: string;
-  serverName: string;
-  description: string;
-  type: 'OFFICIAL' | 'CUSTOMER';
-  serverType: string;
-  serverStatus: string;
-  serverStatusText: string;
-  endpointUrl?: string;
-  classification?: string;
-  consoleDetailUrl?: string;
-  activateUserCount?: number;
-  callTotalCount?: number;
-  callSuccessRate?: number;
-}
-
-export interface BailianMcpListResponse {
-  items: BailianMcpServerItem[];
-  total: number;
-  pageNo: number;
-  pageSize: number;
-}
-
-export interface ImportBailianMcpServerRequest {
-  mcpCode: string;
-  serverName: string;
-  description?: string;
-  endpointUrl: string;
-  classification?: string;
-  category?: McpDomainCategory;
-  boundKnowledgeBaseIds?: string[];
-  requireConfirmation?: boolean;
-}
-
 export type IconAssetCategory = 'kb' | 'file_type' | 'mcp' | 'admin' | 'custom';
 
 export type IconAssetSource = 'ai' | 'upload' | 'builtin_override';
@@ -994,4 +975,185 @@ export interface GenerateIconSvgResponse {
   svgContent: string;
   modelUsed: string;
   suggestedName?: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 统一模型配置服务（Model Configuration Service）契约                            */
+/* 模型配置不再来自环境变量，统一由模型配置服务提供：                             */
+/* - Profile：可复用的模型服务档案（端点 + 凭据引用 + 能力声明）                     */
+/* - Binding：将 Profile 与具体模型绑定到 8 种运行角色                              */
+/* - Runtime：运行参数（重试、超时等）                                             */
+/* -------------------------------------------------------------------------- */
+
+/** 运行时可绑定的模型角色 */
+export type ModelRole =
+  | 'chat'
+  | 'chatFallback'
+  | 'toolSelectionModel'
+  | 'embedding'
+  | 'reranker'
+  | 'imageUnderstanding'
+  | 'audioTranscription'
+  | 'audioSpeech';
+
+/** 端点能力声明（与模型适配器注册能力对齐） */
+export type ModelEndpointCapability =
+  | 'chat'
+  | 'model-list'
+  | 'embedding'
+  | 'reranker'
+  | 'image-understanding'
+  | 'audio-transcription'
+  | 'audio-speech';
+
+/** 配置作用域（预留用户级/空间级覆盖；当前持久化为 instance 作用域，工作区可查看） */
+export type ModelConfigScope = 'instance' | 'workspace';
+
+/** 统一配置来源：本地持久化配置或远端统一配置服务 */
+export type ModelConfigSourceKind = 'local' | 'remote';
+
+/** 模型服务档案：一组服务地址、认证凭据与协议能力的组合，可绑定到多个角色 */
+export interface ModelServiceProfile {
+  id: string;
+  name: string;
+  providerId: string;
+  baseUrl: string;
+  /** 凭据是否已写入凭据存储；公开接口不返回 apiKey 明文 */
+  apiKeyConfigured?: boolean;
+  /** 仅写入/内部运行时使用；对外读取恒为空字符串 */
+  apiKey?: string;
+  /** 该服务档案支持的能力 */
+  capabilities: ModelEndpointCapability[];
+  /** 已保存/已拉取过的可用模型 ID 列表（供角色下拉直接选择） */
+  availableModels?: string[];
+  requestTimeoutMs?: number;
+  /** 凭据在凭据存储中的命名空间标识（远端托管模式可为远端凭据引用） */
+  credentialRef?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** 某个角色对模型服务档案的绑定 */
+export interface ModelRoleBinding {
+  profileId: string;
+  model: string;
+  /** 仅 embedding 角色使用：0 表示自动维度 */
+  dimensions?: number;
+  /** 仅 audioSpeech 角色使用：音色 */
+  voice?: string;
+}
+
+/** 外部 MCP 工具确认策略（行为设置）：read_only_auto 只读自动执行、全部写入按需确认；confirm_all 含读取也全部确认；auto_all 全部信任自动执行。 */
+export type ExternalMcpConfirmationPolicy = 'read_only_auto' | 'confirm_all' | 'auto_all';
+
+/** Agent 行为偏好：真实作用于对话 Harness 循环（语言、上下文、思考、预算、溯源、引用、补充检索、MCP 确认）。 */
+export interface AgentBehaviorSettings {
+  /** 回复语言：留空自动跟随用户提问语言 */
+  replyLanguage: string;
+  /** 保留更多对话上下文（开启带最近 20 条消息，关闭精简为最近 6 条以节省 token） */
+  fullConversationContext: boolean;
+  /** 显示思考过程（开启模型思考与消息内思考折叠卡，关闭则跳过深度思考直接作答） */
+  showReasoning: boolean;
+  /** 工具调用预算提醒（只提醒不硬截断：向模型提示工具预算并在工具回包后附带已用次数） */
+  toolBudgetReminder: boolean;
+  /** 默认严格依据资料回答（即使未手动打开「仅知识库」，也要求优先引用挂载资料并明确说明资料缺口） */
+  strictKnowledgeGrounding: boolean;
+  /** 引用编号核验提示（检查回答中的 [n] 是否对应真实检索到的资料并记录校验结果） */
+  citationValidation: boolean;
+  /** 允许主动补充检索（开启后模型可在首轮资料不足时调用工具继续查证；关闭后仅基于首轮资料作答，响应更快） */
+  proactiveRetrieval: boolean;
+  /** 外部 MCP 工具确认策略 */
+  externalMcpConfirmation: ExternalMcpConfirmationPolicy;
+}
+
+export const DEFAULT_AGENT_BEHAVIOR_SETTINGS: AgentBehaviorSettings = {
+  replyLanguage: '',
+  fullConversationContext: true,
+  showReasoning: true,
+  toolBudgetReminder: false,
+  strictKnowledgeGrounding: false,
+  citationValidation: true,
+  proactiveRetrieval: true,
+  externalMcpConfirmation: 'read_only_auto',
+};
+
+export interface ModelRuntimeParameters {
+  chatRetryCount: number;
+  chatTimeoutMs: number;
+}
+
+/** 自定义对话模型条目：将某个模型名绑定到指定的模型服务网关（Profile），支持同一网关挂多个模型并在聊天中切换。 */
+export interface CustomChatModelEntry {
+  id: string;
+  model: string;
+  profileId: string;
+}
+
+export interface ModelConfiguration {
+  version: 1;
+  scope: ModelConfigScope;
+  source: ModelConfigSourceKind;
+  profiles: ModelServiceProfile[];
+  bindings: Partial<Record<ModelRole, ModelRoleBinding>>;
+  runtime: ModelRuntimeParameters;
+  behavior?: AgentBehaviorSettings;
+  customChatModels?: CustomChatModelEntry[];
+  updatedAt: string;
+}
+
+/** 角色绑定校验与更新说明 */
+export interface UpdateModelConfigurationRequest {
+  profiles: Array<Partial<ModelServiceProfile> & { id: string; name: string; baseUrl: string; providerId?: string }>;
+  bindings: Partial<Record<ModelRole, ModelRoleBinding | null>>;
+  runtime?: Partial<ModelRuntimeParameters>;
+  scope?: ModelConfigScope;
+}
+
+export const MODEL_ROLE_LABELS: Record<ModelRole, string> = {
+  chat: '主对话模型',
+  chatFallback: '备用对话模型',
+  toolSelectionModel: '工具决策模型',
+  embedding: '向量模型 (Embedding)',
+  reranker: '重排模型 (Reranker)',
+  imageUnderstanding: '图像理解 / OCR',
+  audioTranscription: '语音转写 (STT)',
+  audioSpeech: '语音朗读 (TTS)',
+};
+
+/** 每个角色所需满足的模型能力 */
+export const MODEL_ROLE_CAPABILITIES: Record<ModelRole, ModelEndpointCapability> = {
+  chat: 'chat',
+  chatFallback: 'chat',
+  toolSelectionModel: 'chat',
+  embedding: 'embedding',
+  reranker: 'reranker',
+  imageUnderstanding: 'image-understanding',
+  audioTranscription: 'audio-transcription',
+  audioSpeech: 'audio-speech',
+};
+
+/** 角色端点连通性测试请求（按 Profile + 角色能力测试） */
+export interface TestModelRoleEndpointRequest {
+  profileId?: string;
+  profile?: {
+    providerId?: string;
+    baseUrl: string;
+    apiKey?: string;
+    requestTimeoutMs?: number;
+  };
+  role: ModelRole;
+  model: string;
+  dimensions?: number;
+  voice?: string;
+}
+
+export type ModelRoleEndpointTestResult =
+  | { ok: true; role: ModelRole; kind: 'chat'; durationMs: number; model: string; sample: string }
+  | { ok: true; role: ModelRole; kind: 'embedding'; durationMs: number; model: string; dimensions: number }
+  | { ok: true; role: ModelRole; kind: 'reranker'; durationMs: number; model: string; returnedCandidates: number };
+
+/** 按 Profile 拉取模型列表请求 */
+export interface ListProfileModelsRequest {
+  profileId?: string;
+  profile?: { providerId?: string; baseUrl: string; apiKey?: string; requestTimeoutMs?: number };
 }

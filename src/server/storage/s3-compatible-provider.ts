@@ -55,12 +55,25 @@ function isMissingS3Object(error: unknown): boolean {
   return metadata?.httpStatusCode === 404;
 }
 
+
+function nonS3ProtocolHint(host: string, message: string): string | null {
+  if (!/XML parse error|Deserialization error|unexpected content|Parsing failed|Invalid character|UnknownError/iu.test(message)) return null;
+  if (host.endsWith('volces.com') && !host.includes('-s3')) {
+    return 'Endpoint 不兼容 S3 协议：火山引擎 TOS 的 S3 地址需带 -s3（例如 https://tos-s3-cn-beijing.volces.com），当前填的是原生协议地址';
+  }
+  if (/XML parse error|Deserialization error|unexpected content/iu.test(message)) {
+    return '服务返回的数据不是标准 S3 格式，请确认填写的是「S3 兼容访问地址」而不是网页控制台地址';
+  }
+  return null;
+}
+
 /** 通过 AWS S3 协议访问兼容对象存储，具体服务由 endpoint、bucket 与密钥决定。 */
 export class S3CompatibleProvider implements StorageProvider {
   readonly id: string;
   readonly name: string;
   private readonly client: S3Client;
   private readonly bucket: string;
+  private readonly endpointHost: string;
 
   constructor(config: StorageProviderConfig) {
     if (config.kind !== 's3-compatible') throw new Error('S3 兼容存储配置类型无效');
@@ -72,6 +85,7 @@ export class S3CompatibleProvider implements StorageProvider {
     this.id = config.id;
     this.name = config.name;
     this.bucket = config.bucket;
+    this.endpointHost = endpoint.host;
     this.client = new S3Client({
       endpoint: endpoint.toString().replace(/\/$/u, ''),
       region: config.region,
@@ -81,10 +95,80 @@ export class S3CompatibleProvider implements StorageProvider {
   }
 
   async checkHealth(): Promise<string> {
+    // 仅 HeadBucket 只能证明「桶存在」，测不出子账号「只能写不能读」等半权限问题。
+    // Knowria 存储必须能写入、读回、删除，因此对云端存储执行一次真实的小对象读写删探针测试（探针用完即删）。
+    const probeKey = `.knowria-healthcheck-${Date.now().toString(36)}.txt`;
+    const probeBody = new TextEncoder().encode(`knowria-healthcheck-${Date.now()}`);
+    const classify = (err: unknown): { status?: number; code: string; message: string } => {
+      const e = err as { name?: string; message?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
+      return {
+        status: e.$metadata?.httpStatusCode,
+        code: `${e.Code || ''} ${e.name || ''}`,
+        message: e.message || '',
+      };
+    };
+
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
-      return `对象存储 Bucket 可用：${this.bucket}`;
-    } catch (error) { throw new Error(`检查对象存储 Bucket 失败：${this.bucket}`, { cause: error }); }
+    } catch (error) {
+      const { status, code, message } = classify(error);
+      if (status === 404 || /NoSuchBucket|^NotFound$/iu.test(code)) {
+        throw new Error(`NoSuchBucket: 存储桶「${this.bucket}」不存在或当前账号不可见`);
+      }
+      if (status === 403 || /AccessDenied|SignatureDoesNotMatch|InvalidAccessKeyId|Forbidden/iu.test(code)) {
+        throw new Error(`AccessDenied: Bucket「${this.bucket}」鉴权失败或没有访问权限（403）`);
+      }
+      if (status === 301 || /PermanentRedirect/iu.test(code)) {
+        throw new Error(`PermanentRedirect: Bucket「${this.bucket}」不在当前配置的 Endpoint 地域`);
+      }
+      if (/XML parse error|Deserialization error|unexpected content|Parsing failed/iu.test(message)) {
+        if (this.endpointHost.endsWith('volces.com') && !this.endpointHost.includes('-s3')) {
+          throw new Error('Endpoint 不兼容 S3 协议：火山引擎 TOS 的 S3 地址需带 -s3（例如 https://tos-s3-cn-beijing.volces.com），当前填的是原生协议地址');
+        }
+        throw new Error('服务返回的数据不是标准 S3 格式，请确认填写的是「S3 兼容访问地址」而不是网页控制台地址');
+      }
+    }
+
+    // 1. 写入权限
+    try {
+      await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: probeKey, Body: probeBody, ContentType: 'text/plain' }));
+    } catch (error) {
+      const { status, code } = classify(error);
+      if (status === 403 || /AccessDenied|403/iu.test(`${status} ${code}`)) {
+        throw new Error('AccessDenied: 账号没有上传文件（PutObject）权限，请在对象存储控制台为该子账号授权写入权限');
+      }
+      const msg = (error as Error)?.message || '';
+      throw new Error(nonS3ProtocolHint(this.endpointHost, msg) || '向存储桶写入测试文件失败，请检查 Bucket 是否被锁定或网络是否正常');
+    }
+
+    // 2. 读回权限（许多「只写权限」模板会导致上传成功但下载文件失败）
+    try {
+      const readBack = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: probeKey }));
+      const bytes = readBack.Body ? await readBack.Body.transformToByteArray() : new Uint8Array(0);
+      if (bytes.length !== probeBody.length) throw new Error('读回字节数不一致');
+    } catch (error) {
+      const { status, code } = classify(error);
+      // 读取失败时仍尝试清理测试文件
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: probeKey })).catch(() => {});
+      if (status === 403 || /AccessDenied|403/iu.test(`${status} ${code}`)) {
+        throw new Error('AccessDenied: 文件可以上传但无法读取（缺少 cos:GetObject / s3:GetObject 下载权限）。没有读取权限时 AI 无法使用已存入云端的文件，请为子账号补充读取权限');
+      }
+      const msg = (error as Error)?.message || '';
+      throw new Error(nonS3ProtocolHint(this.endpointHost, msg) || '读回存储桶测试文件失败，请检查该子账号是否具备 GetObject 读取权限');
+    }
+
+    // 3. 删除权限（影响迁移后旧文件清理与覆盖写入）
+    try {
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: probeKey }));
+    } catch (error) {
+      const { status, code } = classify(error);
+      if (status === 403 || /AccessDenied|403/iu.test(`${status} ${code}`)) {
+        throw new Error('AccessDenied: 缺少删除文件（DeleteObject）权限。数据迁移后旧文件将无法自动清理，请为该子账号补充删除权限');
+      }
+      throw new Error('删除存储桶测试文件失败，请检查 DeleteObject 权限');
+    }
+
+    return `对象存储读写权限验证通过：${this.bucket}`;
   }
 
   async put(key: string, content: Uint8Array, contentType: string): Promise<StoredObjectInfo> {

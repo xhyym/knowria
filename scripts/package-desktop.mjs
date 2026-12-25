@@ -32,6 +32,9 @@ function runCommand(command, argumentsList) {
 
 runCommand('npm', ['run', 'build:desktop']);
 runCommand(process.execPath, ['scripts/generate-desktop-icons.mjs']);
+if (platform === 'darwin' && !process.env.KNOWRIA_MAC_SIGN_IDENTITY?.trim()) {
+  runCommand(process.execPath, ['scripts/mac-open-helper.mjs']);
+}
 runCommand(process.execPath, [
   'scripts/prepare-desktop-native-deps.mjs', `--platform=${platform}`, `--arch=${architecture}`,
 ]);
