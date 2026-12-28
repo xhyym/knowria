@@ -1,7 +1,9 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { CreateNoteRequest, ExternalMcpConfirmationPolicy, RetrievedChunk, RetrieveResponse } from '../../shared/contracts.ts';
+import type { ChatMessageArtifact, ChatMessageWidget, CreateNoteRequest, ExternalMcpConfirmationPolicy, RetrievedChunk, RetrieveResponse } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ModelToolCall, ModelToolDefinition } from '../models/types.ts';
+import { LARGE_ARGUMENT_TOOLS } from './tool-limits.ts';
+import { normalizeHarnessToolArguments } from './normalize-args.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { assertDocumentAccess, assertKnowledgeBaseAccess, type RequestContext } from '../application/access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -39,6 +41,8 @@ export interface HarnessToolContext {
   externalMcpConfirmationPolicy?: ExternalMcpConfirmationPolicy;
   /** 禁止主动补充检索（行为设置关闭 proactiveRetrieval 时生效） */
   disableProactiveSearch?: boolean;
+  /** 本轮被用户或全局禁用的插件 ID 集合（对应工具的 pluginId） */
+  disabledPluginIds?: ReadonlySet<string>;
   signal?: AbortSignal;
 }
 
@@ -47,6 +51,8 @@ export interface HarnessToolResult {
   summary: string;
   retrievedChunks?: RetrievedChunk[];
   retrieval?: RetrieveResponse;
+  artifacts?: ChatMessageArtifact[];
+  widgets?: ChatMessageWidget[];
 }
 
 export interface HarnessToolRegistration {
@@ -54,6 +60,10 @@ export interface HarnessToolRegistration {
   permission: 'read' | 'write';
   scope?: 'knowledge_base' | 'workspace';
   confirmation: 'none' | 'required';
+  /** 所属插件 ID（内置插件注册时自动填入，供启停过滤使用） */
+  pluginId?: string;
+  /** 单次调用允许的参数 JSON 最大字符数（默认 16,000） */
+  maxArgumentChars?: number;
   previewConfirmation?: (input: Record<string, unknown>) => string;
   execute: (input: Record<string, unknown>, context: HarnessToolContext) => Promise<HarnessToolResult>;
 }
@@ -418,7 +428,11 @@ const registeredTools = new Map<string, HarnessToolRegistration>([
 /** 注册新的 Harness 工具，重复名称会失败，调用方需声明权限与确认要求。 */
 export function registerHarnessTool(tool: HarnessToolRegistration): void {
   if (!/^[a-z][a-z0-9_]{1,63}$/u.test(tool.definition.name)) throw new Error(`Harness 工具名称格式无效：${tool.definition.name}`);
-  if (registeredTools.has(tool.definition.name)) throw new Error(`Harness 工具名称已注册：${tool.definition.name}`);
+  const existing = registeredTools.get(tool.definition.name);
+  if (existing) {
+    if (tool.pluginId && existing.pluginId === tool.pluginId) { registeredTools.set(tool.definition.name, tool); return; }
+    throw new Error(`Harness 工具名称已注册：${tool.definition.name}`);
+  }
   registeredTools.set(tool.definition.name, tool);
 }
 
@@ -434,6 +448,7 @@ export function listAvailableHarnessTools(context: HarnessToolContext): ModelToo
   const builtin = [...registeredTools.values()]
     .filter((tool) => {
       if (ragOnly) return RAG_ONLY_ALLOWED_TOOL_NAMES.has(tool.definition.name);
+      if (tool.pluginId && context.disabledPluginIds?.has(tool.pluginId)) return false;
       if (context.disableProactiveSearch && tool.definition.name === 'search_knowledge_base') return false;
       if (tool.permission === 'write') return context.canWriteWorkspace;
       if (tool.scope === 'knowledge_base') return context.knowledgeBaseId !== undefined;
@@ -508,7 +523,10 @@ export async function executeHarnessTool(call: ModelToolCall, context: HarnessTo
     throw new HarnessToolAuthorizationError('当前已在「设置 → 行为」中关闭主动补充检索，请仅依据首轮检索资料回答');
   }
   if (!call.id || call.id.length > 200) throw new Error('模型工具调用 ID 无效');
-  if (call.arguments.length > 16_000) throw new Error('模型工具调用参数超过 16 KiB 限制');
+  const toolRegForLimit = registeredTools.get(call.name);
+  const maxArgChars = toolRegForLimit?.maxArgumentChars ?? (LARGE_ARGUMENT_TOOLS.has(call.name) ? 64_000 : 16_000);
+  if (call.arguments.length > maxArgChars) throw new Error(`模型工具调用参数超过 ${maxArgChars} 字符限制`);
+  if (toolRegForLimit?.pluginId && context.disabledPluginIds?.has(toolRegForLimit.pluginId)) throw new HarnessToolAuthorizationError('该插件已被禁用，不能在对话中调用');
   if (context.ragOnly === true) {
     const allowedKbIds = context.knowledgeBaseIds?.length ? context.knowledgeBaseIds : (context.knowledgeBaseId ? [context.knowledgeBaseId] : []);
     if (allowedKbIds.length === 0) throw new HarnessToolAuthorizationError('仅知识库模式未关联有效的知识库');
@@ -570,7 +588,8 @@ export async function executeHarnessTool(call: ModelToolCall, context: HarnessTo
 
 function parseHarnessToolInput(call: ModelToolCall): Record<string, unknown> {
   if (!call.id || call.id.length > 200) throw new Error('模型工具调用 ID 无效');
-  if (call.arguments.length > 16_000) throw new Error('模型工具调用参数超过 16 KiB 限制');
+  const maxArgChars = registeredTools.get(call.name)?.maxArgumentChars ?? (LARGE_ARGUMENT_TOOLS.has(call.name) ? 64_000 : 16_000);
+  if (call.arguments.length > maxArgChars) throw new Error(`模型工具调用参数超过 ${maxArgChars} 字符限制`);
   let argumentsValue: unknown;
   try {
     argumentsValue = JSON.parse(call.arguments) as unknown;
@@ -578,7 +597,7 @@ function parseHarnessToolInput(call: ModelToolCall): Record<string, unknown> {
     throw new Error(`模型工具参数不是有效 JSON：${call.name}`, { cause: error });
   }
   if (!argumentsValue || typeof argumentsValue !== 'object' || Array.isArray(argumentsValue)) throw new Error(`工具参数必须是 JSON 对象：${call.name}`);
-  return argumentsValue as Record<string, unknown>;
+  return normalizeHarnessToolArguments(call.name, argumentsValue as Record<string, unknown>);
 }
 
 function formatRetrievalResult(retrieval: RetrieveResponse): HarnessToolResult {

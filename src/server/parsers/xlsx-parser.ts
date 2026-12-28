@@ -228,14 +228,15 @@ function formatCellValue(value: ExcelJS.CellValue, numFmt?: string): string {
     if ('richText' in value && Array.isArray(value.richText)) {
       return cleanCellText(value.richText.map(part => part.text ?? '').join(''));
     }
-    if ('result' in value) {
-      const result = value.result;
-      if (result !== undefined && result !== null) {
-        return formatCellValue(result as ExcelJS.CellValue, numFmt);
+    if ('result' in value || 'formula' in value) {
+      const formulaObj = value as { result?: ExcelJS.CellValue; formula?: unknown };
+      if (formulaObj.result !== undefined && formulaObj.result !== null) {
+        return formatCellValue(formulaObj.result, numFmt);
       }
-      if ('formula' in value && typeof value.formula === 'string') {
-        return `=${value.formula}`;
+      if (typeof formulaObj.formula === 'string' && formulaObj.formula) {
+        return `=${formulaObj.formula}`;
       }
+      if ('sharedFormula' in value) return '';
       return '';
     }
     if ('text' in value && typeof value.text === 'string') {

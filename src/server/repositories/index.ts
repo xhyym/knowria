@@ -40,6 +40,8 @@ import type { KnowledgeBaseAccessRepository } from './knowledge-base-access-repo
 import type { McpIntegrationRepository } from './mcp-integration-repository.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { IconAssetRepository } from './icon-asset-repository.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import type { PluginFileRepository } from './plugin-file-repository.ts';
 
 /** 应用端口在服务器启动时绑定到一个数据库实现，避免云端请求混用本地数据。 */
 export let knowledgeBaseRepository: RepositoryPort<KnowledgeBaseRepository>;
@@ -61,6 +63,7 @@ export let knowledgeEnrichmentRepository: RepositoryPort<KnowledgeEnrichmentRepo
 export let knowledgeBaseAccessRepository: RepositoryPort<KnowledgeBaseAccessRepository>;
 export let mcpIntegrationRepository: RepositoryPort<McpIntegrationRepository>;
 export let iconAssetRepository: RepositoryPort<IconAssetRepository>;
+export let pluginFileRepository: RepositoryPort<PluginFileRepository>;
 
 let configuredDriver: 'sqlite' | 'postgres' | undefined;
 
@@ -73,7 +76,7 @@ function ensureUnconfigured(driver: 'sqlite' | 'postgres'): void {
 export async function configureSqliteRepositories(): Promise<void> {
   ensureUnconfigured('sqlite');
   try {
-    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment, access, mcpIntegration, iconAsset] = await Promise.all([
+    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment, access, mcpIntegration, iconAsset, pluginFile] = await Promise.all([
       import('./sqlite-knowledge-base-repository.ts'),
       import('./sqlite-document-repository.ts'),
       import('./sqlite-index-repository.ts'),
@@ -93,6 +96,7 @@ export async function configureSqliteRepositories(): Promise<void> {
       import('./sqlite-knowledge-base-access-repository.ts'),
       import('./sqlite-mcp-integration-repository.ts'),
       import('./sqlite-icon-asset-repository.ts'),
+      import('./sqlite-plugin-file-repository.ts'),
     ]);
     const { database } = await import('../db.ts');
     knowledgeBaseRepository = new knowledgeBase.SqliteKnowledgeBaseRepository();
@@ -114,6 +118,7 @@ export async function configureSqliteRepositories(): Promise<void> {
     knowledgeBaseAccessRepository = new access.SqliteKnowledgeBaseAccessRepository();
     mcpIntegrationRepository = new mcpIntegration.SqliteMcpIntegrationRepository();
     iconAssetRepository = new iconAsset.SqliteIconAssetRepository();
+    pluginFileRepository = new pluginFile.SqlitePluginFileRepository();
   } catch (error) {
     configuredDriver = undefined;
     throw new Error('初始化 SQLite 仓储失败', { cause: error });
@@ -124,7 +129,7 @@ export async function configureSqliteRepositories(): Promise<void> {
 export async function configurePostgresRepositories(database: PostgresDrizzleDatabase): Promise<void> {
   ensureUnconfigured('postgres');
   try {
-    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment, access, mcpIntegration, iconAsset] = await Promise.all([
+    const [knowledgeBase, document, index, settings, note, conversation, harness, backgroundTask, storageProvider, storageMigration, storageObject, workspace, user, sync, syncDevice, enrichment, access, mcpIntegration, iconAsset, pluginFile] = await Promise.all([
       import('./postgres-knowledge-base-repository.ts'),
       import('./postgres-document-repository.ts'),
       import('./postgres-index-repository.ts'),
@@ -144,6 +149,7 @@ export async function configurePostgresRepositories(database: PostgresDrizzleDat
       import('./postgres-knowledge-base-access-repository.ts'),
       import('./postgres-mcp-integration-repository.ts'),
       import('./postgres-icon-asset-repository.ts'),
+      import('./postgres-plugin-file-repository.ts'),
     ]);
     knowledgeBaseRepository = new knowledgeBase.PostgresKnowledgeBaseRepository(database);
     documentRepository = new document.PostgresDocumentRepository(database);
@@ -164,6 +170,7 @@ export async function configurePostgresRepositories(database: PostgresDrizzleDat
     knowledgeBaseAccessRepository = new access.PostgresKnowledgeBaseAccessRepository(database);
     mcpIntegrationRepository = new mcpIntegration.PostgresMcpIntegrationRepository(database);
     iconAssetRepository = new iconAsset.PostgresIconAssetRepository(database);
+    pluginFileRepository = new pluginFile.PostgresPluginFileRepository(database);
   } catch (error) {
     configuredDriver = undefined;
     throw new Error('初始化 PostgreSQL 仓储失败', { cause: error });

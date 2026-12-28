@@ -53,6 +53,8 @@ module.exports = {
     ? { electronDist: path.resolve(customElectronDistribution) }
     : useInstalledElectron ? { electronDist: path.join(__dirname, 'node_modules/electron/dist') } : {}),
   asar: true,
+  // 沙箱子进程以 ELECTRON_RUN_AS_NODE 独立运行，不加载 asar 虚拟文件系统补丁，运行时桥文件必须解包到磁盘
+  asarUnpack: ['out/main/runtime/**'],
   // N-API 原生模块已按目标平台准备，跨平台打包时不能让宿主机重建覆盖目标模块。
   npmRebuild: false,
   // afterPack 在 DMG/ZIP 打包之前运行；identity:null 禁止 electron-builder 自动挑选本机其它证书导致签名指纹漂移

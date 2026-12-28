@@ -64,6 +64,20 @@
       "when": 1798073307518,
       "tag": "0008_multi_kb_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798186216197,
+      "tag": "0009_kind_king_cobra",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798188252847,
+      "tag": "0010_typical_korvac",
+      "breakpoints": true
     }
   ]
 }

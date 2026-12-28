@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
+  Blocks,
   BookOpen,
   Cpu,
   HardDrive,
@@ -36,12 +37,14 @@ const TasksView = lazy(() => import('../tasks/TasksView').then(m => ({ default: 
 const KnowledgeOpsView = lazy(() => import('../admin/KnowledgeOpsView').then(m => ({ default: m.KnowledgeOpsView })));
 const HarnessRunsView = lazy(() => import('../harness/HarnessRunsView').then(m => ({ default: m.HarnessRunsView })));
 const ResourceCenterView = lazy(() => import('../admin/ResourceCenterView').then(m => ({ default: m.ResourceCenterView })));
+const PluginsPanel = lazy(() => import('./PluginsPanel').then(m => ({ default: m.PluginsPanel })));
 
 export type SettingsSectionId =
   | 'appearance'
   | 'behavior'
   | 'models'
   | 'storage'
+  | 'plugins'
   | 'channels'
   | 'workspace'
   | 'tasks'
@@ -70,6 +73,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: '协作与扩展',
     items: [
       { id: 'channels', label: '连接与扩展', icon: Plug },
+      { id: 'plugins', label: '插件', icon: Blocks },
       { id: 'workspace', label: '空间与同步', icon: UsersRound },
     ],
   },
@@ -323,6 +327,8 @@ export function SettingsDialog({
                 </div>
               )
             )}
+
+            {section === 'plugins' && <PluginsPanel />}
 
             {section === 'channels' && (
               <ChannelIntegrationsView

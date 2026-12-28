@@ -236,9 +236,12 @@ function getStepForEvent(event: ChatStreamEvent): string {
     case 'retrieval_trace': return '完成知识检索';
     case 'tool_execution': return event.status === 'started' ? `调用工具 ${event.toolName}` : event.status === 'awaiting_confirmation' ? `等待确认 ${event.toolName}` : `工具 ${event.toolName} ${event.status === 'succeeded' ? '完成' : event.status === 'denied' ? '被拒绝' : '失败'}`;
     case 'citations': return '整理检索上下文';
+    case 'answer_reset': return '整理工具执行计划';
     case 'reasoning':
     case 'delta': return '生成回答';
     case 'citation_validation': return '校验引用';
+    case 'artifact': return '生成文件';
+    case 'widget': return '生成交互图表';
     case 'done': return '运行完成';
     case 'error': return '运行失败';
   }

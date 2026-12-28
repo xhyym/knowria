@@ -14,6 +14,8 @@ interface HeaderBarProps {
   activeTaskCount?: number;
   isCitationOpen?: boolean;
   onToggleCitation?: () => void;
+  isArtifactPanelOpen?: boolean;
+  onToggleArtifactPanel?: () => void;
   onOpenTasks?: () => void;
   onOpenCommandPalette?: () => void;
   onOpenSidebar: () => void;
@@ -32,6 +34,8 @@ export function HeaderBar({
   activeTaskCount = 0,
   isCitationOpen = false,
   onToggleCitation,
+  isArtifactPanelOpen = false,
+  onToggleArtifactPanel,
   onOpenTasks,
   onOpenCommandPalette,
   onOpenSidebar,
@@ -78,9 +82,26 @@ export function HeaderBar({
           )}
         </div>
 
-        {/* 桌面端：不占高度，仅在有活动任务或未连接状态时在右上角悬浮一个轻量小胶囊 */}
+        {/* 桌面端：右上角预览开关图标（即使首页空态也可一键打开右侧分栏预览） */}
+        <div className="no-drag absolute top-2.5 right-3 z-20 hidden items-center gap-1.5 md:flex">
+          {onToggleArtifactPanel && !isArtifactPanelOpen && (
+            <Tooltip content="展开文件预览面板">
+              <button
+                type="button"
+                onClick={onToggleArtifactPanel}
+                aria-label="切换文件预览面板"
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-lg border transition-colors',
+                  isArtifactPanelOpen ? 'border-brand/30 bg-brand-soft text-brand-fg' : 'border-line bg-surface text-secondary hover:text-ink',
+                )}
+              >
+                <PanelRight size={16} />
+              </button>
+            </Tooltip>
+          )}
+        </div>
         {hasStatusBadge && (
-          <div className="no-drag absolute top-3 right-4 z-20 hidden items-center gap-2 md:flex">
+          <div className="no-drag absolute top-12 right-4 z-20 hidden items-center gap-2 md:flex">
             {activeTaskCount > 0 && onOpenTasks && (
               <button type="button" onClick={onOpenTasks} className="mc-btn mc-btn-secondary mc-btn-sm shadow-sm">
                 <ListTodo size={12} />
@@ -148,6 +169,21 @@ export function HeaderBar({
       </div>
 
       <div className="no-drag flex items-center gap-2">
+        {onToggleArtifactPanel && (
+          <Tooltip content={isArtifactPanelOpen ? '收起文件预览' : '展开文件预览（并排查看文件）'}>
+            <button
+              type="button"
+              onClick={onToggleArtifactPanel}
+              aria-label="切换文件预览面板"
+              className={cn(
+                'flex h-8 w-8 items-center justify-center rounded-lg transition-colors',
+                isArtifactPanelOpen ? 'bg-brand-soft text-brand-fg' : 'text-secondary hover:bg-hover hover:text-ink',
+              )}
+            >
+              <PanelRight size={17} strokeWidth={1.8} />
+            </button>
+          </Tooltip>
+        )}
         {activeTaskCount > 0 && onOpenTasks && (
           <Button
             size="small"

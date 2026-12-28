@@ -97,7 +97,7 @@ function mapRetryContext(json: string): HarnessRetryContext | undefined {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const attachment = item as Record<string, unknown>;
       if (typeof attachment.name !== 'string') return [];
-      return [{ name: attachment.name, ...(typeof attachment.content === 'string' ? { content: attachment.content } : {}) }];
+      return [{ name: attachment.name, ...(typeof attachment.content === 'string' ? { content: attachment.content } : {}), ...(typeof attachment.pluginFileId === 'string' ? { pluginFileId: attachment.pluginFileId } : {}), ...(typeof attachment.mimeType === 'string' ? { mimeType: attachment.mimeType } : {}), ...(typeof attachment.sizeBytes === 'number' ? { sizeBytes: attachment.sizeBytes } : {}) }];
     })
     : [];
   const taskMode: HarnessTaskMode = context.taskMode === 'research' || context.taskMode === 'summary' ? context.taskMode : 'answer';

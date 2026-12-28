@@ -1411,6 +1411,99 @@ export const api = {
       body: JSON.stringify({ providerId, key, mode }),
     }),
 
+  listRecentPluginFiles: (limit = 40) =>
+    requestJson<{ items: import('../../../shared/contracts').ChatMessageArtifact[] }>(`/plugin-files?limit=${limit}`),
+
+  uploadPluginFile: async (file: File): Promise<import('../../../shared/contracts').ChatMessageArtifact> => {
+    const params = new URLSearchParams({ filename: file.name, mimeType: file.type || 'application/octet-stream' });
+    return requestJson<import('../../../shared/contracts').ChatMessageArtifact>(`/plugin-files?${params.toString()}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    });
+  },
+
+  downloadPluginFile: async (fileId: string): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/plugin-files/${encodeURIComponent(fileId)}/download`, {
+      headers: await requestHeaders(),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error || '下载文件失败');
+    }
+    return response.blob();
+  },
+
+  fetchPluginFileRawBlobUrl: async (fileId: string): Promise<string> => {
+    const response = await fetch(`${API_BASE}/plugin-files/${encodeURIComponent(fileId)}/raw`, {
+      headers: await requestHeaders(),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error || '加载文件失败');
+    }
+    return URL.createObjectURL(await response.blob());
+  },
+
+  getOfficeRenderPreview: (fileId: string) =>
+    requestJson<{ available: boolean; pageCount: number; engine?: string; sourceKind?: string; reason?: string }>(
+      `/plugin-files/${encodeURIComponent(fileId)}/office-preview`,
+      undefined,
+      { silent: true },
+    ),
+
+  getOfficePageText: (fileId: string, pageNum: number) =>
+    requestJson<{ page: number; text: string }>(`/plugin-files/${encodeURIComponent(fileId)}/office-preview/page-text?n=${pageNum}`),
+
+  fetchOfficeRenderedPageBlobUrl: async (fileId: string, pageNum: number): Promise<string> => {
+    const response = await fetch(`${API_BASE}/plugin-files/${encodeURIComponent(fileId)}/office-preview/page?n=${pageNum}`, {
+      headers: await requestHeaders(),
+    });
+    if (!response.ok) throw new Error('页面图片加载失败');
+    return URL.createObjectURL(await response.blob());
+  },
+
+  getPluginFilePreview: (fileId: string) =>
+    requestJson<{
+      kind: 'docx' | 'xlsx' | 'pptx' | 'pdf' | 'text' | 'binary';
+      html?: string;
+      text?: string;
+      sheets?: Array<{ name: string; totalRows: number; totalCols: number; rows: string[][]; merges?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }> }>;
+      slides?: Array<{ slideNumber: number; title: string; paragraphs: Array<{ text: string; level: number }>; tables: string[][][]; notes?: string; images?: Array<{ mimeType: string; dataUrl: string }> }>;
+    }>(`/plugin-files/${encodeURIComponent(fileId)}/preview`),
+
+  savePluginFileToKb: (fileId: string, knowledgeBaseId: string, targetDocumentId?: string) =>
+    requestJson<{ taskId: string; status: string; documentId?: string }>(`/plugin-files/${encodeURIComponent(fileId)}/save-to-kb`, {
+      method: 'POST',
+      body: JSON.stringify({ knowledgeBaseId, ...(targetDocumentId ? { targetDocumentId } : {}) }),
+    }),
+
+  markPluginFileSaved: (fileId: string, documentId: string) =>
+    requestJson<{ artifact: import('../../../shared/contracts').ChatMessageArtifact }>(`/plugin-files/${encodeURIComponent(fileId)}/mark-saved`, {
+      method: 'POST',
+      body: JSON.stringify({ documentId }),
+    }),
+
+  listPlugins: (options?: { silent?: boolean }) =>
+    requestJson<{
+      settings: { disabledPluginIds: string[]; sandboxTimeoutSeconds: number };
+      runtime: { jsAvailable: boolean; pythonAvailable: boolean; pythonVersion?: string; osSandboxAvailable: boolean; osSandboxKind?: string };
+      plugins: Array<{
+        id: string; name: string; tagline: string; description: string; icon: string; version: string; enabled: boolean;
+        tools: Array<{ name: string; description: string; permission: 'read' | 'write' }>;
+      }>;
+    }>('/plugins', undefined, options),
+
+  savePluginSettings: (settings: { disabledPluginIds?: string[]; sandboxTimeoutSeconds?: number }) =>
+    requestJson<{
+      settings: { disabledPluginIds: string[]; sandboxTimeoutSeconds: number };
+      runtime: { jsAvailable: boolean; pythonAvailable: boolean; pythonVersion?: string; osSandboxAvailable: boolean; osSandboxKind?: string };
+      plugins: Array<{
+        id: string; name: string; tagline: string; description: string; icon: string; version: string; enabled: boolean;
+        tools: Array<{ name: string; description: string; permission: 'read' | 'write' }>;
+      }>;
+    }>('/plugins/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+
   saveDocumentAsNote: (documentId: string) =>
     requestJson<NoteItem>(`/documents/${encodeURIComponent(documentId)}/save-as-note`, {
       method: 'POST',

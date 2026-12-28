@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
+  FileSpreadsheet,
+  Terminal,
   Check,
   ChevronDown,
   ChevronRight,
@@ -33,6 +35,8 @@ function StepIcon({ step }: { step: HarnessTraceStep }) {
   if (step.status === 'failed' || step.status === 'denied') {
     return <AlertCircle size={13} className="shrink-0 text-rose-600 dark:text-rose-400" />;
   }
+  if (/^(office_|word_|sheet_|slide_|pdf_)/u.test(step.toolName || '')) return <FileSpreadsheet size={13} className="shrink-0 text-brand-fg" />;
+  if (step.toolName?.startsWith('sandbox_')) return <Terminal size={13} className="shrink-0 text-brand-fg" />;
   if (step.kind === 'retrieval') return <Search size={13} className="shrink-0 text-secondary" />;
   if (step.kind === 'route') return <RefreshCw size={13} className="shrink-0 text-amber-600 dark:text-amber-400" />;
   if (step.kind === 'citation_check') return <ShieldCheck size={13} className="shrink-0 text-emerald-600 dark:text-emerald-400" />;

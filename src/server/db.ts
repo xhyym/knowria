@@ -79,7 +79,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(chunk_id UNINDEXED, kno
 CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_by TEXT NOT NULL, title TEXT NOT NULL, knowledge_base_id TEXT, knowledge_base_ids_json TEXT, model TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_threads_updated ON threads(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON threads(workspace_id,updated_at DESC,id DESC);
-CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT, citations_json TEXT, citation_validation_json TEXT, knowledge_base_id TEXT, knowledge_base_name TEXT, knowledge_base_ids_json TEXT, model TEXT, attachments_json TEXT, created_at TEXT NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, reasoning TEXT, citations_json TEXT, citation_validation_json TEXT, knowledge_base_id TEXT, knowledge_base_name TEXT, knowledge_base_ids_json TEXT, model TEXT, attachments_json TEXT, artifacts_json TEXT, widgets_json TEXT, created_at TEXT NOT NULL, FOREIGN KEY (thread_id) REFERENCES threads(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS plugin_files (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, thread_id TEXT, message_id TEXT, kind TEXT NOT NULL CHECK(kind IN ('upload','artifact')), file_name TEXT NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, checksum TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL, object_key TEXT NOT NULL, saved_document_id TEXT, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_plugin_files_workspace ON plugin_files(workspace_id, created_at);
 CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_by TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, source_thread_id TEXT, linked_knowledge_base_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_notes_workspace_updated ON notes(workspace_id,updated_at);
 CREATE INDEX IF NOT EXISTS idx_documents_kb ON documents(knowledge_base_id, created_at DESC);
@@ -136,6 +138,8 @@ if (!documentChunkColumns.some(column => column.name === 'enabled')) database.ex
 const messageColumns = database.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>;
 if (!messageColumns.some(column => column.name === 'citation_validation_json')) database.exec('ALTER TABLE messages ADD COLUMN citation_validation_json TEXT');
 if (!messageColumns.some(column => column.name === 'knowledge_base_ids_json')) database.exec('ALTER TABLE messages ADD COLUMN knowledge_base_ids_json TEXT');
+if (!messageColumns.some(column => column.name === 'artifacts_json')) database.exec('ALTER TABLE messages ADD COLUMN artifacts_json TEXT');
+if (!messageColumns.some(column => column.name === 'widgets_json')) database.exec('ALTER TABLE messages ADD COLUMN widgets_json TEXT');
 const threadColumns = database.prepare('PRAGMA table_info(threads)').all() as Array<{ name: string }>;
 if (!threadColumns.some(column => column.name === 'knowledge_base_ids_json')) database.exec('ALTER TABLE threads ADD COLUMN knowledge_base_ids_json TEXT');
 const storageObjectColumns = database.prepare('PRAGMA table_info(storage_objects)').all() as Array<{ name: string }>;

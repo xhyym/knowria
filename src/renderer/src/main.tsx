@@ -8,6 +8,7 @@ import App from './App';
 import { ErrorInspectorPanel } from './components/ui/ErrorInspectorPanel';
 import { ConfirmDialogHost } from './components/ui/ConfirmDialogHost';
 import { GlobalErrorBoundary } from './components/ui/GlobalErrorBoundary';
+import { GlobalPreviewProvider } from './components/preview/GlobalPreviewProvider';
 import { installGlobalErrorCapture } from './lib/error-reporter';
 import './styles/index.css';
 
@@ -17,7 +18,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ConfigProvider globalConfig={zhConfig}>
       <GlobalErrorBoundary>
-        <App />
+        <GlobalPreviewProvider>
+          <App />
+        </GlobalPreviewProvider>
       </GlobalErrorBoundary>
       <ErrorInspectorPanel />
       <ConfirmDialogHost />

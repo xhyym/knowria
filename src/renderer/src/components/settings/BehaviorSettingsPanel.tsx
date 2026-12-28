@@ -8,7 +8,9 @@ import {
   type ExternalMcpConfirmationPolicy,
 } from '../../../../shared/contracts';
 import { api } from '../../lib/api';
+import { notifySuccess } from '../../lib/notify';
 import { cn } from '../../lib/cn';
+import { readNativeOfficeEnabled, writeNativeOfficeEnabled } from '../../lib/preview-prefs';
 
 interface ToggleRowProps {
   title: string;
@@ -45,6 +47,7 @@ const EXTERNAL_MCP_POLICY_OPTIONS: Array<{ value: ExternalMcpConfirmationPolicy;
 ];
 
 export function BehaviorSettingsPanel() {
+  const [nativeOffice, setNativeOffice] = useState(() => readNativeOfficeEnabled());
   const [settings, setSettings] = useState<AgentBehaviorSettings>(DEFAULT_AGENT_BEHAVIOR_SETTINGS);
   const [languageDraft, setLanguageDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -226,6 +229,16 @@ export function BehaviorSettingsPanel() {
               />
             </div>
           </div>
+        </section>
+
+        {/* 组 4：文件预览渲染 */}
+        <section className="rounded-2xl border border-line bg-surface px-5 py-4">
+          <ToggleRow
+            title="本机 LibreOffice 排版增强"
+            description="默认关闭：使用 Knowria 内置渲染引擎预览 Word/PPT/PDF/Excel，不依赖电脑安装任何外部软件。开启后：若本机已安装 LibreOffice，将用原生排版引擎渲染 Office 页面，还原度更高（首次转换约 1–3 秒）。"
+            checked={nativeOffice}
+            onChange={(v) => { setNativeOffice(v); writeNativeOfficeEnabled(v); notifySuccess(v ? '已开启本机 LibreOffice 排版增强' : '已切换为内置纯前端渲染引擎'); }}
+          />
         </section>
       </div>
     </div>

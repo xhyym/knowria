@@ -149,6 +149,8 @@ export interface ComposerAttachment {
   name: string;
   content?: string;
   sizeBytes?: number;
+  pluginFileId?: string;
+  mimeType?: string;
 }
 
 export interface HarnessTraceStep {

@@ -1,6 +1,5 @@
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { VIEW_FADE_VARIANTS } from './lib/motion';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
 import { SharedKnowledgeView } from './components/knowledge/SharedKnowledgeView';
 import { CommandPalette } from './components/common/CommandPalette';
@@ -9,6 +8,7 @@ import { CornerCompanionMascot } from './components/mascot/MascotMounts';
 import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
 import { SettingsDialog, type SettingsSectionId } from './components/settings/SettingsDialog';
 import { HeaderBar } from './components/layout/HeaderBar';
+import { GlobalPreviewDock, useGlobalPreview } from './components/preview/GlobalPreviewProvider';
 import { Sidebar } from './components/layout/Sidebar';
 import { useTheme } from './hooks/useTheme';
 import { useFestivalTheme } from './lib/festival-theme-store';
@@ -314,6 +314,12 @@ function WorkspaceApp() {
     setSelectedNoteId(null);
   }, []);
 
+  const globalPreview = useGlobalPreview();
+  useEffect(() => {
+    const onPreviewOpened = () => { setIsSidebarOpen(false); };
+    window.addEventListener('knowria-preview-opened', onPreviewOpened);
+    return () => window.removeEventListener('knowria-preview-opened', onPreviewOpened);
+  }, []);
   const refreshWorkspaceDataAfterSync = useCallback(async (workspaceId: string): Promise<void> => {
     if (workspaceId !== activeWorkspaceId || getActiveWorkspaceId() !== workspaceId) return;
     const requestSequence = ++workspaceLoadSequenceRef.current;
@@ -734,6 +740,9 @@ function WorkspaceApp() {
       knowledgeBaseName: selectedKb?.name,
       knowledgeBaseNames: knowledgeBaseIdsToUse.map(id => knowledgeBases.find(k => k.id === id)?.name).filter((n): n is string => Boolean(n)),
       attachments: replayDetail ? [] : attachments.map((a) => a.name),
+      ...(attachments.some(a => a.pluginFileId) ? {
+        artifacts: attachments.filter(a => a.pluginFileId).map(a => ({ id: a.pluginFileId!, name: a.name, mimeType: a.mimeType || 'application/octet-stream', sizeBytes: a.sizeBytes || 0, kind: 'upload' as const })),
+      } : {}),
       createdAt: nowIso,
     };
 
@@ -874,6 +883,29 @@ function WorkspaceApp() {
       search_knowledge_base: '检索知识库证据',
       search_notes: '搜索个人笔记',
       create_note: '保存内容为笔记',
+      office_read: '读取办公文档',
+      office_generate: '生成办公文档',
+      sandbox_run: '运行沙箱脚本',
+      word_read: '读取 Word 文档',
+      word_create: '创建 Word 文档',
+      word_revise: '编辑修订 Word',
+      sheet_read: '读取电子表格',
+      sheet_create: '创建电子表格',
+      sheet_edit: '编辑电子表格',
+      slide_read: '读取演示文档',
+      slide_create: '创建演示文档',
+      slide_revise: '编辑修订 PPT',
+      pdf_read: '读取 PDF 内容',
+      pdf_merge: '合并 PDF 文件',
+      pdf_extract_pages: '拆分 PDF 页面',
+      pdf_export_images: '导出 PDF 图片',
+      image_search: '搜索配图',
+      image_download: '下载图片',
+      chart_render: '生成交互图表',
+      web_read_url: '读取网页正文',
+      web_save_to_kb: '剪藏网页入库',
+      knowria_guide: '查阅 Knowria 指南',
+      list_recent_files: '查找最近文件',
     };
 
     const RETRIEVAL_MODE_LABELS: Record<string, string> = {
@@ -1011,7 +1043,23 @@ function WorkspaceApp() {
                 },
               ]);
             }
-          } else if (event.type === 'citations') {
+          } else if (event.type === 'widget') {
+          setMessages(prev => prev.map(msg => {
+            if (msg.id !== tempAssistantId) return msg;
+            const list = [...(msg.widgets ?? [])];
+            if (!list.some(w => w.id === event.widget.id)) list.push(event.widget);
+            return { ...msg, widgets: list };
+          }));
+        } else if (event.type === 'artifact') {
+          setMessages(prev => prev.map(msg => {
+            if (msg.id !== tempAssistantId) return msg;
+            const merged = [...(msg.artifacts ?? [])];
+            for (const art of event.artifacts) {
+              if (!merged.some(a => a.id === art.id)) merged.push(art);
+            }
+            return { ...msg, artifacts: merged };
+          }));
+        } else if (event.type === 'citations') {
             setActiveCitations(event.citations);
             setMessages((prev) =>
               prev.map((msg) =>
@@ -1020,6 +1068,9 @@ function WorkspaceApp() {
                   : msg,
               ),
             );
+          } else if (event.type === 'answer_reset') {
+            contentQueue = '';
+            setMessages(prev => prev.map(msg => msg.id === tempAssistantId ? { ...msg, content: '' } : msg));
           } else if (event.type === 'reasoning') {
             reasoningQueue += event.delta;
           } else if (event.type === 'delta') {
@@ -1046,7 +1097,7 @@ function WorkspaceApp() {
             enableThinking: taskMode === 'research',
             taskMode,
             disabledMcpServerIds,
-            attachments: sentAttachments.map((file) => ({ name: file.name, content: file.content })),
+            attachments: sentAttachments.map((file) => ({ name: file.name, content: file.content, ...(file.pluginFileId ? { pluginFileId: file.pluginFileId } : {}), ...(file.mimeType ? { mimeType: file.mimeType } : {}), ...(file.sizeBytes ? { sizeBytes: file.sizeBytes } : {}) })),
           },
           handleEvent,
           controller.signal,
@@ -1245,20 +1296,19 @@ function WorkspaceApp() {
           activeTaskCount={activeBackgroundTaskCount}
           isCitationOpen={isCitationDrawerOpen}
           onToggleCitation={() => setIsCitationDrawerOpen((open) => !open)}
+          isArtifactPanelOpen={globalPreview.isPanelOpen}
+          onToggleArtifactPanel={globalPreview.togglePanel}
           onOpenTasks={() => openSettings('tasks')}
           onOpenCommandPalette={() => setIsCommandOpen(true)}
           onOpenSidebar={() => setIsSidebarOpen(true)}
           onNewChat={handleNewChat}
         />
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
+        <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div
             key={activeSection}
-            variants={VIEW_FADE_VARIANTS}
-            initial="hidden"
-            animate="visible"
-            exit="exit"
-            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
         {/* 前台工作台视图（个人 & 全员日常使用） */}
         {activeSection === 'chat' && (
@@ -1280,6 +1330,7 @@ function WorkspaceApp() {
             selectedModel={selectedChatModel || globalSettings.chat.model}
             activeCitations={activeCitations}
             isCitationDrawerOpen={isCitationDrawerOpen}
+            onOpenArtifactPreview={(art) => { setIsSidebarOpen(false); globalPreview.openPreview({ type: 'plugin-file', artifact: art }); }}
             activeCitationIndex={activeCitationIndex}
             pendingConfirmation={pendingConfirmation}
             messageTraces={messageTraces}
@@ -1406,9 +1457,10 @@ function WorkspaceApp() {
             />
           </Suspense>
         )}
-
-          </motion.div>
-        </AnimatePresence>
+          </div>
+        </div>
+          <GlobalPreviewDock />
+        </div>
       </main>
 
 

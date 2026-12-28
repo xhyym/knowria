@@ -1,5 +1,5 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { ChatThreadDetail, ChatThreadSummary, ChatThreadSummaryPage, CitationItem, CitationValidation } from '../../shared/contracts.ts';
+import type { ChatMessageArtifact, ChatMessageWidget, ChatThreadDetail, ChatThreadSummary, ChatThreadSummaryPage, CitationItem, CitationValidation } from '../../shared/contracts.ts';
 
 export interface SaveConversationTurnInput {
   threadId: string;
@@ -9,7 +9,10 @@ export interface SaveConversationTurnInput {
   model: string;
   userContent: string;
   userAttachments: string[];
+  userArtifacts?: ChatMessageArtifact[];
   assistantContent: string;
+  assistantArtifacts?: ChatMessageArtifact[];
+  assistantWidgets?: ChatMessageWidget[];
   reasoning: string;
   citations: CitationItem[];
   citationValidation?: CitationValidation;
@@ -27,4 +30,5 @@ export interface ConversationRepository {
   delete(id: string, workspaceId?: string): Promise<boolean>;
   /** 备份恢复专用：原样写入会话与消息列表（不校验运行中的 Harness 检查点） */
   importThreadDetail(detail: ChatThreadDetail, workspaceId: string, userId: string): Promise<void>;
+  updateArtifactSavedStatus(workspaceId: string, fileId: string, documentId: string): Promise<void>;
 }

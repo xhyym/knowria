@@ -458,6 +458,8 @@ async function applyEntityState(transaction: PostgresTransaction, change: SyncCh
         knowledgeBaseId, knowledgeBaseName: requireNullableText(snapshot, 'knowledgeBaseName', change),
         model: requireNullableText(snapshot, 'model', change), attachmentsJson: toJsonArray('attachments'),
         createdAt: requireText(snapshot, 'createdAt', change),
+        ...(snapshot.artifacts !== undefined && snapshot.artifacts !== null ? { artifactsJson: toJsonArray('artifacts') } : {}),
+        ...(snapshot.widgets !== undefined && snapshot.widgets !== null ? { widgetsJson: toJsonArray('widgets') } : {}),
       };
       await transaction.insert(messages).values(values).onConflictDoUpdate({
         target: messages.id,
@@ -465,6 +467,8 @@ async function applyEntityState(transaction: PostgresTransaction, change: SyncCh
           role: values.role, content: values.content, reasoning: values.reasoning, citationsJson: values.citationsJson,
           citationValidationJson: values.citationValidationJson, knowledgeBaseId, knowledgeBaseName: values.knowledgeBaseName,
           model: values.model, attachmentsJson: values.attachmentsJson, createdAt: values.createdAt,
+          ...(snapshot.artifacts !== undefined && snapshot.artifacts !== null ? { artifactsJson: toJsonArray('artifacts') } : {}),
+        ...(snapshot.widgets !== undefined && snapshot.widgets !== null ? { widgetsJson: toJsonArray('widgets') } : {}),
         },
       });
       return;

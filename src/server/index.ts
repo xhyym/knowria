@@ -89,6 +89,10 @@ async function initializeServerRuntime(): Promise<ServerRuntime> {
     import('./application/sync-service.ts'),
     import('./application/upload-staging-service.ts'),
   ]);
+  // 注册内置插件（Office 办公套件、本机代码沙箱）到 Harness 工具表
+  const { bootstrapBuiltinPlugins } = await import('./plugins/registry.ts');
+  await bootstrapBuiltinPlugins();
+
   if (config.identity.issuer && config.identity.jwksUrl) {
     access.registerRequestIdentityProvider(identityProvider.createOidcIdentityProvider({
       issuer: config.identity.issuer,
@@ -122,6 +126,9 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.ico': 'image/x-icon',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.cjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',

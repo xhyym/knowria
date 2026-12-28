@@ -31,6 +31,15 @@ const HARNESS_TOOL_LABELS: Record<string, string> = {
   search_knowledge_base: '检索知识库',
   search_notes: '搜索笔记',
   create_note: '创建笔记',
+  office_read: '读取办公文档',
+  office_generate: '生成办公文档',
+  sandbox_run: '运行沙箱脚本',
+  word_read: '读取 Word', word_create: '创建 Word', word_revise: '修订 Word',
+  sheet_read: '读取 Excel', sheet_create: '创建 Excel', sheet_edit: '编辑 Excel',
+  slide_read: '读取 PPT', slide_create: '创建 PPT', slide_revise: '修订 PPT',
+  pdf_read: '读取 PDF', pdf_merge: '合并 PDF', pdf_extract_pages: '拆分 PDF', pdf_export_images: '导出 PDF 图片',
+  image_search: '搜索配图', image_download: '下载图片', chart_render: '生成交互图表',
+  web_read_url: '读取网页', web_save_to_kb: '剪藏网页', knowria_guide: '查阅使用指南', list_recent_files: '查找最近文件',
 };
 
 const STAGE_NAME_LABELS: Record<string, string> = {

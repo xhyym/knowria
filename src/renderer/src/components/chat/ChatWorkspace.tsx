@@ -25,27 +25,27 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { Button, MessagePlugin } from 'tdesign-react';
-import { notifyError } from '../../lib/notify';
 import { getThemePack } from '../../themes/packs';
-import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
+import { stripInlineToolMarkupForDisplay } from '../../lib/text-utils';
+import { ChatArtifactCard } from './ChatArtifactCard';
+import { ChartWidgetCard } from './ChartWidgetCard';
 import type { ThemePackId } from '../../themes/types';
+import type { ChatMessageArtifact } from '../../../../shared/contracts';
 import type {
   ChatMessage,
   ChatThreadSummary,
   CitationItem,
   ComposerAttachment,
-  DocumentChunk,
   HarnessMessageTrace,
   HarnessTaskMode,
   HarnessToolConfirmationRequest,
   KnowledgeBase,
   NoteSummary,
-  KnowledgeDocument,
   McpServerRecord,
   RemoteModelInfo,
 } from '../../types/workspace';
-import { DocumentPreviewModal, type DocumentPreviewTab } from '../knowledge/DocumentPreviewModal';
+import { useGlobalPreview } from '../preview/GlobalPreviewProvider';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ChatComposer, readComposerFiles } from './ChatComposer';
 import { CitationDrawer } from './CitationDrawer';
@@ -69,6 +69,7 @@ interface ChatWorkspaceProps {
   selectedModel: string;
   activeCitations: CitationItem[];
   isCitationDrawerOpen: boolean;
+  onOpenArtifactPreview: (artifact: ChatMessageArtifact) => void;
   activeCitationIndex: number | null;
   pendingConfirmation: HarnessToolConfirmationRequest | null;
   messageTraces?: Record<string, HarnessMessageTrace>;
@@ -132,6 +133,14 @@ const SCENARIO_CHIPS: Array<{
     label: '整理行动清单',
     prompt: '请把这些内容拆解成一份按优先级排序、可直接执行的行动清单。',
     mode: 'summary',
+  },
+  {
+    label: '帮我做一份 PPT',
+    prompt: '帮我做一份 PPT（请先在知识库挑一篇适合的资料作为主题，大约 8 页，商务清爽风格，并直接用 slide_create 生成文件，不用先向我追问确认）。',
+  },
+  {
+    label: '生成 Word 报告',
+    prompt: '请根据知识库中的核心资料整理一份结构完整的 Word 分析报告（含摘要、要点表格与总结），直接用 word_create 生成文件给我下载，不用先向我追问确认。',
   },
 ];
 
@@ -265,6 +274,7 @@ export function ChatWorkspace({
   selectedModel,
   activeCitations,
   isCitationDrawerOpen,
+  onOpenArtifactPreview,
   activeCitationIndex,
   pendingConfirmation,
   messageTraces,
@@ -327,77 +337,16 @@ export function ChatWorkspace({
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
 
-  // 从引用抽屉直连打开多格式文档预览弹窗
-  const [previewDoc, setPreviewDoc] = useState<KnowledgeDocument | null>(null);
-  const [previewTab, setPreviewTab] = useState<DocumentPreviewTab>('preview');
-  const [previewReaderContent, setPreviewReaderContent] = useState('');
-  const [previewReaderLoading, setPreviewReaderLoading] = useState(false);
-  const [previewReaderError, setPreviewReaderError] = useState<string | null>(null);
-  const [previewChunks, setPreviewChunks] = useState<DocumentChunk[]>([]);
-  const [previewChunksLoading, setPreviewChunksLoading] = useState(false);
-  const [previewHighlightChunkIndex, setPreviewHighlightChunkIndex] = useState<number | null>(null);
+  const { openPreview } = useGlobalPreview();
 
-  const loadPreviewReader = async (docId: string) => {
-    setPreviewReaderLoading(true);
-    setPreviewReaderError(null);
-    try {
-      const res = await api.readDocument(docId);
-      setPreviewDoc(res.document);
-      setPreviewReaderContent(res.content ?? '');
-    } catch (error) {
-      setPreviewReaderError(error instanceof Error ? error.message : '读取文档正文失败');
-    } finally {
-      setPreviewReaderLoading(false);
-    }
-  };
-
-  const handleOpenCitationPreview = async (citation: CitationItem) => {
-    // 引用查看优先打开「切片」并定位到引用片段
-    setPreviewTab('chunks');
-    setPreviewHighlightChunkIndex(citation.chunkIndex);
-    setPreviewReaderContent('');
-    setPreviewReaderError(null);
-    setPreviewChunks([]);
-    // 先放一个轻量占位文档以便弹窗瞬时打开，随后用完整 DocumentReaderResult 替换
-    setPreviewDoc({
-      id: citation.documentId,
-      knowledgeBaseId: citation.knowledgeBaseId,
+  const handleOpenCitationPreview = (citation: CitationItem) => {
+    openPreview({
+      type: 'kb-document',
+      documentId: citation.documentId,
       title: citation.documentTitle,
-      sourceType: 'file',
-      mimeType: 'application/octet-stream',
-      sizeBytes: 0,
-      status: 'ready',
-      chunkCount: 0,
-      folderPath: '',
-      tags: [],
-      summary: '',
-      keywords: [],
-      createdAt: '',
-      updatedAt: '',
+      kbTab: 'chunks',
+      highlightChunkIndex: citation.chunkIndex,
     });
-    setPreviewChunksLoading(true);
-    void api
-      .listDocumentChunks(citation.documentId)
-      .then((chunks) => setPreviewChunks(chunks))
-      .catch(() => setPreviewChunks([]))
-      .finally(() => setPreviewChunksLoading(false));
-    await loadPreviewReader(citation.documentId);
-  };
-
-  const handleDownloadPreviewDoc = async (doc: KnowledgeDocument) => {
-    try {
-      const blob = await api.downloadDocumentSource(doc.id);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = doc.title;
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      notifyError(error instanceof Error ? error.message : '下载原件失败', error);
-    }
   };
 
   const handleExportConversationMarkdown = () => {
@@ -621,7 +570,7 @@ export function ChatWorkspace({
             松开即可附加文件到本次对话
           </p>
           <p className="mt-1 text-body-sm text-muted">
-            支持 Markdown / TXT / JSON / CSV 与代码文本（单文件 ≤ 300 KB）
+            支持 Word / Excel / PPT / PDF（≤ 25 MB）以及 Markdown / TXT / CSV 文本（≤ 300 KB）
           </p>
         </motion.div>
       )}
@@ -915,7 +864,7 @@ export function ChatWorkspace({
                   <div key={message.id} className="group/user flex justify-end">
                     <div className={cn('space-y-2', isEditingThis ? 'w-full max-w-[88%]' : 'max-w-[82%]')}>
                       {(message.knowledgeBaseName || (message.knowledgeBaseIds && message.knowledgeBaseIds.length > 0) ||
-                        (message.attachments && message.attachments.length > 0)) && (
+                        (message.artifacts && message.artifacts.length > 0) || (message.attachments && message.attachments.length > 0)) && (
                         <div className="flex flex-wrap justify-end gap-1.5">
                           {(message.knowledgeBaseNames && message.knowledgeBaseNames.length > 0
                             ? message.knowledgeBaseNames
@@ -927,7 +876,18 @@ export function ChatWorkspace({
                               <span>{kbLabel}</span>
                             </span>
                           ))}
-                          {message.attachments?.map((fileName, index) => (
+                          {message.artifacts && message.artifacts.length > 0 ? (
+                            <div className="flex flex-col items-end gap-1.5">
+                              {message.artifacts.map(art => (
+                                <ChatArtifactCard
+                                  key={art.id}
+                                  artifact={art}
+                                  knowledgeBases={knowledgeBases}
+                                  onPreview={onOpenArtifactPreview}
+                                />
+                              ))}
+                            </div>
+                          ) : message.attachments?.map((fileName, index) => (
                             <span
                               key={`${fileName}-${index}`}
                               className="inline-flex items-center gap-1 rounded-md border border-line bg-subtle px-2 py-0.5 text-micro text-secondary"
@@ -1057,7 +1017,7 @@ export function ChatWorkspace({
 
                     {message.content ? (
                       <MarkdownRenderer
-                        content={message.content}
+                        content={stripInlineToolMarkupForDisplay(message.content)}
                         citations={message.citations}
                         isStreaming={isStreamingCurrent}
                         onCitationClick={(index) =>
@@ -1074,6 +1034,29 @@ export function ChatWorkspace({
                         </span>
                       </div>
                     ) : null}
+
+                    {/* 交互视图（图表等） */}
+                    {message.widgets && message.widgets.length > 0 && (
+                      <div className="mt-1 flex flex-col gap-2">
+                        {message.widgets.map(w => (
+                          w.kind === 'chart' ? <ChartWidgetCard key={w.id} widget={w} /> : null
+                        ))}
+                      </div>
+                    )}
+
+                    {/* 插件生成的文件卡片 */}
+                    {message.artifacts && message.artifacts.length > 0 && (
+                      <div className="mt-3 flex flex-col gap-2">
+                        {message.artifacts.map(art => (
+                          <ChatArtifactCard
+                            key={art.id}
+                            artifact={art}
+                            knowledgeBases={knowledgeBases}
+                            onPreview={onOpenArtifactPreview}
+                          />
+                        ))}
+                      </div>
+                    )}
 
                     {/* 底部紧凑参考来源胶囊 */}
                     {citationCount > 0 && message.content && (
@@ -1366,69 +1349,6 @@ export function ChatWorkspace({
         )}
       </AnimatePresence>
 
-      {/* 对话引用直连的多格式文档预览弹窗 */}
-      <DocumentPreviewModal
-        document={previewDoc}
-        activeTab={previewTab}
-        onTabChange={setPreviewTab}
-        onClose={() => {
-          setPreviewDoc(null);
-          setPreviewHighlightChunkIndex(null);
-        }}
-        readerContent={previewReaderContent}
-        readerLoading={previewReaderLoading}
-        readerError={previewReaderError}
-        onReloadReader={(docId) => void loadPreviewReader(docId)}
-        onDownloadDocument={(doc) => void handleDownloadPreviewDoc(doc)}
-        canWrite={false}
-        chunksPanel={
-          previewChunksLoading ? (
-            <div role="status" className="flex items-center justify-center gap-2 py-12 text-body-sm text-muted">
-              <Loader2 size={15} className="animate-spin" />
-              <span>正在读取文档切片…</span>
-            </div>
-          ) : previewChunks.length === 0 ? (
-            <p className="py-12 text-center text-body-sm text-muted">暂无可预览的切片。</p>
-          ) : (
-            <div className="space-y-3">
-              {previewChunks.map((chunk) => {
-                const isHighlighted = previewHighlightChunkIndex === chunk.chunkIndex;
-                return (
-                  <div
-                    key={chunk.id}
-                    ref={isHighlighted ? (el) => {
-                      if (el && previewChunks.length > 0) {
-                        requestAnimationFrame(() => {
-                          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        });
-                      }
-                    } : undefined}
-                    className={cn(
-                      'rounded-xl border p-4 text-body-sm leading-relaxed text-secondary',
-                      isHighlighted
-                        ? 'border-ink/45 bg-surface shadow-sm ring-1 ring-ink/15'
-                        : 'border-line bg-surface',
-                    )}
-                  >
-                    <div className="mb-1.5 flex items-center justify-between text-caption tabular-nums text-muted">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-ink">切片 #{chunk.chunkIndex + 1}</span>
-                        {isHighlighted && (
-                          <span className="rounded bg-ink/10 px-1.5 py-0.5 text-micro font-medium text-ink">
-                            引用出处
-                          </span>
-                        )}
-                      </div>
-                      <span>约 {chunk.tokenEstimate} tokens</span>
-                    </div>
-                    <div className="whitespace-pre-wrap break-words">{chunk.content}</div>
-                  </div>
-                );
-              })}
-            </div>
-          )
-        }
-      />
     </div>
   );
 }

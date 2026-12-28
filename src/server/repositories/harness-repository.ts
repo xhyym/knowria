@@ -1,5 +1,5 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { ChatStreamEvent, CitationItem, HarnessRun, HarnessRunEvent, HarnessTaskMode } from '../../shared/contracts.ts';
+import type { ChatMessageArtifact, ChatMessageWidget, ChatStreamEvent, CitationItem, HarnessRun, HarnessRunEvent, HarnessTaskMode } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ModelChatMessage, ModelToolCall } from '../models/types.ts';
 
@@ -8,7 +8,7 @@ export interface HarnessRetryContext {
   ragOnly: boolean;
   knowledgeBaseIds?: string[];
   taskMode: HarnessTaskMode;
-  attachments: Array<{ name: string; content?: string }>;
+  attachments: Array<{ name: string; content?: string; pluginFileId?: string; mimeType?: string; sizeBytes?: number }>;
   /** 初次对话失败时会话尚未落库，允许恢复时重新创建该会话。 */
   threadExisted?: boolean;
 }
@@ -42,6 +42,8 @@ export interface HarnessCheckpoint {
   pendingToolCalls: ModelToolCall[];
   nextToolIndex: number;
   currentToolCounted: boolean;
+  generatedArtifacts?: ChatMessageArtifact[];
+  generatedWidgets?: ChatMessageWidget[];
 }
 
 export interface HarnessCheckpointRecord {

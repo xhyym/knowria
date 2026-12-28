@@ -175,7 +175,7 @@ export function createSqliteSyncSnapshotReader(database: SqliteSyncDatabase, def
   }
 
   function messageSyncData(id: string): Record<string, SyncJsonValue> | undefined {
-    const row = database.prepare('SELECT id,thread_id,role,content,reasoning,citations_json,citation_validation_json,knowledge_base_id,knowledge_base_name,model,attachments_json,created_at FROM messages WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    const row = database.prepare('SELECT id,thread_id,role,content,reasoning,citations_json,citation_validation_json,knowledge_base_id,knowledge_base_name,model,attachments_json,artifacts_json,widgets_json,created_at FROM messages WHERE id=?').get(id) as Record<string, unknown> | undefined;
     if (!row) return undefined;
     return toSyncData({
       id: text(row, 'id'), threadId: text(row, 'thread_id'), role: text(row, 'role'), content: text(row, 'content'),
@@ -184,6 +184,8 @@ export function createSqliteSyncSnapshotReader(database: SqliteSyncDatabase, def
       knowledgeBaseId: nullableText(row, 'knowledge_base_id') ?? null,
       knowledgeBaseName: nullableText(row, 'knowledge_base_name') ?? null,
       model: nullableText(row, 'model') ?? null, attachments: parseJson<SyncJsonValue[]>(row.attachments_json, []),
+      artifacts: row.artifacts_json ? parseJson<SyncJsonValue[]>(row.artifacts_json, []) : [],
+      widgets: row.widgets_json ? parseJson<SyncJsonValue[]>(row.widgets_json, []) : [],
       createdAt: text(row, 'created_at'),
     });
   }

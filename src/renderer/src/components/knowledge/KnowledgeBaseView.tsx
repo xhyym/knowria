@@ -45,7 +45,7 @@ import {
   KnowledgeBaseIcon,
   KnowledgeBaseIconPicker,
 } from '../icons/KnowledgeBaseIcon';
-import { DocumentPreviewModal, type DocumentPreviewTab } from './DocumentPreviewModal';
+import { useGlobalPreview } from '../preview/GlobalPreviewProvider';
 import { confirmAction } from '../ui/ConfirmDialogHost';
 import {
   MiniHoppingUploadPill,
@@ -62,9 +62,7 @@ import { KnowledgeMindMapView, type MindMapTargetId } from './KnowledgeMindMapVi
 import { SUPPORTED_DOCUMENT_EXTENSIONS } from '../../../../shared/document-types';
 import type {
   BackgroundTask,
-  DocumentChunk,
   DocumentContentSearchResult,
-  DocumentReaderResult,
   DuplicateDocumentConflict,
   DocumentMindMapRecord,
   DocumentMindMapStatusSummary,
@@ -200,6 +198,7 @@ export function KnowledgeBaseView({
   onOpenSavedNote,
   onChatWithKnowledgeBase,
 }: KnowledgeBaseViewProps) {
+  const { openPreview } = useGlobalPreview();
   // 格局 A：selectedKbId 为 null 时停留在「知识库广场」，点击某库进入单库大画布
   const activeKb = selectedKbId
     ? knowledgeBases.find((kb) => kb.id === selectedKbId) ?? null
@@ -264,12 +263,6 @@ export function KnowledgeBaseView({
   const [duplicateConflict, setDuplicateConflict] = useState<DuplicateDocumentConflict | null>(null);
   const duplicateResolutionResolver = useRef<((resolution: DuplicateResolution) => void) | null>(null);
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
-  const [highlightedChunkIndex, setHighlightedChunkIndex] = useState<number | null>(null);
-  const [readerDocument, setReaderDocument] = useState<KnowledgeDocument | null>(null);
-  const [readerContent, setReaderContent] = useState<string | null>(null);
-  const [readerLoading, setReaderLoading] = useState(false);
-  const [readerError, setReaderError] = useState<string | null>(null);
-  const [readerTab, setReaderTab] = useState<DocumentPreviewTab>('preview');
   const [docViewMode, setDocViewMode] = useState<'list' | 'gallery' | 'mindmap'>('list');
   const [categoryFilter, setCategoryFilter] = useState<KnowledgeCategoryFilter>('all');
   const [galleryImages, setGalleryImages] = useState<KnowledgeGalleryImage[]>([]);
@@ -301,16 +294,6 @@ export function KnowledgeBaseView({
   const [liveIngestionPercent, setLiveIngestionPercent] = useState<number | undefined>(undefined);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const dragDepthRef = useRef(0);
-  const [docChunks, setDocChunks] = useState<Record<string, DocumentChunk[]>>({});
-  const [docChunksLoading, setDocChunksLoading] = useState<Record<string, boolean>>({});
-  const [docChunksErrors, setDocChunksErrors] = useState<Record<string, string>>({});
-  const [editingChunkId, setEditingChunkId] = useState<string | null>(null);
-  const [chunkEditContent, setChunkEditContent] = useState('');
-  const [isSavingChunkEdit, setIsSavingChunkEdit] = useState(false);
-  const [isAddingQuestionAnswerChunk, setIsAddingQuestionAnswerChunk] = useState(false);
-  const [questionAnswerQuestion, setQuestionAnswerQuestion] = useState('');
-  const [questionAnswerAnswer, setQuestionAnswerAnswer] = useState('');
-  const [isSavingQuestionAnswerChunk, setIsSavingQuestionAnswerChunk] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const statusToastTimerRef = useRef<number | null>(null);
@@ -350,7 +333,6 @@ export function KnowledgeBaseView({
     setDocumentSearch('');
     setDocumentPage(0);
     setExpandedDocId(null);
-    setHighlightedChunkIndex(null);
     setCategoryFilter('all');
     setMindMapError(null);
     setMindMapTargetId('kb');
@@ -511,8 +493,6 @@ export function KnowledgeBaseView({
 
   useEffect(() => {
     setSelectedDocumentIds(new Set());
-    setReaderDocument(null);
-    setReaderContent(null);
     setExpandedDocId(null);
     setUploadModalOpen(false);
     setUploadCompletion(null);
@@ -532,8 +512,6 @@ export function KnowledgeBaseView({
     setHitMode(activeKb.rag.retrievalMode);
     setRetrieveResult(null);
     setExpandedDocId(null);
-    setReaderDocument(null);
-    setReaderContent(null);
 
     let cancelled = false;
     setIsLoadingDocs(true);
@@ -757,8 +735,7 @@ export function KnowledgeBaseView({
       setSelectedDocumentIds(failedIds);
       if (expandedDocId && result.movedIds.includes(expandedDocId)) {
         setExpandedDocId(null);
-        setReaderDocument(null);
-      }
+          }
       setBatchMovingDocumentIds(null);
       await refreshDocuments(activeKb.id);
       await onRefreshKnowledgeBases();
@@ -1468,8 +1445,7 @@ export function KnowledgeBaseView({
       setSelectedDocumentIds(failedIds);
       if (expandedDocId && result.deletedIds.includes(expandedDocId)) {
         setExpandedDocId(null);
-        setReaderDocument(null);
-      }
+          }
       await refreshDocuments(activeKb.id);
       if (result.failed.length > 0) {
         showToast(`已删除 ${result.deletedIds.length} 份，${result.failed.length} 份失败：${result.failed[0]?.message ?? '请稍后重试'}`, 'error');
@@ -1608,122 +1584,18 @@ export function KnowledgeBaseView({
     }
   };
 
-  const loadDocumentChunks = async (docId: string): Promise<void> => {
-    setDocChunksLoading((current) => ({ ...current, [docId]: true }));
-    setDocChunksErrors((current) => {
-      const next = { ...current };
-      delete next[docId];
-      return next;
+  const handleToggleChunks = (docId: string, highlightIndex?: number) => {
+    const targetDoc = documents.find(d => d.id === docId);
+    openPreview({
+      type: 'kb-document',
+      documentId: docId,
+      title: targetDoc?.title || '知识库资料',
+      mimeType: targetDoc?.mimeType || 'text/plain',
+      sizeBytes: targetDoc?.sizeBytes || 0,
+      canWrite,
+      kbTab: 'chunks',
+      ...(highlightIndex !== undefined ? { highlightChunkIndex: highlightIndex } : {}),
     });
-    try {
-      const chunks = await api.listDocumentChunks(docId);
-      setDocChunks((current) => ({ ...current, [docId]: chunks }));
-    } catch (error) {
-      setDocChunksErrors((current) => ({
-        ...current,
-        [docId]: error instanceof Error ? error.message : '读取文档切片失败',
-      }));
-    } finally {
-      setDocChunksLoading((current) => ({ ...current, [docId]: false }));
-    }
-  };
-
-  const handleSaveChunkEdit = async (docId: string, chunkId: string) => {
-    if (!canWrite || isSavingChunkEdit) return;
-    setIsSavingChunkEdit(true);
-    try {
-      const result = await api.updateDocumentChunk(docId, chunkId, { content: chunkEditContent });
-      if (!Array.isArray(result)) throw new Error('服务器没有返回更新后的切片列表');
-      setDocChunks((current) => ({ ...current, [docId]: result }));
-      setEditingChunkId(null);
-      setChunkEditContent('');
-      showToast('切片内容已更新，相关向量已重新计算', 'success');
-      if (activeKb) await refreshDocuments(activeKb.id);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '保存切片内容失败', 'error');
-    } finally {
-      setIsSavingChunkEdit(false);
-    }
-  };
-
-  const handleToggleChunkEnabled = async (docId: string, chunk: DocumentChunk) => {
-    if (!canWrite) return;
-    try {
-      const result = await api.updateDocumentChunk(docId, chunk.id, { enabled: !chunk.enabled });
-      if (Array.isArray(result)) throw new Error('服务器返回了意外的切片列表');
-      setDocChunks((current) => ({
-        ...current,
-        [docId]: (current[docId] ?? []).map(item => item.id === result.id ? result : item),
-      }));
-      showToast(result.enabled ? '切片已加入召回' : '切片已停用，不会参与召回', 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '切换切片状态失败', 'error');
-    }
-  };
-
-  const handleSaveQuestionAnswerChunk = async (docId: string) => {
-    if (!canWrite || isSavingQuestionAnswerChunk) return;
-    setIsSavingQuestionAnswerChunk(true);
-    try {
-      const chunks = await api.addDocumentQuestionAnswerChunk(docId, {
-        question: questionAnswerQuestion,
-        answer: questionAnswerAnswer,
-      });
-      setDocChunks((current) => ({ ...current, [docId]: chunks }));
-      setQuestionAnswerQuestion('');
-      setQuestionAnswerAnswer('');
-      setIsAddingQuestionAnswerChunk(false);
-      showToast('问答切片已添加并完成向量计算', 'success');
-      if (activeKb) await refreshDocuments(activeKb.id);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : '添加问答切片失败', 'error');
-    } finally {
-      setIsSavingQuestionAnswerChunk(false);
-    }
-  };
-
-  const loadDocumentReader = async (docId: string): Promise<void> => {
-    setReaderLoading(true);
-    setReaderError(null);
-    try {
-      const result: DocumentReaderResult = await api.readDocument(docId);
-      setReaderDocument(result.document);
-      setReaderContent(result.content);
-    } catch (error) {
-      setReaderError(error instanceof Error ? error.message : '读取文档正文失败');
-      setReaderContent(null);
-    } finally {
-      setReaderLoading(false);
-    }
-  };
-
-  const handleOpenDocument = async (docId: string, highlightIndex?: number) => {
-    const listedDocument = documents.find((document) => document.id === docId);
-    setReaderDocument(listedDocument ?? null);
-    setReaderContent(null);
-    const nextTab: DocumentPreviewTab = highlightIndex !== undefined ? 'chunks' : 'preview';
-    setReaderTab(nextTab);
-    setExpandedDocId(docId);
-    setHighlightedChunkIndex(highlightIndex ?? null);
-    if (nextTab === 'chunks' && docChunks[docId] === undefined && !docChunksLoading[docId]) {
-      void loadDocumentChunks(docId);
-    }
-    await loadDocumentReader(docId);
-  };
-
-  const handleToggleChunks = async (docId: string, highlightIndex?: number) => {
-    if (expandedDocId === docId && highlightIndex === undefined) {
-      setExpandedDocId(null);
-      setHighlightedChunkIndex(null);
-      return;
-    }
-    setExpandedDocId(docId);
-    setReaderDocument(documents.find((document) => document.id === docId) ?? readerDocument);
-    setReaderTab('chunks');
-    setHighlightedChunkIndex(highlightIndex ?? null);
-    if (docChunks[docId] === undefined && !docChunksLoading[docId]) {
-      await loadDocumentChunks(docId);
-    }
   };
 
   const handleOpenDocumentMindMap = (docId: string) => {
@@ -1876,10 +1748,6 @@ export function KnowledgeBaseView({
     );
   }, [knowledgeBases, hubSearch]);
 
-  const activeChunkDoc = expandedDocId
-    ? (readerDocument?.id === expandedDocId ? readerDocument : documents.find((doc) => doc.id === expandedDocId) ?? null)
-    : null;
-  const activeDocChunks = activeChunkDoc ? (docChunks[activeChunkDoc.id] ?? []) : [];
 
   const visibleDocuments = documents;
 
@@ -2264,11 +2132,8 @@ export function KnowledgeBaseView({
   // 第 2 级：单知识库详情（整块宽敞大画布，顶部仅 1 组紧凑导航，运维收进右侧抽屉）
   // =========================================================================
   return (
-    <motion.div
+    <div
       key={`kb-detail-${activeKb.id}`}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={PAGE_TRANSITION}
       className="relative flex min-h-0 flex-1 flex-col bg-canvas"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -2493,8 +2358,7 @@ export function KnowledgeBaseView({
                       setDocumentPage(0);
                       setSelectedDocumentIds(new Set());
                       setExpandedDocId(null);
-                      setReaderDocument(null);
-                    }}
+                                      }}
                     placeholder="搜索资料标题或正文…"
                     aria-label="搜索资料标题或正文"
                     className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-2.5 text-body-sm text-ink outline-none transition-colors focus:border-line-strong"
@@ -2635,12 +2499,7 @@ export function KnowledgeBaseView({
             </div>
           )}
 
-          <motion.div
-            key={docViewMode}
-            initial={{ opacity: 0, y: 5 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={PAGE_TRANSITION}
-          >
+          <div key={docViewMode}>
           {docViewMode === 'gallery' ? (
             <KnowledgeGalleryView
               images={galleryImages}
@@ -2851,10 +2710,9 @@ export function KnowledgeBaseView({
                     <div
                       key={doc.id}
                       className={cn(
-                        'group flex items-center justify-between gap-3 px-4 py-3 transition-colors',
+                        'group @container flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 transition-colors',
                         isSelected ? 'bg-active/65' : isChecked ? 'bg-subtle/70' : 'hover:bg-hover/70',
-                      )}
-                    >
+                      )}>
                       {canWrite && (
                         <input
                           type="checkbox"
@@ -2866,8 +2724,8 @@ export function KnowledgeBaseView({
                       )}
                       <button
                         type="button"
-                        onClick={() => void handleOpenDocument(doc.id)}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        onClick={() => openPreview({ type: 'kb-document', documentId: doc.id, title: doc.title, mimeType: doc.mimeType, sizeBytes: doc.sizeBytes, canWrite })}
+                        className="flex min-w-[180px] flex-1 items-center gap-3 text-left"
                       >
                         <FileTypeIcon
                           mimeType={doc.mimeType}
@@ -2894,12 +2752,12 @@ export function KnowledgeBaseView({
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-label text-muted">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-label text-muted">
                             <span>{documentTypeLabel(doc.mimeType, doc.sourceType, doc.title)}</span>
-                            <span>·</span>
-                            <span className="tabular-nums">{formatFileSize(doc.sizeBytes)}</span>
-                            <span>·</span>
-                            <span className="tabular-nums">{doc.chunkCount} 个切片</span>
+                            <span className="text-muted/50">·</span>
+                            <span className="tabular-nums whitespace-nowrap">{formatFileSize(doc.sizeBytes)}</span>
+                            <span className="text-muted/50">·</span>
+                            <span className="tabular-nums whitespace-nowrap">{doc.chunkCount} 个切片</span>
                             {doc.errorMessage && (
                               <span className="truncate text-red-500">· {doc.errorMessage}</span>
                             )}
@@ -2919,11 +2777,11 @@ export function KnowledgeBaseView({
                         </div>
                       </button>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="ml-auto flex max-w-full shrink flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
                         <span
                           title={doc.status === 'ready' && !doc.embeddingModel ? '已支持全文关键词检索；配置向量模型后可补建语义向量，提升模糊语义搜索效果' : undefined}
                           className={cn(
-                            'rounded-md px-2 py-0.5 text-caption font-medium',
+                            'whitespace-nowrap rounded-md px-2 py-0.5 text-caption font-medium',
                             doc.status === 'ready'
                               ? (doc.embeddingModel ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')
                               : doc.status === 'error'
@@ -2944,7 +2802,7 @@ export function KnowledgeBaseView({
                             className="flex h-7 items-center gap-1 rounded-md px-2 text-label text-brand-fg transition-colors hover:bg-brand-soft disabled:opacity-50"
                           >
                             <RefreshCw size={12.5} className={cn(backfillingSemantic && 'animate-spin')} />
-                            <span className="hidden xl:inline">补语义</span>
+                            <span className="hidden @4xl:inline">补语义</span>
                           </button>
                         )}
 
@@ -2958,7 +2816,7 @@ export function KnowledgeBaseView({
                             className="flex h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-50"
                           >
                             <FilePlus2 size={12.5} />
-                            <span className="hidden xl:inline">存笔记</span>
+                            <span className="hidden @4xl:inline">存笔记</span>
                           </button>
                         )}
 
@@ -2970,7 +2828,7 @@ export function KnowledgeBaseView({
                           className="hidden h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 sm:inline-flex"
                         >
                           <GitFork size={13} />
-                          <span>导图</span>
+                          <span className="hidden @4xl:inline">导图</span>
                         </button>
 
                         {canWrite && doc.status === 'error' && (
@@ -2983,7 +2841,7 @@ export function KnowledgeBaseView({
                             className="flex h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink disabled:cursor-wait disabled:opacity-50"
                           >
                             <RefreshCw size={12.5} className={cn(retryingDocumentIds.has(doc.id) && 'animate-spin')} />
-                            <span className="hidden lg:inline">重试</span>
+                            <span className="hidden @4xl:inline">重试</span>
                           </button>
                         )}
 
@@ -2997,7 +2855,7 @@ export function KnowledgeBaseView({
                             className="flex h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink disabled:cursor-wait disabled:opacity-50"
                           >
                             <RefreshCw size={12.5} className={cn(refreshingUrlDocumentIds.has(doc.id) && 'animate-spin')} />
-                            <span className="hidden lg:inline">同步网页</span>
+                            <span className="hidden @4xl:inline">同步网页</span>
                           </button>
                         )}
 
@@ -3008,7 +2866,7 @@ export function KnowledgeBaseView({
                           className="hidden h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink sm:inline-flex"
                         >
                           <Layers size={13} />
-                          <span>切片</span>
+                          <span className="hidden @4xl:inline">切片</span>
                         </button>
 
                         {canWrite && (
@@ -3020,7 +2878,7 @@ export function KnowledgeBaseView({
                             className="hidden h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink sm:inline-flex"
                           >
                             <Tag size={12.5} />
-                            <span>整理</span>
+                            <span className="hidden @4xl:inline">整理</span>
                           </button>
                         )}
 
@@ -3036,7 +2894,7 @@ export function KnowledgeBaseView({
                             className="hidden h-7 items-center gap-1 rounded-md px-2 text-label text-muted transition-colors hover:bg-surface hover:text-ink xl:inline-flex"
                           >
                             <ArrowRight size={12.5} />
-                            <span>移动</span>
+                            <span className="hidden @4xl:inline">移动</span>
                           </button>
                         )}
 
@@ -3088,7 +2946,7 @@ export function KnowledgeBaseView({
                         <button
                           key={result.chunkId}
                           type="button"
-                          onClick={() => void handleOpenDocument(result.documentId, result.chunkIndex)}
+                          onClick={() => openPreview({ type: 'kb-document', documentId: result.documentId, title: result.documentTitle || '知识库资料', kbTab: 'chunks', highlightChunkIndex: result.chunkIndex, canWrite })}
                           className="block w-full px-4 py-3.5 text-left transition-colors hover:bg-hover/70"
                         >
                           <span className="flex min-w-0 items-center gap-2">
@@ -3111,7 +2969,7 @@ export function KnowledgeBaseView({
               )}
             </div>
           )}
-          </motion.div>
+          </div>
 
           {docViewMode === 'list' && !isLoadingDocs && matchingDocumentsCount > DOCUMENTS_PER_PAGE && (
             <nav aria-label="资料分页" className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -3321,195 +3179,6 @@ export function KnowledgeBaseView({
         </div>
       </Dialog>
 
-      {/* 居中大画布多格式文档预览弹窗（原件预览 / 解析正文与内嵌图 / 切片管理） */}
-      <DocumentPreviewModal
-        document={activeChunkDoc}
-        activeTab={readerTab}
-        onTabChange={(nextTab) => {
-          setReaderTab(nextTab);
-          if (!activeChunkDoc) return;
-          if ((nextTab === 'content' || nextTab === 'preview') && readerDocument?.id !== activeChunkDoc.id && !readerLoading) {
-            void loadDocumentReader(activeChunkDoc.id);
-          }
-          if (nextTab === 'chunks' && docChunks[activeChunkDoc.id] === undefined && !docChunksLoading[activeChunkDoc.id]) {
-            void loadDocumentChunks(activeChunkDoc.id);
-          }
-        }}
-        onClose={() => {
-          setExpandedDocId(null);
-          setReaderDocument(null);
-          setHighlightedChunkIndex(null);
-        }}
-        readerContent={readerContent ?? ''}
-        readerLoading={readerLoading}
-        readerError={readerError}
-        onReloadReader={(docId) => void loadDocumentReader(docId)}
-        onDownloadDocument={(doc) => void handleDownloadDoc(doc)}
-        onRefreshUrlDocument={(doc) => void handleRefreshUrlDocument(doc)}
-        isRefreshingUrl={Boolean(activeChunkDoc && refreshingUrlDocumentIds.has(activeChunkDoc.id))}
-        canWrite={canWrite}
-        chunksPanel={
-          activeChunkDoc ? (
-            <div className="space-y-3">
-              {canWrite && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-caption text-muted">
-                    共 {activeDocChunks.length || activeChunkDoc.chunkCount} 段切片，可单独编辑、停用召回或补充问答切片
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingQuestionAnswerChunk(current => !current)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-label font-medium text-secondary transition-colors hover:border-line-strong hover:text-ink"
-                  >
-                    {isAddingQuestionAnswerChunk ? <X size={13} /> : <Plus size={13} />}
-                    {isAddingQuestionAnswerChunk ? '取消添加' : '新增问答切片'}
-                  </button>
-                </div>
-              )}
-
-              {isAddingQuestionAnswerChunk && canWrite && (
-                <div className="space-y-2 rounded-xl border border-line bg-surface p-3.5 shadow-xs">
-                  <input
-                    value={questionAnswerQuestion}
-                    onChange={(event) => setQuestionAnswerQuestion(event.target.value)}
-                    maxLength={2000}
-                    placeholder="问题，例如：如何配置本地存储？"
-                    className="h-9 w-full rounded-lg border border-line bg-canvas px-3 text-label text-ink outline-none focus:border-ink/40"
-                  />
-                  <textarea
-                    value={questionAnswerAnswer}
-                    onChange={(event) => setQuestionAnswerAnswer(event.target.value)}
-                    maxLength={16000}
-                    rows={4}
-                    placeholder="标准答案"
-                    className="w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 text-label leading-relaxed text-ink outline-none focus:border-ink/40"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={isSavingQuestionAnswerChunk || !questionAnswerQuestion.trim() || !questionAnswerAnswer.trim()}
-                      onClick={() => void handleSaveQuestionAnswerChunk(activeChunkDoc.id)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-label font-medium text-surface transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {isSavingQuestionAnswerChunk && <Loader2 size={12} className="animate-spin" />}
-                      添加到召回
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {docChunksLoading[activeChunkDoc.id] ? (
-                <div role="status" className="flex items-center justify-center gap-2 py-12 text-body-sm text-muted">
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>正在读取文档切片…</span>
-                </div>
-              ) : docChunksErrors[activeChunkDoc.id] ? (
-                <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/[0.05] p-4 text-label text-red-700">
-                  <p>{docChunksErrors[activeChunkDoc.id]}</p>
-                  <button
-                    type="button"
-                    onClick={() => void loadDocumentChunks(activeChunkDoc.id)}
-                    className="mt-2 rounded-md px-2 py-1 font-medium hover:bg-red-500/10"
-                  >
-                    重试
-                  </button>
-                </div>
-              ) : activeDocChunks.length === 0 ? (
-                <p className="py-12 text-center text-body-sm text-muted">
-                  这份资料当前没有可预览的切片。
-                </p>
-              ) : (
-                activeDocChunks.map((chunk) => {
-                  const isHighlighted = highlightedChunkIndex === chunk.chunkIndex;
-                  return (
-                    <div
-                      key={chunk.id}
-                      className={cn(
-                        'rounded-xl border p-4 text-body-sm leading-relaxed text-secondary transition-colors',
-                        isHighlighted
-                          ? 'border-ink/45 bg-surface shadow-sm ring-1 ring-ink/15'
-                          : 'border-line bg-surface',
-                        !chunk.enabled && 'opacity-65',
-                      )}
-                    >
-                      <div className="mb-2 flex items-center justify-between text-caption tabular-nums text-muted">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-medium text-ink">切片 #{chunk.chunkIndex + 1}</span>
-                          {isHighlighted && (
-                            <span className="rounded bg-ink/10 px-1.5 py-0.5 text-micro font-medium text-ink">
-                              定位片段
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {!chunk.enabled && <span className="rounded-md bg-subtle px-1.5 py-0.5 text-micro font-medium text-muted">已停用</span>}
-                          <span>约 {chunk.tokenEstimate} tokens</span>
-                          {canWrite && (
-                            <button
-                              type="button"
-                              aria-label={`编辑切片 #${chunk.chunkIndex + 1}`}
-                              onClick={() => {
-                                setEditingChunkId(chunk.id);
-                                setChunkEditContent(chunk.content);
-                              }}
-                              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-micro font-medium text-secondary hover:bg-hover hover:text-ink"
-                            >
-                              <Pencil size={11} />编辑
-                            </button>
-                          )}
-                          {canWrite && (
-                            <button
-                              type="button"
-                              aria-label={`${chunk.enabled ? '停用' : '启用'}切片 #${chunk.chunkIndex + 1}`}
-                              onClick={() => void handleToggleChunkEnabled(activeChunkDoc.id, chunk)}
-                              className="inline-flex h-6 items-center rounded-md px-1.5 text-micro font-medium text-secondary hover:bg-hover hover:text-ink"
-                            >
-                              {chunk.enabled ? '停用' : '启用'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {editingChunkId === chunk.id ? (
-                        <div className="space-y-2">
-                          <textarea
-                            value={chunkEditContent}
-                            onChange={(event) => setChunkEditContent(event.target.value)}
-                            maxLength={20000}
-                            rows={Math.max(4, Math.min(12, Math.ceil(chunk.content.length / 90)))}
-                            className="w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 text-label leading-relaxed text-ink outline-none focus:border-ink/40"
-                          />
-                          <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isSavingChunkEdit}
-                              onClick={() => {
-                                setEditingChunkId(null);
-                                setChunkEditContent('');
-                              }}
-                              className="inline-flex h-7 items-center rounded-md px-2 text-micro font-medium text-secondary hover:bg-hover disabled:opacity-50"
-                            >取消</button>
-                            <button
-                              type="button"
-                              disabled={isSavingChunkEdit || !chunkEditContent.trim()}
-                              onClick={() => void handleSaveChunkEdit(activeChunkDoc.id, chunk.id)}
-                              className="inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2.5 text-micro font-medium text-surface disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {isSavingChunkEdit && <Loader2 size={11} className="animate-spin" />}
-                              保存并重算
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="whitespace-pre-wrap break-words">{chunk.content}</div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          ) : null
-        }
-      />
 
       {/* 右侧浮层抽屉 2：知识库调试与配置（召回测试 + 索引与模型 + RAG 流程图） */}
       <Drawer
@@ -3934,6 +3603,6 @@ export function KnowledgeBaseView({
       />
 
       {kbFormDialog}
-    </motion.div>
+    </div>
   );
 }

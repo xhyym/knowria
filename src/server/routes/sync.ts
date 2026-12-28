@@ -290,6 +290,17 @@ function validateSyncSnapshot(change: SyncChange): void {
           || typeof citation.score !== 'number' || !Number.isFinite(citation.score)) throw new HttpInputError('消息引用内容或评分无效', 400);
       }
       if (!Array.isArray(snapshot.attachments) || snapshot.attachments.length > 50 || snapshot.attachments.some(item => typeof item !== 'string' || item.length > 500)) throw new HttpInputError('消息附件列表无效', 400);
+      if (snapshot.widgets !== undefined) {
+        if (!Array.isArray(snapshot.widgets) || snapshot.widgets.length > 20) throw new HttpInputError('消息组件列表无效', 400);
+      }
+      if (snapshot.artifacts !== undefined) {
+        if (!Array.isArray(snapshot.artifacts) || snapshot.artifacts.length > 50) throw new HttpInputError('消息文件产物列表无效', 400);
+        for (const item of snapshot.artifacts) {
+          if (!isPlainRecord(item) || typeof item.id !== 'string' || item.id.length > 200 || typeof item.name !== 'string' || item.name.length > 500 || typeof item.mimeType !== 'string' || item.mimeType.length > 200 || typeof item.sizeBytes !== 'number' || (item.kind !== 'upload' && item.kind !== 'artifact')) {
+            throw new HttpInputError('消息文件产物字段无效', 400);
+          }
+        }
+      }
       if (snapshot.citationValidation !== undefined && snapshot.citationValidation !== null) {
         if (!isPlainRecord(snapshot.citationValidation)
           || typeof snapshot.citationValidation.valid !== 'boolean'

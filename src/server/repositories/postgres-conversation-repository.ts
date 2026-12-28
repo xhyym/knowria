@@ -89,6 +89,8 @@ function mapMessage(row: MessageRow, kbNames: Map<string, string> = new Map()): 
     ...(names.length > 0 ? { knowledgeBaseNames: names } : {}),
     ...(row.model ? { model: row.model } : {}),
     ...(row.attachmentsJson ? { attachments: parseJson<string[]>(row.attachmentsJson) } : {}),
+    ...(row.artifactsJson ? { artifacts: parseJson<ChatMessage['artifacts']>(row.artifactsJson) } : {}),
+    ...(row.widgetsJson ? { widgets: parseJson<ChatMessage['widgets']>(row.widgetsJson) } : {}),
     createdAt: row.createdAt,
   };
 }
@@ -127,6 +129,8 @@ async function readMessageSyncData(transaction: PostgresTransaction, id: string)
     knowledgeBaseName: row.knowledgeBaseName,
     model: row.model,
     attachments: row.attachmentsJson ? parseJson<string[]>(row.attachmentsJson) : [],
+    artifacts: row.artifactsJson ? parseJson<ChatMessage['artifacts']>(row.artifactsJson) : [],
+    widgets: row.widgetsJson ? parseJson<ChatMessage['widgets']>(row.widgetsJson) : [],
     createdAt: row.createdAt,
   });
 }
@@ -243,7 +247,7 @@ export class PostgresConversationRepository implements ConversationRepository {
           {
             id: userMessageId, threadId: input.threadId, role: 'user', content: input.userContent,
             knowledgeBaseId: primaryKbId, knowledgeBaseIdsJson: kbIdsJson, model: input.model,
-            attachmentsJson: JSON.stringify(input.userAttachments), createdAt: timestamp,
+            attachmentsJson: JSON.stringify(input.userAttachments), artifactsJson: input.userArtifacts?.length ? JSON.stringify(input.userArtifacts) : null, createdAt: timestamp,
           },
           {
             id: assistantMessageId, threadId: input.threadId, role: 'assistant', content: input.assistantContent,
@@ -251,7 +255,7 @@ export class PostgresConversationRepository implements ConversationRepository {
             citationValidationJson: input.citationValidation ? JSON.stringify(input.citationValidation) : null,
             knowledgeBaseId: primaryKbId, knowledgeBaseName: primaryName,
             knowledgeBaseIdsJson: kbIdsJson,
-            model: input.model, attachmentsJson: '[]',
+            model: input.model, attachmentsJson: '[]', artifactsJson: input.assistantArtifacts?.length ? JSON.stringify(input.assistantArtifacts) : null, widgetsJson: input.assistantWidgets?.length ? JSON.stringify(input.assistantWidgets) : null,
             createdAt: new Date(Date.parse(timestamp) + 1).toISOString(),
           },
         ]);
@@ -317,10 +321,26 @@ export class PostgresConversationRepository implements ConversationRepository {
           knowledgeBaseIdsJson: msgKbIds.length > 0 ? JSON.stringify(msgKbIds) : null,
           model: m.model ?? detail.model ?? '',
           attachmentsJson: JSON.stringify(m.attachments ?? []),
+          artifactsJson: m.artifacts?.length ? JSON.stringify(m.artifacts) : null,
+          widgetsJson: m.widgets?.length ? JSON.stringify(m.widgets) : null,
           createdAt: m.createdAt && !Number.isNaN(Date.parse(m.createdAt)) ? m.createdAt : new Date(Date.parse(nowIso) + i).toISOString(),
         });
       }
     });
+  }
+
+  async updateArtifactSavedStatus(workspaceId: string, fileId: string, documentId: string): Promise<void> {
+    const rows = await this.database.select({ id: messages.id, artifactsJson: messages.artifactsJson })
+      .from(messages)
+      .innerJoin(threads, eq(messages.threadId, threads.id))
+      .where(and(eq(threads.workspaceId, workspaceId), sql`${messages.artifactsJson} LIKE ${'%' + fileId + '%'}`));
+    for (const row of rows) {
+      if (!row.artifactsJson) continue;
+      const list = parseJson<ChatMessage['artifacts']>(row.artifactsJson);
+      if (!Array.isArray(list) || !list.some(item => item && item.id === fileId)) continue;
+      const next = list.map(item => item && item.id === fileId ? { ...item, savedDocumentId: documentId } : item);
+      await this.database.update(messages).set({ artifactsJson: JSON.stringify(next) }).where(eq(messages.id, row.id));
+    }
   }
 
   async delete(id: string, workspaceId?: string): Promise<boolean> {

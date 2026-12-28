@@ -506,6 +506,43 @@ export interface CitationValidation {
   invalidIndexes: number[];
 }
 
+export interface ChatMessageArtifact {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: 'upload' | 'artifact';
+  savedDocumentId?: string;
+}
+
+export interface PluginFileRecord {
+  id: string;
+  workspaceId: string;
+  threadId?: string | null;
+  messageId?: string | null;
+  kind: 'upload' | 'artifact';
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksum: string;
+  providerId: string;
+  objectKey: string;
+  savedDocumentId?: string | null;
+  createdAt: string;
+}
+
+export interface ChatMessageWidget {
+  id: string;
+  kind: 'chart';
+  title?: string;
+  subtitle?: string;
+  chartType: 'bar' | 'line' | 'area' | 'pie' | 'radar' | 'doughnut';
+  categories: string[];
+  series: Array<{ name: string; values: number[]; color?: string }>;
+  unit?: string;
+  allowTypeSwitch?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   threadId: string;
@@ -522,6 +559,8 @@ export interface ChatMessage {
   knowledgeBaseNames?: string[];
   model?: string;
   attachments?: string[];
+  artifacts?: ChatMessageArtifact[];
+  widgets?: ChatMessageWidget[];
   createdAt: string;
 }
 
@@ -564,7 +603,7 @@ export interface ChatStreamRequest {
   taskMode?: HarnessTaskMode;
   /** 本轮对话临时停用的外部 MCP 扩展 ID 列表（不影响工作区全局开关）。 */
   disabledMcpServerIds?: string[];
-  attachments?: Array<{ name: string; content?: string }>;
+  attachments?: Array<{ name: string; content?: string; pluginFileId?: string; mimeType?: string; sizeBytes?: number }>;
 }
 
 export type ChatStreamEvent =
@@ -574,8 +613,11 @@ export type ChatStreamEvent =
   | { type: 'citations'; citations: CitationItem[] }
   | { type: 'citation_validation'; validation: CitationValidation }
   | { type: 'retrieval_trace'; query?: string; retrievalMode: RetrievalMode; usedEmbeddingProviderId: string; usedEmbeddingModel: string; usedEmbeddingDimensions: number; usedRerankerModel?: string; stages: RetrievalStageTrace[]; timingMs: number; degradedKnowledgeBases?: string[] }
+  | { type: 'answer_reset' }
   | { type: 'reasoning'; delta: string }
   | { type: 'delta'; delta: string }
+  | { type: 'artifact'; artifacts: ChatMessageArtifact[] }
+  | { type: 'widget'; widget: ChatMessageWidget }
   | { type: 'done'; thread: ChatThreadSummary; message: ChatMessage }
   | { type: 'error'; message: string };
 

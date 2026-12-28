@@ -410,6 +410,22 @@ function renderTableMarkdown(rows: string[][]): string {
   return [headerLine, dividerLine, ...bodyLines].join('\n');
 }
 
+/** 按页码提取 PPT 内嵌图片原始字节（供 PPT 修订保留原配图使用，不受预览大小截断限制）。 */
+export async function extractPptxSlideRawImages(bytes: Uint8Array): Promise<Map<number, Array<{ bytes: Uint8Array; mimeType: string }>>> {
+  const archive = await readPptxArchive(bytes);
+  const parsedSlides = parseAllSlides(archive);
+  const out = new Map<number, Array<{ bytes: Uint8Array; mimeType: string }>>();
+  for (const slide of parsedSlides) {
+    const list: Array<{ bytes: Uint8Array; mimeType: string }> = [];
+    for (const mp of slide.mediaPaths) {
+      const m = archive.mediaFiles.get(mp);
+      if (m) list.push({ bytes: m.bytes, mimeType: m.mimeType });
+    }
+    if (list.length > 0) out.set(slide.slideNumber, list);
+  }
+  return out;
+}
+
 /** 生成用于前端幻灯片卡片预览的结构化数据（保留每页标题、要点、表格、备注与本页图片）。 */
 export async function extractPptxPreview(bytes: Uint8Array): Promise<PptxPreviewResult> {
   const archive = await readPptxArchive(bytes);
@@ -431,7 +447,7 @@ export async function extractPptxPreview(bytes: Uint8Array): Promise<PptxPreview
     return {
       slideNumber: slide.slideNumber,
       title: slide.title,
-      paragraphs: slide.paragraphs,
+      paragraphs: slide.paragraphs.filter(p => p.text.trim() !== String(slide.slideNumber)),
       tables: slide.tables,
       notes: slide.notes,
       images,

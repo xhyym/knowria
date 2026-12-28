@@ -18,6 +18,7 @@ import { Dropdown, Switch, Tag, Tooltip } from 'tdesign-react';
 import type { DropdownOption } from 'tdesign-react';
 import { MAX_AUDIO_TRANSCRIPTION_BYTES } from '../../../../shared/document-types';
 import { cn } from '../../lib/cn';
+import { api } from '../../lib/api';
 import type { ThemePackId } from '../../themes/types';
 import type {
   ComposerAttachment,
@@ -30,9 +31,17 @@ import { FileTypeIcon } from '../icons/FileTypeIcon';
 import { KnowledgeBaseIcon } from '../icons/KnowledgeBaseIcon';
 import { ComposerPerchMascot } from '../mascot/MascotMounts';
 
-const MAX_CHAT_ATTACHMENT_FILE_BYTES = 300 * 1024;
-const MAX_CHAT_ATTACHMENT_TOTAL_BYTES = 1024 * 1024;
+const MAX_CHAT_ATTACHMENT_TEXT_BYTES = 300 * 1024;
+const MAX_CHAT_BINARY_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_CHAT_TEXT_TOTAL_BYTES = 1024 * 1024;
 const MAX_CHAT_ATTACHMENT_COUNT = 8;
+const LEGACY_OFFICE_EXTS = new Set(['.doc', '.xls', '.ppt']);
+const BINARY_ATTACH_EXTS = new Set(['.docx', '.xlsx', '.pptx', '.pdf']);
+
+function fileExtOf(name: string): string {
+  const idx = name.lastIndexOf('.');
+  return idx >= 0 ? name.slice(idx).toLowerCase() : '';
+}
 
 export async function readComposerFiles(
   fileList: FileList | File[],
@@ -40,34 +49,58 @@ export async function readComposerFiles(
 ): Promise<{ loaded: ComposerAttachment[]; feedback: string | null }> {
   const loaded: ComposerAttachment[] = [];
   const rejected: string[] = [];
-  let acceptedBytes = existing.reduce(
-    (total, attachment) => total + (attachment.sizeBytes ?? 0),
+  let acceptedTextBytes = existing.reduce(
+    (total, attachment) => total + (attachment.pluginFileId ? 0 : (attachment.sizeBytes ?? 0)),
     0,
   );
-  let acceptedCount = existing.length;
+  let addedCount = 0;
 
   for (const file of Array.from(fileList)) {
-    if (file.size > MAX_CHAT_ATTACHMENT_FILE_BYTES) {
-      rejected.push(`${file.name} 超过单个 300 KB 限制`);
-      continue;
-    }
-    if (acceptedCount >= MAX_CHAT_ATTACHMENT_COUNT) {
+    if (existing.length + addedCount >= MAX_CHAT_ATTACHMENT_COUNT) {
       rejected.push(`${file.name} 超过最多 ${MAX_CHAT_ATTACHMENT_COUNT} 个附件限制`);
       continue;
     }
-    if (acceptedBytes + file.size > MAX_CHAT_ATTACHMENT_TOTAL_BYTES) {
-      rejected.push(`${file.name} 会使附件总量超过 1 MiB`);
+    const ext = fileExtOf(file.name);
+    if (LEGACY_OFFICE_EXTS.has(ext)) {
+      rejected.push(`${file.name} 是旧版格式，请先另存为 .${ext === '.doc' ? 'docx' : ext === '.xls' ? 'xlsx' : 'pptx'} 后再上传`);
       continue;
     }
     try {
-      const content = await file.text();
-      loaded.push({ name: file.name, content, sizeBytes: file.size });
-      acceptedBytes += file.size;
-      acceptedCount += 1;
+      if (!BINARY_ATTACH_EXTS.has(ext) && file.size <= MAX_CHAT_ATTACHMENT_TEXT_BYTES) {
+        if (acceptedTextBytes + file.size > MAX_CHAT_TEXT_TOTAL_BYTES) {
+          rejected.push(`${file.name} 会使文本附件总量超过 1 MiB`);
+          continue;
+        }
+        const content = await file.text();
+        loaded.push({ name: file.name, content, sizeBytes: file.size });
+        acceptedTextBytes += file.size;
+        addedCount += 1;
+      } else if (BINARY_ATTACH_EXTS.has(ext) || ext === '.csv' || ext === '.json') {
+        if (file.size > MAX_CHAT_BINARY_FILE_BYTES) {
+          rejected.push(`${file.name} 超过 25 MB 限制`);
+          continue;
+        }
+        const uploaded = await api.uploadPluginFile(file);
+        loaded.push({
+          name: uploaded.name,
+          pluginFileId: uploaded.id,
+          mimeType: uploaded.mimeType,
+          sizeBytes: uploaded.sizeBytes,
+        });
+        addedCount += 1;
+      } else {
+        // 其他文本代码类（.py/.ts 等）
+        if (file.size > MAX_CHAT_ATTACHMENT_TEXT_BYTES) {
+          rejected.push(`${file.name} 超过单个文本 300 KB 限制`);
+          continue;
+        }
+        const content = await file.text();
+        loaded.push({ name: file.name, content, sizeBytes: file.size });
+        acceptedTextBytes += file.size;
+        addedCount += 1;
+      }
     } catch (error) {
-      rejected.push(
-        `${file.name} 读取失败${error instanceof Error ? `：${error.message}` : ''}`,
-      );
+      rejected.push(`${file.name} 上传失败${error instanceof Error ? `：${error.message}` : ''}`);
     }
   }
 
@@ -581,6 +614,16 @@ export function ChatComposer({
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {/* @ 选择知识库 */}
           <div className="relative">
+            <Tooltip
+              placement="top"
+              content={
+                selectedIds.length === 0
+                  ? '纯自由对话：不会检索任何知识库。点这里可挂载参考知识库。'
+                  : ragOnlyActive
+                    ? '仅知识库模式：严格只根据挂载的知识库回答。点击可增删或清空挂载。'
+                    : '已挂载参考知识库：自由对话模式下仅在问题涉及库内资料时才按需查询（不会每句都搜）。开启右侧「仅知识库」可强制只查库。'
+              }
+            >
             <button
               type="button"
               onClick={() => setOpenMenu((m) => (m === 'kb' ? null : 'kb'))}
@@ -595,6 +638,7 @@ export function ChatComposer({
               <span className="max-w-[110px] truncate">{selectedKbs.length > 1 ? `${selectedKbs.length} 个知识库` : selectedKb ? selectedKb.name : '知识库'}</span>
               <ChevronDown size={12.5} className="text-muted" />
             </button>
+            </Tooltip>
 
             {openMenu === 'kb' && (
               <div className="popover-shadow absolute bottom-full left-0 z-30 mb-2 w-80 rounded-2xl border border-line bg-elevated p-2">
@@ -880,7 +924,7 @@ export function ChatComposer({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".txt,.md,.markdown,.json,.csv,.ts,.tsx,.js,.py"
+            accept=".txt,.md,.markdown,.json,.csv,.ts,.tsx,.js,.py,.docx,.xlsx,.pptx,.pdf,.doc,.xls,.ppt"
             className="hidden"
             onChange={(event) => void handleFileChange(event)}
           />

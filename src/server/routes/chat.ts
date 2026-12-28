@@ -23,7 +23,7 @@ export interface HarnessReplayInput {
   enableThinking: boolean;
   ragOnly: boolean;
   taskMode: 'answer' | 'research' | 'summary';
-  attachments: Array<{ name: string; content?: string }>;
+  attachments: Array<{ name: string; content?: string; pluginFileId?: string; mimeType?: string; sizeBytes?: number }>;
   resumeCheckpoint?: HarnessCheckpoint;
 }
 
@@ -41,7 +41,13 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
         if (!item || typeof item !== 'object') return [];
         const attachment = item as Record<string, unknown>;
         if (typeof attachment.name !== 'string') return [];
-        return [{ name: attachment.name, ...(typeof attachment.content === 'string' ? { content: attachment.content } : {}) }];
+        return [{
+          name: attachment.name,
+          ...(typeof attachment.content === 'string' ? { content: attachment.content } : {}),
+          ...(typeof attachment.pluginFileId === 'string' && attachment.pluginFileId.trim() ? { pluginFileId: attachment.pluginFileId.trim() } : {}),
+          ...(typeof attachment.mimeType === 'string' ? { mimeType: attachment.mimeType } : {}),
+          ...(typeof attachment.sizeBytes === 'number' ? { sizeBytes: attachment.sizeBytes } : {}),
+        }];
       })
       : [];
     const taskMode: 'answer' | 'research' | 'summary' = replay

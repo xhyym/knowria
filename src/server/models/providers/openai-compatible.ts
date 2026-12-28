@@ -259,8 +259,12 @@ function buildThinkingParams(model: string, enableThinking?: boolean): Record<st
   return { enable_thinking: enableThinking };
 }
 
+import { LARGE_ARGUMENT_TOOLS } from '../../harness/tool-limits.ts';
+import { InlineToolMarkupFilter } from '../dsml-parser.ts';
+
 async function* streamChatCompletion(config: ProviderEndpointConfig, messages: ModelChatMessage[], options: { enableThinking?: boolean; signal?: AbortSignal; tools?: ModelToolDefinition[] } = {}): AsyncGenerator<ChatStreamDelta> {
   const toolCalls = new Map<number, ModelToolCall>();
+  const markupFilter = new InlineToolMarkupFilter(Boolean(options.tools && options.tools.length > 0));
   const response = await fetch(`${normalizeBase(config.baseUrl)}/chat/completions`, {
     method: 'POST',
     headers: headers(config.apiKey),
@@ -301,7 +305,12 @@ async function* streamChatCompletion(config: ProviderEndpointConfig, messages: M
       const reasoning = (delta as { reasoning_content?: unknown }).reasoning_content;
       const content = (delta as { content?: unknown }).content;
       if (typeof reasoning === 'string' && reasoning) yield { type: 'reasoning', delta: reasoning };
-      if (typeof content === 'string' && content) yield { type: 'delta', delta: content };
+      if (typeof content === 'string' && content) {
+        for (const piece of markupFilter.push(content, false)) {
+          if (piece.type === 'text') { if (piece.text) yield { type: 'delta', delta: piece.text }; }
+          else yield { type: 'tool_call', toolCall: piece.toolCall };
+        }
+      }
       const streamedToolCalls = (delta as { tool_calls?: unknown }).tool_calls;
       if (Array.isArray(streamedToolCalls)) {
         for (const streamedCall of streamedToolCalls) {
@@ -317,7 +326,8 @@ async function* streamChatCompletion(config: ProviderEndpointConfig, messages: M
             const argumentsValue = (functionValue as { arguments?: unknown }).arguments;
             if (typeof name === 'string') current.name += name;
             if (typeof argumentsValue === 'string') {
-              if (current.arguments.length + argumentsValue.length > 16_000) throw new Error('模型工具调用参数超过 16 KiB 限制');
+              const argLimit = LARGE_ARGUMENT_TOOLS.has(current.name) ? 64_000 : 16_000;
+              if (current.arguments.length + argumentsValue.length > argLimit) throw new Error(`模型工具调用参数超过 ${argLimit} 字符限制`);
               current.arguments += argumentsValue;
             }
           }
@@ -331,6 +341,10 @@ async function* streamChatCompletion(config: ProviderEndpointConfig, messages: M
     buffer += decoder.decode(result.value, { stream: !result.done });
     for await (const event of consume(result.done)) yield event;
     if (result.done) break;
+  }
+  for (const piece of markupFilter.push('', true)) {
+    if (piece.type === 'text') { if (piece.text) yield { type: 'delta', delta: piece.text }; }
+    else yield { type: 'tool_call', toolCall: piece.toolCall };
   }
   for (const [, toolCall] of [...toolCalls.entries()].sort(([left], [right]) => left - right)) {
     if (toolCall.id && toolCall.name) yield { type: 'tool_call', toolCall };

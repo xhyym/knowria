@@ -87,11 +87,29 @@ export const messages = sqliteTable('messages', {
   knowledgeBaseIdsJson: text('knowledge_base_ids_json'),
   model: text('model'),
   attachmentsJson: text('attachments_json'),
+  artifactsJson: text('artifacts_json'),
+  widgetsJson: text('widgets_json'),
   createdAt: text('created_at').notNull(),
 }, table => [
   index('idx_messages_thread').on(table.threadId, table.createdAt),
   foreignKey({ columns: [table.threadId], foreignColumns: [threads.id], name: 'messages_thread_fk' }).onDelete('cascade'),
 ]);
+
+export const pluginFiles = sqliteTable('plugin_files', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  threadId: text('thread_id'),
+  messageId: text('message_id'),
+  kind: text('kind').notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  checksum: text('checksum').notNull().default(''),
+  providerId: text('provider_id').notNull(),
+  objectKey: text('object_key').notNull(),
+  savedDocumentId: text('saved_document_id'),
+  createdAt: text('created_at').notNull(),
+}, table => [index('idx_plugin_files_workspace').on(table.workspaceId, table.createdAt)]);
 
 export const notes = sqliteTable('notes', {
   id: text('id').primaryKey(),
@@ -531,6 +549,7 @@ export const sqliteDrizzleSchema = {
   workspaceInvitations,
   threads,
   messages,
+  pluginFiles,
   notes,
   harnessRuns,
   harnessRunEvents,

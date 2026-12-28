@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { CitationItem, CitationValidation } from '../../shared/contracts.ts';
+import type { ChatMessage, ChatMessageArtifact, CitationItem, CitationValidation } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { BackupManifest, CloudBackupFile, RestoreMode, RestoreSummary } from '../../shared/workspace-backup.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -14,9 +14,10 @@ import {
   noteRepository,
   storageProviderRepository,
   workspaceRepository,
+  pluginFileRepository,
 } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { getStorageDriver, readDocumentSourceBytes, storeDocumentSource } from '../storage/service.ts';
+import { getStorageDriver, readDocumentSourceBytes, readStoredObjectBytes, storeDocumentSource } from '../storage/service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { RequestContext } from './access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -63,9 +64,14 @@ interface BackupPayload {
       knowledgeBaseId?: string | null;
       knowledgeBaseIds?: string[];
       knowledgeBaseName?: string;
+      attachments?: string[];
+      artifacts?: ChatMessageArtifact[];
+      widgets?: ChatMessage['widgets'];
       createdAt: string;
     }>;
   }>;
+  pluginFileRecords?: Array<{ id: string; kind: 'upload' | 'artifact'; fileName: string; mimeType: string; checksum: string }>;
+  pluginBinaries?: Map<string, Uint8Array>;
   binaries: Map<string, Uint8Array>;
 }
 
@@ -142,6 +148,19 @@ export async function createWorkspaceBackupZip(context: RequestContext): Promise
     noteList.push({ id: n.id, title: n.title, content: full?.content ?? '', createdAt: n.createdAt });
   }
 
+  const pluginMetaOut: NonNullable<BackupPayload['pluginFileRecords']> = [];
+  const pluginBinsOut: NonNullable<BackupPayload['pluginBinaries']> = new Map();
+  try {
+    const allPluginRecords = await pluginFileRepository.listByWorkspace(workspaceId);
+    for (const rec of allPluginRecords) {
+      try {
+        const bytes = await readStoredObjectBytes(rec.providerId, rec.objectKey);
+        pluginBinsOut.set(`plugin-files/${rec.id}`, bytes);
+        pluginMetaOut.push({ id: rec.id, kind: rec.kind, fileName: rec.fileName, mimeType: rec.mimeType, checksum: rec.checksum });
+      } catch { /* 文件已丢失跳过 */ }
+    }
+  } catch { /* 插件文件仓储不可用时跳过 */ }
+
   const threadList: BackupPayload['threads'] = [];
   const threadsPage = await conversationRepository.listPage(workspaceId, { offset: 0, limit: 5000, query: '' });
   let totalMessages = 0;
@@ -163,6 +182,9 @@ export async function createWorkspaceBackupZip(context: RequestContext): Promise
         ...(m.knowledgeBaseId ? { knowledgeBaseId: m.knowledgeBaseId } : {}),
         ...(m.knowledgeBaseIds && m.knowledgeBaseIds.length > 0 ? { knowledgeBaseIds: m.knowledgeBaseIds } : {}),
         ...(m.knowledgeBaseName ? { knowledgeBaseName: m.knowledgeBaseName } : {}),
+        ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
+        ...(m.artifacts && m.artifacts.length > 0 ? { artifacts: m.artifacts } : {}),
+        ...(m.widgets && m.widgets.length > 0 ? { widgets: m.widgets } : {}),
         createdAt: m.createdAt,
       })),
     });
@@ -185,9 +207,12 @@ export async function createWorkspaceBackupZip(context: RequestContext): Promise
   };
 
   const zipEntries: Array<{ name: string; data: Buffer }> = [
-    { name: 'workspace.json', data: Buffer.from(JSON.stringify({ knowledgeBases: kbList, documents: documentsOut, notes: noteList, threads: threadList }), 'utf8') },
+    { name: 'workspace.json', data: Buffer.from(JSON.stringify({ knowledgeBases: kbList, documents: documentsOut, notes: noteList, threads: threadList, pluginFileRecords: pluginMetaOut }), 'utf8') },
   ];
   for (const [binPath, bytes] of binaries) {
+    zipEntries.push({ name: binPath, data: Buffer.from(bytes) });
+  }
+  for (const [binPath, bytes] of pluginBinsOut) {
     zipEntries.push({ name: binPath, data: Buffer.from(bytes) });
   }
 
@@ -215,7 +240,7 @@ export async function inspectWorkspaceBackupZip(zipBuffer: Buffer): Promise<{ ok
     throw new Error('这不是 Knowria 的全量备份包（缺少 manifest.json 标识）');
   }
   if (manifest.version !== 1) throw new Error(`备份包版本 ${manifest.version} 暂不支持恢复`);
-  const payload = readJson<Pick<BackupPayload, 'knowledgeBases' | 'documents' | 'notes' | 'threads'>>(entries, 'workspace.json');
+  const payload = readJson<Pick<BackupPayload, 'knowledgeBases' | 'documents' | 'notes' | 'threads' | 'pluginFileRecords'>>(entries, 'workspace.json');
   if (!payload || !Array.isArray(payload.knowledgeBases) || !Array.isArray(payload.documents)) {
     throw new Error('备份包中的 workspace.json 数据不完整');
   }
@@ -223,6 +248,11 @@ export async function inspectWorkspaceBackupZip(zipBuffer: Buffer): Promise<{ ok
   const warnings: string[] = [];
   let binaryCount = 0;
   const binaries = new Map<string, Uint8Array>();
+  const pluginBinaries = new Map<string, Uint8Array>();
+  for (const pf of payload.pluginFileRecords ?? []) {
+    const b = entries.get(`plugin-files/${pf.id}`);
+    if (b) pluginBinaries.set(pf.id, new Uint8Array(b));
+  }
   for (const doc of payload.documents) {
     const bin = entries.get(`sources/${doc.id}.bin`);
     if (bin) { binaries.set(`sources/${doc.id}.bin`, new Uint8Array(bin)); binaryCount += 1; }
@@ -238,6 +268,8 @@ export async function inspectWorkspaceBackupZip(zipBuffer: Buffer): Promise<{ ok
     documents: payload.documents,
     notes: payload.notes ?? [],
     threads: payload.threads ?? [],
+    pluginFileRecords: payload.pluginFileRecords ?? [],
+    pluginBinaries,
     binaries,
   };
   return { ok: true, manifest: fullPayload.manifest, warnings, payload: fullPayload };
@@ -375,6 +407,22 @@ export async function restoreWorkspaceBackup(
     }
   }
 
+  // 恢复插件文件（新 ID 写入默认存储驱动，建立 oldFileId -> newFileId 映射）
+  const fileIdMap = new Map<string, string>();
+  const { createArtifactPluginFile, createUploadedPluginFile } = await import('./plugin-file-service.ts');
+  for (const meta of payload.pluginFileRecords ?? []) {
+    const bytes = payload.pluginBinaries?.get(meta.id);
+    if (!bytes) continue;
+    try {
+      const created = meta.kind === 'artifact'
+        ? await createArtifactPluginFile({ workspaceId: targetWorkspaceId, fileName: meta.fileName, mimeType: meta.mimeType, bytes })
+        : await createUploadedPluginFile({ workspaceId: targetWorkspaceId, fileName: meta.fileName, mimeType: meta.mimeType, bytes });
+      fileIdMap.set(meta.id, created.id);
+    } catch (error) {
+      restoreWarnings.push(`对话文件《${meta.fileName}》恢复失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   // 恢复对话（映射知识库 ID 引用到新库）
   let restoredThreads = 0;
   for (const t of payload.threads) {
@@ -420,7 +468,14 @@ export async function restoreWorkspaceBackup(
             ...(m.knowledgeBaseName ? { knowledgeBaseName: m.knowledgeBaseName } : {}),
             knowledgeBaseIds: finalKbIds,
             ...(t.model ? { model: t.model } : {}),
-            attachments: [],
+            attachments: (m.attachments ?? []).map(name => name),
+            ...(m.artifacts && m.artifacts.length > 0 ? {
+              artifacts: m.artifacts.map(a => {
+                const mappedId = fileIdMap.get(a.id);
+                return mappedId ? { ...a, id: mappedId } : null;
+              }).filter((a): a is ChatMessageArtifact => a !== null),
+            } : {}),
+            ...(m.widgets && m.widgets.length > 0 ? { widgets: m.widgets.map(w => ({ ...w })) } : {}),
             createdAt: validIso,
           };
         }),

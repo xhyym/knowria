@@ -11,7 +11,7 @@
     "dev:server": "node --experimental-transform-types src/server/index.ts",
     "dev:desktop": "electron-vite dev --config electron.vite.config.ts",
     "build": "tsc -b && vite build --config vite.web.config.ts",
-    "build:desktop": "electron-vite build --config electron.vite.config.ts && node scripts/prepare-desktop-build.mjs",
+    "build:desktop": "npm run build:sandbox-libs && electron-vite build --config electron.vite.config.ts && node scripts/prepare-desktop-build.mjs",
     "db:generate:postgres": "drizzle-kit generate --config=drizzle.postgres.config.ts",
     "db:migrate:postgres": "drizzle-kit migrate --config=drizzle.postgres.config.ts",
     "package:mac": "node scripts/package-desktop.mjs --mac dmg zip",
@@ -19,9 +19,11 @@
     "package:linux": "node scripts/package-desktop.mjs --linux AppImage",
     "package:desktop": "node scripts/package-desktop.mjs",
     "evaluate:retrieval": "node --experimental-transform-types scripts/evaluate-retrieval.ts",
-    "preview": "vite preview --config vite.web.config.ts"
+    "preview": "vite preview --config vite.web.config.ts",
+    "build:sandbox-libs": "node scripts/build-sandbox-libs.mjs"
   },
   "dependencies": {
+    "@aiden0z/pptx-renderer": "^1.4.0",
     "@aws-sdk/client-s3": "^3.1191.0",
     "@lobehub/webfont-harmony-sans-sc": "^1.0.0",
     "@napi-rs/canvas": "^1.2.1",
@@ -31,6 +33,8 @@
     "@tiptap/markdown": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "docx": "^9.21.0",
+    "docx-preview": "^0.4.1",
     "drizzle-orm": "^0.45.4",
     "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
@@ -38,13 +42,16 @@
     "jose": "^6.3.1",
     "lucide-react": "^0.468.0",
     "mammoth": "^1.13.1",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "postgres": "^3.4.11",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tdesign-icons-react": "^0.6.12",
     "tdesign-react": "^1.19.0",
     "undici": "^7.30.5",
+    "xlsx": "^0.18.5",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {

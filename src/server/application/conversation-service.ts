@@ -1,5 +1,5 @@
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { CitationItem, CitationValidation } from '../../shared/contracts.ts';
+import type { ChatMessageArtifact, ChatMessageWidget, CitationItem, CitationValidation } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { conversationRepository } from '../repositories/index.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -34,7 +34,10 @@ export function persistChatTurn(input: {
   model: string;
   userContent: string;
   userAttachments: string[];
+  userArtifacts?: ChatMessageArtifact[];
   assistantContent: string;
+  assistantArtifacts?: ChatMessageArtifact[];
+  assistantWidgets?: ChatMessageWidget[];
   reasoning: string;
   citations: CitationItem[];
   citationValidation?: CitationValidation;
