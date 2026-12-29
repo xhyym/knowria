@@ -360,4 +360,4 @@ Knowria 后端同样提供标准 HTTP API，方便脚本或第三方集成（本
 
 ## 📄 License
 
-本项目基于 [MIT License](./LICENSE) 开源。第三方依赖（React、Electron、pdfjs-dist、SheetJS、docx-preview 相关生态、`@extend-ai/react-docx`、`@extend-ai/react-xlsx` 等）遵循其各自的 MIT / Apache-2.0 开源协议。
+本项目基于 [MIT License](./LICENSE) 开源。第三方依赖（React、Electron、pdfjs-dist、SheetJS、`@aiden0z/pptx-renderer`、`@extend-ai/react-docx`、`@extend-ai/react-xlsx` 等）遵循其各自的 MIT / Apache-2.0 开源协议。
