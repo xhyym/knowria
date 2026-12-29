@@ -1,99 +1,363 @@
+<div align="center">
+
+<img src="assets/brand/knowria-app-icon.svg" alt="Knowria Logo" width="108" height="108" />
+
 # Knowria
 
-Knowria 是一款本地优先的个人与团队知识工作台，采用 Harness + RAG 产品方向。
+**本地优先、可信溯源的个人 AI 知识工作台**  
+**Local-First · Verifiable RAG · Agentic Office Workbench**
 
-## Web 开发
+把散落在你电脑里的文档、表格、PPT 和笔记，变成一个**能读懂、能溯源、能直接动手改文件**的 AI 工作空间。  
+数据留在本地，文件在你自己的沙箱里生成与修改，回答里的每一句引用都能点回原页原文。
+
+<p>
+  <a href="https://github.com/xhyym/knowria/stargazers"><img src="https://img.shields.io/github/stars/xhyym/knowria?style=for-the-badge&logo=github&color=5b4ce6&labelColor=1e1e2e" alt="GitHub Stars" /></a>
+  <a href="https://github.com/xhyym/knowria/network/members"><img src="https://img.shields.io/github/forks/xhyym/knowria?style=for-the-badge&logo=github&color=5b4ce6&labelColor=1e1e2e" alt="GitHub Forks" /></a>
+  <a href="https://github.com/xhyym/knowria/issues"><img src="https://img.shields.io/github/issues/xhyym/knowria?style=for-the-badge&logo=github&color=5b4ce6&labelColor=1e1e2e" alt="GitHub Issues" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge&labelColor=1e1e2e" alt="License MIT" /></a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/Electron-35-47848f?style=flat-square&logo=electron&logoColor=white" alt="Electron 35" />
+  <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22+" />
+  <img src="https://img.shields.io/badge/Vite-6-646cff?style=flat-square&logo=vite&logoColor=white" alt="Vite 6" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-4-06b6d4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4" />
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/github/last-commit/xhyym/knowria/main?style=flat-square&color=blueviolet" alt="Last Commit" />
+  <img src="https://img.shields.io/github/repo-size/xhyym/knowria?style=flat-square&color=informational" alt="Repo Size" />
+  <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square" alt="PRs Welcome" />
+</p>
+
+**项目标签（Topics）**
+
+<p>
+  <a href="https://github.com/topics/local-first"><img src="https://img.shields.io/badge/local--first-5b4ce6?style=flat-square" alt="local-first" /></a>
+  <a href="https://github.com/topics/rag"><img src="https://img.shields.io/badge/rag-7c3aed?style=flat-square" alt="rag" /></a>
+  <a href="https://github.com/topics/knowledge-base"><img src="https://img.shields.io/badge/knowledge--base-2563eb?style=flat-square" alt="knowledge-base" /></a>
+  <a href="https://github.com/topics/ai-agent"><img src="https://img.shields.io/badge/ai--agent-0891b2?style=flat-square" alt="ai-agent" /></a>
+  <a href="https://github.com/topics/electron"><img src="https://img.shields.io/badge/electron-475569?style=flat-square" alt="electron" /></a>
+  <a href="https://github.com/topics/mcp"><img src="https://img.shields.io/badge/mcp-ea580c?style=flat-square" alt="mcp" /></a>
+  <a href="https://github.com/topics/office"><img src="https://img.shields.io/badge/office-16a34a?style=flat-square" alt="office" /></a>
+  <a href="https://github.com/topics/sandbox"><img src="https://img.shields.io/badge/sandbox-dc2626?style=flat-square" alt="sandbox" /></a>
+  <a href="https://github.com/topics/llm"><img src="https://img.shields.io/badge/llm-9333ea?style=flat-square" alt="llm" /></a>
+  <a href="https://github.com/topics/self-hosted"><img src="https://img.shields.io/badge/self--hosted-0f766e?style=flat-square" alt="self-hosted" /></a>
+</p>
+
+[快速上手](#-快速上手) · [核心特性](#-核心特性) · [评测排名](#-检索评测排名) · [插件与沙箱](#-插件与四道锁沙箱) · [架构设计](#-架构设计) · [开发脚本](#-开发脚本)
+
+</div>
+
+---
+
+## ✨ 核心特性
+
+### 1. 可信溯源的知识检索（Hybrid RAG）
+- **混合检索三阶段管线**：BM25 关键词召回 + Dense Vector 语义召回 → RRF（倒数排名融合，`k=60`）→ Cross-Encoder Reranker 重排。
+- **无向量也能用**：未配置 Embedding 服务时自动降级为全文关键词索引（含中文 2-gram 子词兜底），入库立即可搜；配置向量模型后支持「一键补建语义索引」，不丢原切片。
+- **多知识库挂载与严格边界**：一次挂载最多 5 个知识库联合检索，引用胶囊标明来源知识库与文档；「仅知识库」模式严格只依据库内证据回答并隐藏非检索工具，自由对话默认**不主动检索你的知识库**。
+- **多模态资料入库**：支持 PDF、DOCX、XLSX、PPTX、Markdown、TXT、CSV、JSON、图片（PNG/JPG/WebP，走视觉模型 OCR）、音频（转写）与视频（FFmpeg 抽音轨与画面帧），单文件上限 **25 MiB**。
+- **引用可点回原处**：回答中的 `[1]` 引用胶囊点击即在右侧分栏定位到对应切片并高亮，随时核对原文防止幻觉。
+
+### 2. 对话内办公插件：说句话就把文件做好、改好
+不靠输入框旁边的复杂按钮，直接用自然语言触发。内置 **9 个可独立开关的插件**（在「设置 → 插件」中管理）：
+
+| 插件 | 核心工具 | 能做什么 |
+| :--- | :--- | :--- |
+| **Word 文档** | `word_read` / `word_create` / `word_revise` | 新建精美报告；**在原文件 XML 上原位修改文字**，完整保留原字体、颜色、表格样式、图片与页眉页脚 |
+| **电子表格** | `sheet_read` / `sheet_create` / `sheet_edit` | 多表读取与区间读取、按条件改值、追加行、增删 Sheet，**保留原有公式与格式** |
+| **演示文档** | `slide_read` / `slide_create` / `slide_revise` | 生成 16:9 宽屏幻灯片（封面/目录/双栏/表格/配图版式）、改标题要点、插入或删页，**修订保留原配图** |
+| **PDF 工具** | `pdf_read` / `pdf_merge` / `pdf_extract_pages` / `pdf_export_images` | 按页读 PDF、合并多份 PDF、提取指定页码、把页面导出为高清图片 |
+| **搜图配图** | `image_search` / `image_download` | 搜索真实网络图片（Bing 优先 + Openverse 兜底 + 魔数校验），直接嵌入 Word/PPT |
+| **交互视图** | `chart_render` | 在对话里直接渲染**可交互图表卡片**（柱/线/面积/饼/环/雷达切换 + 数据表查看） |
+| **网页阅读** | `web_read_url` / `web_save_to_kb` | 抓取网页正文（自带 SSRF DNS 固定防护）、一键剪藏进知识库 |
+| **使用指南** | `knowria_guide` | 内置 Knowria 使用手册，随时问「怎么配置模型 / 怎么用」 |
+| **本机代码沙箱** | `sandbox_run` / `list_recent_files` | 让 AI 现写 JS / Python 脚本清洗数据、批量处理文件，跨会话找到之前生成的文件继续改 |
+
+所有修改旧文件的操作都**另存为「修订版」新文件，绝不覆盖你的原件**。生成的文件以卡片挂在 AI 回复下方，可下载、预览或一键「存入知识库」。
+
+### 3. 专业级文件预览器（零外部软件依赖）
+默认全部使用**内置纯 Web / WASM 引擎**渲染，发给别人电脑、对方没装 Office 或 LibreOffice 也一样能看：
+
+| 格式 | 内置渲染引擎 | 体验亮点 |
+| :--- | :--- | :--- |
+| **Excel / CSV** | `@extend-ai/react-xlsx`（Canvas + WASM 计算） | 保留原表格配色、边框、合并单元格、冻结窗格与图片图表，WASM 重算公式；带 `fx` 公式栏、Sheet 标签与缩放控制 |
+| **Word** | `@extend-ai/react-docx`（WASM 分页排版） | 原样式 A4 纸张排版、页边距与表格边框还原，支持分页 / 连续阅读切换与目录大纲侧栏 |
+| **PDF** | `pdfjs-dist`（Canvas + 可选中文字层 + CMap） | 连续滚动多页、左侧缩略图导航、全文搜索带上下文摘要、`Ctrl/Cmd + 滚轮` 光标锚点缩放 |
+| **PPT** | `@aiden0z/pptx-renderer` | 矢量 DOM 渲染、单页 / 连续 / 网格总览、缩略图侧栏跳页 |
+| **其他** | 内置 Markdown / HTML / 代码 / 音视频 | Markdown 富文本渲染、HTML 沙箱 iframe 预览、图片、音频、视频 |
+
+- **全局唯一右侧分栏接管**：对话文件卡片、知识库资料、搜索命中、引用来源**全部在同一个右侧面板以多标签打开**，跨「对话 / 知识库 / 笔记」页面持续保留。知识库资料保留「原版 / 解析正文 / 切片」切换与切片启停/编辑能力。
+- **选中即问 AI**：在 Word、PDF 里选中文字，或在 Excel 里选中单元格，一键「引用到对话」，自动把 `《文件名》+ 页码/单元格位置 + 原文引用` 填入输入框。
+- **LibreOffice 排版增强（默认关闭）**：本机装有 LibreOffice 且追求复杂文档极致排版还原的用户，可在「设置 → 行为」中手动开启。
+
+### 4. 桌面级体验与可定制皮肤
+- **现代 AI 质感（默认「星雾紫」）**：居中设置弹窗（11 个分区，全部管理与运维收进 `⌘,` 不污染日常界面）、`ModelSelect` 自研下拉、全局轻提示与统一确认框。
+- **节日氛围主题（农历自动排期）**：内置 14 套预设（春节、元宵、端午、七夕、中秋、国庆、圣诞等），基于 2024–2035 农历表**到节日自动换装**，支持按钮/输入框染色、挂 SVG 小装饰与 AI DIY 配色，日常非节日自动恢复干净画布。
+- **笔记互通与全量备份恢复**：笔记一键同步入库、资料一键存为笔记；支持**本地 Zip 全量备份与云存储备份/恢复**（带 CRC32 与原件 SHA-256 校验、新空间隔离恢复或合并恢复，文件与引用自动重映射）。
+
+### 5. 模型与生态连接
+- **统一模型服务**：内置 **25 家服务商预设**（DeepSeek、OpenAI、通义、硅基流动、OpenRouter、Ollama、LM Studio 等），对话 / 向量 / 重排 / 视觉 / 语音转写 / 语音朗读可分别配置不同网关与模型，支持自定义对话模型列表、备用模型与逐模型网关路由。
+- **凭据安全**：**模型端点与密钥绝不放环境变量**，统一存应用内「模型服务」并用系统钥匙串（macOS Keychain）或本地 AES-256-GCM 加密文件保存。
+- **双向 MCP Hub**：支持外部 MCP 连接器（SSE / Streamable HTTP / Stdio）与 OAuth 2.1 授权；默认策略为**只读工具自动执行、写入工具弹窗确认（支持「本会话自动执行」）**，可在行为设置中调整。
+- **团队协作与多实例同步**：工作区成员邀请、角色权限、单库权限例外、只读问答分享链接；两台 Knowria 实例之间基于可信设备的增量同步与冲突处理。
+
+---
+
+## 🏆 检索评测排名
+
+Knowria 内置可复现的检索评测脚本（`npm run evaluate:retrieval`），评测问题集与原始结果 JSON 存放在 `docs/evaluation/` 中。下表为同一问题集（12 题，`bge-m3` 向量 + `bge-reranker-v2-m3` 重排配置）下的**真实基线成绩排名**：
+
+| 🏅 排名 | 检索方案 | Recall@5 | Recall@10 | MRR | nDCG@10 | 数据来源 |
+| :---: | :--- | :---: | :---: | :---: | :---: | :--- |
+| **🥇 #1** | **混合检索（BM25 + 向量 + RRF + Rerank）** | **1.000（100%）** | **1.000（100%）** | **0.917** | **0.938** | [`first-local-baseline.json`](docs/evaluation/first-local-baseline.json) |
+| 🥈 #2 | 纯关键词检索（Keyword Only） | 0.417（41.67%） | 0.417（41.67%） | 0.417 | 0.400 | [`keyword-baseline.json`](docs/evaluation/keyword-baseline.json) |
+
+> 注：混合检索基线快照生成于 2026-12-17，纯关键词快照为历史回归参考；数字直接引自仓库内 JSON，未做修饰。
+
+**自己复现排名**：
+
+```bash
+# 1. 启动本地服务并在「模型服务」配置好对话与向量模型
+# 2. 新建一个知识库，导入 docs/technical-proposal.md 与 docs/backend-roadmap.md
+# 3. 运行固定问题集评估
+npm run evaluate:retrieval -- --knowledge-base=<知识库 ID>
+
+# 保存报告 / 关闭重排对比纯召回效果
+npm run evaluate:retrieval -- --knowledge-base=<知识库 ID> --output=reports/retrieval.json
+npm run evaluate:retrieval -- --knowledge-base=<知识库 ID> --without-reranker
+```
+
+输出指标包括 `Recall@5`、`Recall@10`、`MRR` 与 `nDCG@10`。
+
+### 📈 Star History（增长趋势）
+
+<a href="https://star-history.com/#xhyym/knowria&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=xhyym/knowria&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=xhyym/knowria&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=xhyym/knowria&type=Date" width="80%" />
+  </picture>
+</a>
+
+---
+
+## 🧩 插件与四道锁沙箱
+
+不可信或 AI 现写的代码绝不直接跑在主进程里。Knowria 内置**零外部依赖、不需要 Docker 的进程级沙箱**（`src/server/sandbox/`）：
+
+1. **操作系统内核隔离（macOS Seatbelt）**：外层使用 `/usr/bin/sandbox-exec` 配置 `(deny network*)` 全面断网，只允许写当前会话沙箱目录，并精确封死数据库与凭据文件读取。
+2. **Node.js 运行时权限模型**：JS 子进程开启 `--permission` 与 `--allow-fs-read` / `--allow-fs-write` 白名单（仅沙箱目录与受控运行时目录），CJS `require` 与 ESM `import` 双路拦截网络、子进程、Worker 与调试器模块（返回**调用即抛错的安全桩模块**，不阻断 Office 库的预加载特性检测）。
+3. **最小化环境变量与预置桥**：不继承主进程 `process.env` 中的任何密钥；沙箱内通过预加载 `bridge.cjs` 暴露受控 `knowria` 全局对象：
+   - `knowria.docx`（预打包 `docx` 库）与 `knowria.PptxGenJS`（预打包 `pptxgenjs` 库）——脚本内直接调用生成 Office，不需要访问沙箱外的 `node_modules`；
+   - `knowria.readExcel`（公式安全读取）与 `knowria.writeExcel`（自带表头样式/边框/列宽写入）、`knowria.parseCsv`。
+4. **超时与整组回收**：支持用户中断与超时控制（默认 30s，可配 5–120s），超时使用 `SIGKILL` 杀掉整个进程组；只有写入 `outputs/` 且符合白名单扩展名与大小限制（单文件 ≤25MB、总量 ≤100MB）的产物才会被主进程回收交付。
+
+- **语言支持**：JavaScript 始终内置可用；检测到本机有 `python3` 时自动支持 Python（`python3 -I -B` 隔离模式运行，外层同样受 OS 沙箱断网保护）。
+- **非 macOS 平台**：Windows / Linux 无系统级断网沙箱时，`sandbox_run` 自动切换为每次弹窗确认后执行。
+
+---
+
+## 🏗 架构设计
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│                   Renderer (React 19 + Tailwind 4 + Vite)            │
+│  ChatWorkspace · KnowledgeBaseView · NotesView · SettingsDialog       │
+│  GlobalPreviewProvider（右侧面板多标签：WASM Office / pdf.js / PPT）     │
+└───────────────┬──────────────────────────────────────────────────────┘
+                │ HTTP / SSE (/api/*)
+┌───────────────▼──────────────────────────────────────────────────────┐
+│                 Application Server (Node 22+, TS ESM)                │
+│  chat-service（SSE 流式 + Harness 工具循环 + DSML 实时过滤 + 预算保护）    │
+│  plugin-file-service · office-render-service · workspace-backup      │
+├───────────────────────┬──────────────────────────────┬───────────────┤
+│  Plugin Registry      │  Retrieval & RAG             │ Model Service │
+│  9 Builtin Plugins    │  BM25 + Vector + RRF+Rerank  │ 25 Presets    │
+│  Sandbox Runner       │  FTS5 / Embedding / Chunks   │ Keychain/AES  │
+├───────────────────────┴──────────────────────────────┴───────────────┤
+│   SQLite (node:sqlite) 或 PostgreSQL (Drizzle ORM)   ·   Storage Driver│
+│   本机目录 / S3 兼容（OSS、COS、R2、TOS、MinIO）      ·   Plugin Files  │
+└──────────────────────────────────────────────────────────────────────┘
+         ▲                                    ▲
+         │ Electron Main + Preload IPC        │ 子进程沙箱 (sandbox-exec)
+┌────────┴─────────┐                ┌─────────┴──────────┐
+│ Electron 35 桌面端 │                │  AI 现写 JS / Python │
+│ 本地内嵌 API 服务   │                │  outputs/ 交付产物   │
+└──────────────────┘                └────────────────────┘
+```
+
+```text
+src/
+├── main/                    # Electron 主进程（窗口、IPC、安全外部跳转、内嵌后端）
+├── preload/                 # 安全桥（contextBridge）
+├── shared/                  # 前后端共享类型、契约、文档格式与模型预设
+├── server/
+│   ├── index.ts             # HTTP 服务入口、路由分发、静态资源与 MIME
+│   ├── application/         # 对话、检索、插件文件、备份恢复、权限与模型配置服务
+│   ├── harness/             # 工具注册表、参数上限与别名归一、工具执行保护
+│   ├── plugins/             # 9 个内置插件（office / pdf / image-search / visuals / web / guide / sandbox）
+│   ├── sandbox/             # 四道锁沙箱 runner 与 runtime bridge
+│   ├── models/              # OpenAI 兼容流式客户端、模型路由、DSML 标记实时解析
+│   ├── parsers/             # PDF / DOCX / XLSX / PPTX / 网页 / 音视频解析器
+│   ├── repositories/        # SQLite 与 PostgreSQL 双仓储实现
+│   └── routes/              # REST / SSE 路由
+└── renderer/                # React 前端（Web 与 Electron 共用）
+    └── src/components/preview/  # 全局预览面板与四大格式渲染引擎
+```
+
+---
+
+## 🚀 快速上手
+
+### 环境要求
+- **Node.js ≥ 22.16**（开发环境推荐 Node 22.16+ 或 Node 24，沙箱权限模型 `--permission` 依赖 Node 20.6+/22+）
+- 可选：**FFmpeg / FFprobe**（仅导入视频提取音轨与画面时需要）
+- 可选：**LibreOffice**（默认完全不需要；仅手动开启「本机 LibreOffice 排版增强」或给 `.doc` 老格式转换时需要）
+
+### 1. 安装依赖
 
 ```bash
 npm install
+```
+
+### 2. 启动 Web 开发模式（浏览器访问）
+
+开两个终端：
+
+```bash
+# 终端 A：启动本地后端 API（默认 http://127.0.0.1:4879）
+npm run dev:server
+
+# 终端 B：启动前端开发服务器（http://127.0.0.1:5188，自动代理 /api）
 npm run dev
 ```
 
-另开一个终端启动 Web API：
+打开浏览器访问 `http://127.0.0.1:5188`，首次进入点「**去配置模型**」填入你的 OpenAI 兼容网关地址、API Key 和模型名即可开始对话。
 
-```bash
-npm run dev:server
-```
+> **模型配置纪律**：Knowria 的模型地址、模型名、API Key **一律在应用内「设置 → 模型服务」中配置**，不会从环境变量读取模型密钥。
 
-Web 开发页面运行在 `http://127.0.0.1:5188`，API 默认监听 `127.0.0.1:4879`。本地 Web 开发数据默认保存在项目的 `data` 目录。
-
-## Electron 桌面开发
+### 3. 启动桌面开发模式（Electron）
 
 ```bash
 npm run dev:desktop
 ```
 
-Electron 开发版和发布版都会自行启动本地 API，默认使用端口 `3880`，数据保存在系统应用数据目录下的 `data` 子目录。固定回调来源可供 OIDC 身份提供器预先登记。桌面 Renderer 与 Web 共用 `src/renderer`，主进程和 preload 位于 `src/main` 与 `src/preload`。Web 和 Electron 开发服务器可同时运行。
+Electron 会自动拉起内置本地 API（默认端口 `3880`，可通过环境变量 `KNOWRIA_DESKTOP_SERVER_PORT` 修改）并打开桌面窗口。桌面开发版与 Web 开发版可同时运行。
 
-Electron 开发 Renderer 固定运行在 `http://127.0.0.1:5173`，供 OIDC 身份提供器登记开发回调。发布版回调地址默认是 `http://127.0.0.1:3880/`。设置 `KNOWRIA_DESKTOP_SERVER_PORT` 可以更换 Electron API 端口，桌面开发代理会读取相同环境变量，发布版 OIDC 回调也需同步调整。
+### 4. 桌面数据存放位置
 
-桌面文件选择器只向 Renderer 返回已选择文件的临时标识和元信息，读取文件内容时由主进程校验路径、大小和文件类型。页面不能读取任意本地路径。
+| 模式 | 数据库与文件位置 | 密钥保存位置 |
+| :--- | :--- | :--- |
+| Web 开发 / 生产服务 | 项目目录 `data/`（可用 `KNOWRIA_DB_PATH`、`KNOWRIA_STORAGE_ROOT` 指定） | 系统钥匙串（Keychain） |
+| Electron 桌面安装版 | 系统应用数据目录（macOS `~/Library/Application Support/...`） | 本地 AES-256-GCM 加密凭据文件（免钥匙串弹窗） |
 
-## 模型与媒体
+---
 
-模型配置不通过环境变量设置，统一由模型配置服务管理（在「模型服务」页面配置并持久化到数据库设置与凭据存储中，后续统一接入远端模型配置服务）。环境变量仅用于数据库连接、端口、存储目录、OIDC 认证等基础设施参数。支持单独配置对话、Embedding、重排、图像理解、音频转写和语音合成端点，模型 API 密钥保存在系统凭据库（PostgreSQL 模式为 AES-256-GCM 加密凭据文件）。Embedding 输出维度填写 `0` 时使用模型默认维度，填写具体值时服务端会校验实际输出。聊天输入栏的麦克风按钮会录音并将录音发送到配置的音频转写服务，识别结果插入输入框，录音本身不会保存。启用回答语音朗读后，可在回答操作栏开始或停止播放，服务端不会保存朗读文本或音频。使用语音转写前需要允许应用访问麦克风。
+## 🛠 开发脚本
 
-视频解析需要系统安装 FFmpeg 和 FFprobe，也可以分别通过 `KNOWRIA_FFMPEG_PATH`、`KNOWRIA_FFPROBE_PATH` 指定可执行文件路径。桌面安装包目前不会自动附带这两个媒体工具。
+| 命令 | 说明 |
+| :--- | :--- |
+| `npm run dev` | 启动前端 Vite 开发服务器（`127.0.0.1:5188`） |
+| `npm run dev:server` | 启动后端开发 API（`127.0.0.1:4879`，直接运行 TypeScript 源码） |
+| `npm run dev:desktop` | 启动 Electron 桌面开发模式 |
+| `npm run build` | 类型检查 `tsc -b` + 构建 Web 生产包 |
+| `npm run build:desktop` | 构建沙箱预置库 + Electron 主进程/Preload/Renderer 生产包 |
+| `npm run build:sandbox-libs` | 单独重打沙箱预置库 `sandbox-libs.cjs`（exceljs / docx / pptxgenjs） |
+| `npm run package:mac` | 打包 macOS 桌面安装包（DMG / ZIP） |
+| `npm run package:win` | 打包 Windows NSIS 安装包 |
+| `npm run package:linux` | 打包 Linux AppImage |
+| `npm run evaluate:retrieval` | 运行知识库检索评测并输出 Recall / MRR / nDCG |
 
-## 团队空间和任务
+### 构建与打包说明
+- 桌面构建会自动从 `assets/brand/knowria-app-icon.svg` 生成各平台图标，并按平台准备 `@napi-rs/keyring` 与 `@napi-rs/canvas` 原生模块。
+- 沙箱运行时（`bridge.cjs` 与 `sandbox-libs.cjs`）会被复制到 `out/main/runtime` 并通过 `asarUnpack` 解包，确保桌面打包版子进程可以正常加载。
+- 跨平台打包时，如离线环境已下载对应 Electron 发行包，可设置 `KNOWRIA_ELECTRON_DIST` 指向解压目录；架构通过 `-- --x64` 或 `-- --arm64` 指定。
+- 自动更新基于 `electron-updater`，打包时设置 `KNOWRIA_UPDATE_URL` 指向你的 HTTPS 静态更新目录即可。
 
-侧边栏的“团队与空间”页面可创建团队、查看成员和角色、管理邀请链接。邀请链接一次性使用，支持 1 至 30 天有效期；启用 OIDC 登录时，受邀成员完成登录后会自动加入对应空间。“任务中心”显示文件导入和索引任务，可取消进行中的任务或重试失败任务。
+---
 
-“团队与空间”页面也可为当前工作区配置另一台 Knowria 实例，手动双向同步或选择开启每分钟自动同步。首次使用前需在本机和云端信任同步设备。两端必须接受同一 OIDC 访问令牌，并将同一 `sub` 作为账号 ID；云端 `KNOWRIA_ALLOWED_ORIGINS` 还需包含当前 Web 或桌面应用来源。同步会传输已校验的文档原件，目标实例使用自己的文件存储和模型重新解析、建索引。当前不会同步团队成员角色，成员需在目标端通过邀请加入；工作区 ID 也必须相同，客户端暂不支持 ID 映射。默认本机身份 `local-user` 不能直接同步到 OIDC 账号，迁移旧本地资料前需要先完成账号关联方案。
+## 🔌 常用 API 速查
 
-“模型与全局设置”的文件存储区可添加本机目录或 S3 兼容服务。预设包括 AWS S3、Cloudflare R2、MinIO、腾讯 COS、阿里云 OSS 和火山引擎 TOS，并允许修改 Endpoint、地域和 Path Style。S3 兼容协议的厂商差异需要按目标账号的连接检查结果确认。访问密钥由 Knowria 服务端的系统凭据库保存，不会出现在普通配置响应中。切换默认驱动只影响新文件，已有文件可通过持久化迁移任务移动到另一驱动。
+Knowria 后端同样提供标准 HTTP API，方便脚本或第三方集成（本地默认身份免 Token，跨机/云端需配置 OIDC Bearer JWT）：
 
-多文件上传会逐份提交为持久化后台任务，再由服务端队列处理。页面按顺序显示当前文件进度，单份文件上传或处理失败会记录原因并继续处理同批其余文件；也可以在任务中心查看、取消或重试任务。
+| 接口 | 方法 | 说明 |
+| :--- | :--- | :--- |
+| `/api/health` | GET | 健康检查 |
+| `/api/knowledge-bases` | GET / POST | 列出或创建知识库 |
+| `/api/knowledge-bases/:id/documents/upload` | POST | 二进制直传资料入库（`X-File-Name` 传 URI 编码文件名，上限 25 MiB） |
+| `/api/knowledge-bases/:id/retrieve` | POST | 知识库检索测试 |
+| `/api/plugin-files` | GET / POST | 列出最近文件或上传对话附件（`?filename=` 查询参数） |
+| `/api/plugin-files/:id/download` | GET | 下载生成或上传的文件原件 |
+| `/api/plugins` | GET | 列出内置插件、启停状态与沙箱运行时环境 |
+| `/api/chat/stream` | POST | SSE 流式对话（含工具调用、`artifact` 文件事件、`widget` 图表事件、`answer_reset`） |
+| `/api/workspace-backup/download` | GET | 下载当前工作区全量备份 Zip |
 
-上传原件先写入受限暂存目录，再由后台任务解析并交给当前文件存储驱动。服务重启时会保护仍被排队或执行的任务，以及最近 7 天内失败或取消任务引用的暂存文件，并清理超过 24 小时的其他中断遗留文件。超过保留期的文件导入任务会提示重新上传，任务中心会隐藏其重试入口。
+支持入库的文件扩展名：`pdf`、`docx`、`xlsx`、`pptx`、`txt`、`md`、`csv`、`json`、`png`、`jpg`、`jpeg`，以及常见音视频（`mp3`、`wav`、`m4a`、`flac`、`ogg`、`mp4`、`mov`、`webm` 等）。旧版 `.doc` / `.xls` / `.ppt` 建议先另存为 OpenXML 格式再导入。
 
-资料列表由服务端按标题搜索并分页，每页最多返回 30 份资料，避免一次传输整个知识库的资料元数据。单份资料的检索切片按需读取，读取失败时可以查看原因并重试。
+### 基础设施环境变量（仅限基础设施）
 
-笔记列表由服务端按标题和正文搜索并分页，每页最多返回 25 篇，只传输正文预览；打开笔记编辑时再读取完整正文。快速跳转也会从服务端搜索历史笔记。
+| 变量 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `KNOWRIA_SERVER_PORT` | `4879` | 本地 API 监听端口 |
+| `KNOWRIA_SERVER_HOST` | `127.0.0.1` | 监听地址（对外绑定必须同时配置 OIDC） |
+| `KNOWRIA_DATABASE_DRIVER` | `sqlite` | `sqlite` 或 `postgres` |
+| `KNOWRIA_DB_PATH` | `data/knowria.db` | SQLite 文件路径 |
+| `KNOWRIA_DATABASE_URL` | — | PostgreSQL 连接串 |
+| `KNOWRIA_STORAGE_ROOT` | `data/files` | 本地文件存储根目录 |
+| `KNOWRIA_FFMPEG_PATH` / `KNOWRIA_FFPROBE_PATH` | 系统 PATH | 自定义 FFmpeg / FFprobe 路径 |
+| `KNOWRIA_ALLOWED_ORIGINS` | 本机来源 | 跨域允许的 HTTPS Origin 白名单 |
 
-会话侧栏只读取当前工作区最近 30 条对话；快速跳转会在服务端按标题搜索完整历史。旧版 `/api/threads` 数组接口仍保留兼容。
+---
 
-桌面版会在后台任务完成、失败或取消时发送系统通知，并在顶部显示活动任务数量。正文迁移和存储迁移属于实例级任务，仅实例管理员可以查看和操作。
+## 🔐 安全设计
 
-对话输入栏可以选择回答、研究或摘要任务模式，也可以开启“仅知识库”回答和思考模式。研究模式会提高首轮召回数量并提示模型补充检索，摘要模式会扩大资料窗口；任务模式会在重试和检查点续跑时保留。
+- **密钥不落明文库**：API Key 与存储访问密钥存入系统钥匙串或 AES-256-GCM 加密凭据文件，接口响应永不返回明文密钥；备份恢复包**不包含任何密钥**。
+- **SSRF 防护**：网页抓取、图片下载与存储连通性检查均做内网 IP / 协议校验与 DNS 固定防重绑定。
+- **Electron 安全基线**：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`；外部 `http(s)` 链接一律交给系统默认浏览器打开（仅保留 MCP OAuth 专用窗口白名单）。
+- **云端访问控制**：公网部署必须配置 OIDC（RS256/PS256/ES256 签名校验、issuer/audience 校验）、API audience 与实例管理员 subject 白名单。
 
-## 文件导入 API
+---
 
-后端文件上传接口为 `POST /api/knowledge-bases/{知识库 ID}/documents/upload`。请求体直接发送文件二进制，`Content-Type` 使用文件 MIME 类型，文件名通过 URI 编码后的 `X-File-Name` 请求头传递。当前支持 PDF、DOCX、PNG、JPEG、WebP、TXT、Markdown、CSV、JSON、常见音频和视频格式，单文件上限为 25 MiB。接口返回持久化后台任务，上传成功后可通过 `/api/tasks/{任务 ID}` 查询状态。
+## 🗺 Roadmap 与已知边界
 
-图片和扫描 PDF 的 OCR 使用单独配置的图像理解服务。音频转写与回答朗读分别使用独立配置的 OpenAI 兼容服务。视频会在临时目录中提取音轨和最多 24 张画面样本，再调用已配置的转写或图像服务；导入原件仍由当前文件存储驱动管理。取消任务会中止模型请求和 FFmpeg 进程。
+- [x] 本地优先知识库（无向量全文可搜 + 向量补建 + 混合检索溯源）
+- [x] 多知识库挂载、严格知识库模式、自由对话边界
+- [x] 插件框架 + 四道锁沙箱 + 9 个内置办公与效率插件
+- [x] 全量备份与云备份恢复（含插件产物与图表小部件）
+- [x] 纯 Web / WASM 全局文件预览器与「引用到对话」联动
+- [ ] 知识场景技能包（Markdown Skill）与自定义子智能体（Subagent）
+- [ ] 桌面端交互式文档原位编辑（在预览面板里直接改字并写回修订版）
 
-服务默认只监听 `127.0.0.1` 并使用本机固定身份。云端部署可通过 `KNOWRIA_SERVER_HOST` 绑定服务地址，但必须同时配置 OIDC issuer、公共客户端 ID、API audience 和 JWKS 地址。Web 客户端使用 Authorization Code + PKCE 登录，服务只接受使用 RS256、PS256 或 ES256 签名且 issuer、audience、有效期和 subject 均通过校验的 Bearer JWT。跨域网页来源通过 `KNOWRIA_ALLOWED_ORIGINS` 明确配置为 HTTPS origin。实例管理员由 `KNOWRIA_AUTH_INSTANCE_ADMIN_SUBJECTS` 中的 subject 白名单授予。
+**当前已验证与未覆盖边界（如实说明）**：
+- 主链路在 **macOS + SQLite** 上经过完整真实模型与隔离端到端测试。
+- PostgreSQL 的 schema、双仓储实现与迁移文件（`0009`/`0010`）均已同步维护，但 PG 模式未做全量真机 E2E 回归。
+- Windows / Linux 平台沙箱缺少 macOS `sandbox-exec` 内核断网能力，已默认改为每次确认执行，但跨平台桌面打包安装仍需在各目标 OS 实机验证。
 
-## 检索评估
+---
 
-先将 `docs/technical-proposal.md` 和 `docs/backend-roadmap.md` 导入一个知识库，再指定该知识库运行固定问题集：
+## 🤝 贡献与反馈
 
-```bash
-npm run evaluate:retrieval -- --knowledge-base=<知识库 ID>
-```
+欢迎提交 Issue 或 Pull Request！
 
-脚本将结果输出为 JSON。使用 `--output=reports/retrieval.json` 可保存报告，使用 `--dataset=<路径>` 可指定另一份问题集。报告包括 Recall@5、Recall@10、MRR 和 nDCG@10。评估按导入文档标题匹配标注来源，缺少标注文档时会报错退出。评估会根据知识库配置调用嵌入与重排服务，相关查询和分块文本会发送到对应服务；添加 `--without-reranker` 可测量不经过重排的结果。
+1. Fork 本仓库并创建特性分支：`git checkout -b feat/your-feature`。
+2. 修改代码后请确保类型检查与构建通过：
+   ```bash
+   npx tsc -b
+   npm run build
+   npm run build:desktop
+   ```
+3. **请勿提交任何真实 API Key、数据库文件（`data/`）或个人凭据**。测试时请使用临时数据库路径。
+4. 提交清晰的小步 Commit 并发起 Pull Request。
 
-## 构建
+如果 Knowria 对你有帮助，欢迎点一个 ⭐ Star 支持一下！
 
-```bash
-npm run build
-npm run build:desktop
-```
+---
 
-Web 与 Electron 均可构建。桌面安装包命令如下：
+## 📄 License
 
-```bash
-npm run package:mac
-npm run package:win
-npm run package:linux
-```
-
-打包前会从 `assets/brand/knowria-app-icon.svg` 生成 macOS、Windows 和 Linux 图标，并按目标平台与架构准备 `@napi-rs/keyring` 和 `@napi-rs/canvas` 原生模块；打包后会校验模块架构并确保其已从 ASAR 解包。macOS 生成 DMG 与 ZIP，Windows 生成 NSIS 安装程序，Linux 生成 AppImage。Linux `.deb` 等待正式项目主页和维护者邮箱确定后再接入。Electron 桌面应用会自行管理本地 API 和数据目录。
-
-跨平台构建或离线打包时，可将 `KNOWRIA_ELECTRON_DIST` 指向对应版本与目标平台的已解压 Electron 发行目录，例如包含 `electron` 可执行文件的 Linux x64 目录；目标架构通过 `npm run package:linux -- --x64` 或 `--arm64` 指定。未设置时，electron-builder 会按目标平台和架构下载 Electron。
-
-自动更新使用 electron-updater 和 HTTPS 通用静态更新源。打包时设置 `KNOWRIA_UPDATE_URL`，再将对应平台的安装包、`latest.yml`、`latest-mac.yml` 或 `latest-linux.yml` 上传到该目录，桌面设置页即可检查、下载并安装更新。macOS 发布更新需要 Developer ID 证书签名；Windows 签名可通过 `KNOWRIA_WINDOWS_CERTIFICATE_FILE` 与 `KNOWRIA_WINDOWS_CERTIFICATE_PASSWORD` 配置，macOS 签名身份通过 `KNOWRIA_MAC_SIGN_IDENTITY` 配置。AppImage 支持自动更新。`.deb` 发布和软件包仓库更新尚未接入。正式发布前仍需在各目标平台验证安装包、签名与 HeaderBar 安全区。
-
-macOS 打包会自动发现当前钥匙串中的 Developer ID Application 证书，也可用 `KNOWRIA_MAC_SIGN_IDENTITY` 指定身份；启用签名时使用 Hardened Runtime。配置 Apple 公证凭据后，electron-builder 会在签名后使用 `notarytool` 提交并等待公证。推荐通过环境变量提供 `APPLE_API_KEY`（`.p8` 文件路径）、`APPLE_API_KEY_ID` 和 `APPLE_API_ISSUER`，也支持 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 或已存入钥匙串的 `APPLE_KEYCHAIN_PROFILE`。凭据未配置时可生成未公证的本地验证包，不能作为面向用户的 macOS 正式发行包。
+本项目基于 [MIT License](./LICENSE) 开源。第三方依赖（React、Electron、pdfjs-dist、SheetJS、docx-preview 相关生态、`@extend-ai/react-docx`、`@extend-ai/react-xlsx` 等）遵循其各自的 MIT / Apache-2.0 开源协议。

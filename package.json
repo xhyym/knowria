@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "desktopName": "Knowria",
-  "description": "本地优先的个人与团队知识工作台",
+  "description": "本地优先、可信溯源的个人 AI 知识工作台（RAG + 插件沙箱 + Office 生成与编辑）",
   "scripts": {
     "dev": "vite --config vite.web.config.ts",
     "dev:server": "node --experimental-transform-types src/server/index.ts",
@@ -74,5 +74,6 @@
     "electron@35.7.5": true,
     "esbuild@0.25.12": true,
     "electron-winstaller@5.4.0": true
-  }
+  },
+  "license": "MIT"
 }
