@@ -1,13 +1,16 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Download, FileText, Loader2, Maximize2, Minimize2, Plus, X } from 'lucide-react';
+import { Download, ExternalLink, Grid2X2, Loader2, Maximize2, Minimize2, Plus, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { ChatMessageArtifact } from '../../../../shared/contracts';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { notifyError, notifySuccess } from '../../lib/notify';
+import { openExternalUrl } from '../../lib/open-external';
 import { FileTypeIcon } from '../icons/FileTypeIcon';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
-// 预览引擎按需加载：首屏不下载 docx/xlsx/pptx/pdf 解析器，只有真正打开对应格式时才拉取分包
+import { readNativeOfficeEnabled } from '../../lib/preview-prefs';
+
+// 预览引擎按需分包：首屏不加载 Office/PDF 引擎，只在真正打开对应格式时下载
 const PptxWebPreview = lazy(() => import('./PptxWebPreview').then(m => ({ default: m.PptxWebPreview })));
 const DocxWebPreview = lazy(() => import('./DocxWebPreview').then(m => ({ default: m.DocxWebPreview })));
 const PdfWebPreview = lazy(() => import('./PdfWebPreview').then(m => ({ default: m.PdfWebPreview })));
@@ -16,13 +19,11 @@ const NativeEnhancedView = lazy(() => import('./NativeEnhancedView').then(m => (
 
 function EngineFallback() {
   return (
-    <div className="flex h-full items-center justify-center gap-2 bg-[#f6f7fa] text-body-sm text-muted">
-      <Loader2 size={20} className="animate-spin text-brand" />
-      <span>正在加载…</span>
+    <div className="flex h-full items-center justify-center bg-[#f7f7f8]">
+      <Loader2 size={20} className="animate-spin text-brand-fg" />
     </div>
   );
 }
-import { readNativeOfficeEnabled } from '../../lib/preview-prefs';
 
 export interface PreviewTabItem {
   key: string;
@@ -34,7 +35,6 @@ export interface PreviewTabItem {
   documentId?: string;
   text?: string;
   savedDocumentId?: string;
-  /** 知识库文档可选附加标签 */
   kbTab?: 'original' | 'parsed' | 'chunks';
   highlightChunkIndex?: number;
   canWrite?: boolean;
@@ -75,15 +75,12 @@ export function GlobalPreviewProvider({ children }: { children: ReactNode }) {
   const [panelWidth, setPanelWidth] = useState<number>(() => {
     try {
       const n = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
-      return n >= 380 ? n : 540;
-    } catch { return 540; }
+      return n >= 380 ? n : 560;
+    } catch { return 560; }
   });
   const [isFullscreen, setIsFullscreen] = useState(false);
-
-  // 视图偏好
   const [zoomPercent, setZoomPercent] = useState(100);
   const [fitToWidth, setFitToWidth] = useState(true);
-  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
 
   const openPreview = useCallback((input: OpenPreviewInput) => {
     let tab: PreviewTabItem;
@@ -163,13 +160,12 @@ export function GlobalPreviewProvider({ children }: { children: ReactNode }) {
     _surfaceProps: null as never,
   }), [isPanelOpen, tabs, activeTabKey, openPreview, closeTab]);
 
-  const activeTab = tabs.find(t => t.key === activeTabKey) ?? tabs[tabs.length - 1] ?? null;
+  const activeTab = activeTabKey === '' ? null : (tabs.find(t => t.key === activeTabKey) ?? (activeTabKey === null ? tabs[tabs.length - 1] ?? null : null));
 
   const surfaceProps = {
     open: isPanelOpen,
     tabs,
     activeTab,
-    activeTabKey,
     isFullscreen,
     onToggleFullscreen: () => setIsFullscreen(v => !v),
     width: panelWidth,
@@ -178,8 +174,6 @@ export function GlobalPreviewProvider({ children }: { children: ReactNode }) {
     setZoomPercent,
     fitToWidth,
     setFitToWidth,
-    zoomMenuOpen,
-    setZoomMenuOpen,
     onSelectTab: setActiveTabKey,
     onCloseTab: closeTab,
     onClosePanel: () => { setIsPanelOpen(false); setIsFullscreen(false); },
@@ -198,18 +192,23 @@ function guessMimeFromName(name: string): string {
     pdf: 'application/pdf',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
     pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    md: 'text/markdown', txt: 'text/plain', csv: 'text/csv',
+    md: 'text/markdown', txt: 'text/plain', csv: 'text/csv', tsv: 'text/tab-separated-values',
     png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', html: 'text/html',
   };
   return map[ext] || 'application/octet-stream';
+}
+
+function extOfTab(title: string): string {
+  const lower = title.toLowerCase();
+  return lower.includes('.') ? lower.split('.').pop()! : '';
 }
 
 interface GlobalPreviewSurfaceProps {
   open: boolean;
   tabs: PreviewTabItem[];
   activeTab: PreviewTabItem | null;
-  activeTabKey: string | null;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   width: number;
@@ -218,8 +217,6 @@ interface GlobalPreviewSurfaceProps {
   setZoomPercent: (z: number) => void;
   fitToWidth: boolean;
   setFitToWidth: (v: boolean) => void;
-  zoomMenuOpen: boolean;
-  setZoomMenuOpen: (v: boolean) => void;
   onSelectTab: (key: string) => void;
   onCloseTab: (key: string) => void;
   onOpenPreview: (input: OpenPreviewInput) => void;
@@ -229,10 +226,18 @@ interface GlobalPreviewSurfaceProps {
 function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
   const {
     open, tabs, activeTab, isFullscreen, onToggleFullscreen, width, onWidthChange,
-    zoomPercent, setZoomPercent, fitToWidth, setFitToWidth, zoomMenuOpen, setZoomMenuOpen,
     onSelectTab, onCloseTab, onOpenPreview, onClosePanel,
   } = props;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 每个标签独立记住自己的视图状态（缩放/页码/视图开关）
+  const [viewStateByTab, setViewStateByTab] = useState<Record<string, TabViewState>>({});
+  const tabState = (activeTab ? viewStateByTab[activeTab.key] : undefined) || DEFAULT_TAB_VIEW_STATE;
+  const updateTabState = useCallback((patch: Partial<TabViewState>) => {
+    if (!activeTab) return;
+    const key = activeTab.key;
+    setViewStateByTab(prev => ({ ...prev, [key]: { ...(prev[key] || DEFAULT_TAB_VIEW_STATE), ...patch } }));
+  }, [activeTab]);
 
   if (!open) return null;
 
@@ -254,6 +259,10 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
     document.addEventListener('mouseup', onUp);
   };
 
+  const ext = activeTab ? extOfTab(activeTab.title) : '';
+  const kbOriginal = activeTab?.kind !== 'kb-document' || tabState.kbTab === 'original';
+  const supportsZoom = activeTab && kbOriginal && ['pdf', 'docx', 'pptx'].includes(ext);
+
   const panelEl = (
     <aside
       style={isFullscreen ? undefined : { '--gp-w': `${width}px` } as React.CSSProperties}
@@ -261,19 +270,19 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
         'flex shrink-0 flex-col border-line bg-surface',
         isFullscreen
           ? 'fixed inset-0 z-[3100] h-screen w-screen border-0'
-          : 'fixed inset-0 z-[2900] w-full border-0 md:static md:z-auto md:h-full md:w-[var(--gp-w)] md:max-w-[66vw] md:border-l lg:max-w-none',
+          : 'fixed inset-0 z-[2900] w-full border-0 md:static md:z-auto md:h-full md:w-[var(--gp-w)] md:max-w-[68vw] md:border-l lg:max-w-none',
       )}
     >
       {!isFullscreen && (
         <div
           onMouseDown={handleResizeStart}
-          title="拖拽调整预览区宽度"
-          className="absolute inset-y-0 -left-1 z-20 hidden w-2 cursor-col-resize hover:bg-brand/25 md:block"
+          title="拖拽调整宽度"
+          className="absolute inset-y-0 -left-1 z-20 hidden w-2 cursor-col-resize hover:bg-brand/20 md:block"
         />
       )}
 
-      {/* 顶栏（Codex 风）：标签页 + 缩放/下载/放大/关闭 */}
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-canvas px-2">
+      {/* 第一层：多标签 + 全局动作（下载/外部打开/全屏/关闭） */}
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface pl-2 pr-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
           {tabs.map(t => {
             const isActive = activeTab?.key === t.key;
@@ -281,19 +290,19 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
               <div
                 key={t.key}
                 className={cn(
-                  'group flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-caption transition-colors',
-                  isActive ? 'border-line bg-surface text-ink shadow-xs' : 'border-transparent text-muted hover:bg-hover hover:text-ink',
+                  'group flex h-7.5 max-w-[200px] shrink-0 items-center gap-1 rounded-md px-2 text-caption transition-colors',
+                  isActive ? 'bg-subtle font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
                 )}
               >
-                <button type="button" onClick={() => onSelectTab(t.key)} className="flex max-w-[160px] items-center gap-1.5 truncate">
-                  <FileText size={12.5} className="shrink-0 text-secondary" />
+                <button type="button" onClick={() => onSelectTab(t.key)} className="flex min-w-0 items-center gap-1.5 truncate" title={t.title}>
+                  <FileTypeIcon title={t.title} mimeType={t.mimeType} size={14} />
                   <span className="truncate">{t.title}</span>
                 </button>
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onCloseTab(t.key); }}
                   aria-label={`关闭标签 ${t.title}`}
-                  className="ml-0.5 flex h-4 w-4 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted opacity-60 hover:bg-hover hover:text-ink group-hover:opacity-100"
                 >
                   <X size={11} />
                 </button>
@@ -303,52 +312,76 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
           <button
             type="button"
             title="打开其他文件"
+            aria-label="打开其他文件"
             onClick={() => onSelectTab('')}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
           >
             <Plus size={15} />
           </button>
         </div>
 
-        {/* 右侧统一缩放与操作 */}
-        <div className="flex shrink-0 items-center gap-1 border-l border-line/60 pl-2">
-          {activeTab && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setZoomMenuOpen(!zoomMenuOpen)}
-                title="缩放比例"
-                className="flex h-7 items-center gap-0.5 rounded-md px-1.5 text-caption tabular-nums text-secondary hover:bg-hover hover:text-ink"
-              >
-                <span>{fitToWidth && zoomPercent === 100 ? '适应宽度' : `${zoomPercent}%`}</span>
-                <ChevronDown size={11} />
-              </button>
-              {zoomMenuOpen && (
-                <div className="absolute right-0 top-9 z-30 w-36 rounded-xl border border-line bg-elevated p-1.5 shadow-lg" onMouseLeave={() => setZoomMenuOpen(false)}>
-                  <button type="button" onClick={() => { setFitToWidth(true); setZoomPercent(100); setZoomMenuOpen(false); }} className="w-full rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-hover">适应宽度</button>
-                  {[50, 75, 100, 125, 150, 200].map(z => (
-                    <button key={z} type="button" onClick={() => { setFitToWidth(false); setZoomPercent(z); setZoomMenuOpen(false); }} className="w-full rounded-lg px-2.5 py-1.5 text-left text-caption text-ink hover:bg-hover">{z}%</button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
+        <div className="flex shrink-0 items-center gap-0.5">
           {activeTab && <DownloadButton tab={activeTab} />}
-
-          <button type="button" title={isFullscreen ? '还原预览' : '全屏放大预览'} onClick={onToggleFullscreen} className="flex h-7 w-7 items-center justify-center rounded-md text-secondary hover:bg-hover hover:text-ink">
+          <button
+            type="button"
+            title={isFullscreen ? '还原预览' : '放大预览'}
+            aria-label={isFullscreen ? '还原预览' : '放大预览'}
+            onClick={onToggleFullscreen}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
+          >
             {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
-          <button type="button" title="收起预览面板" onClick={onClosePanel} aria-label="收起预览面板" className="flex h-7 w-7 items-center justify-center rounded-md text-secondary hover:bg-hover hover:text-ink">
+          <button
+            type="button"
+            title="收起预览面板"
+            onClick={onClosePanel}
+            aria-label="收起预览面板"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
+          >
             <X size={16} />
           </button>
         </div>
       </div>
 
-      {/* 内容区 */}
-      <div className="min-h-0 flex-1 overflow-hidden bg-canvas">
+      {/* 知识库文档：原版/解析/切片 轻量下划线分段 */}
+      {activeTab?.kind === 'kb-document' && (
+        <div className="flex h-9 shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
+          {([
+            { id: 'original', label: '原版' },
+            { id: 'parsed', label: '解析正文' },
+            { id: 'chunks', label: '切片' },
+          ] as const).map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => updateTabState({ kbTab: item.id })}
+              className={cn(
+                'relative h-full text-caption font-medium transition-colors',
+                tabState.kbTab === item.id ? 'text-ink' : 'text-muted hover:text-ink',
+              )}
+            >
+              {item.label}
+              {tabState.kbTab === item.id && <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand" />}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-hidden bg-[#f7f7f8]">
         {activeTab ? (
-          <PreviewTabContent key={activeTab.key} tab={activeTab} zoomPercent={zoomPercent} fitToWidth={fitToWidth} />
+          <PreviewTabContent
+            key={`${activeTab.key}-${tabState.kbTab}`}
+            tab={activeTab}
+            kbTab={activeTab.kind === 'kb-document' ? tabState.kbTab : 'original'}
+            zoomPercent={supportsZoom ? tabState.zoomPercent : 100}
+            fitToWidth={tabState.fitToWidth}
+            onZoomChange={(z) => updateTabState({ zoomPercent: z, fitToWidth: false })}
+            onFitToWidthChange={(f) => updateTabState({ fitToWidth: f, zoomPercent: 100 })}
+            pptLayoutMode={tabState.pptLayout}
+            onPptLayoutModeChange={(m) => updateTabState({ pptLayout: m })}
+            docxContinuous={tabState.docxContinuous}
+            onDocxContinuousChange={(c) => updateTabState({ docxContinuous: c })}
+          />
         ) : (
           <PreviewStartPage onOpenPreview={onOpenPreview} onPickLocal={() => fileInputRef.current?.click()} />
         )}
@@ -357,7 +390,7 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".docx,.xlsx,.xls,.pptx,.pdf,.csv,.txt,.md,.markdown,.json,.html,.htm,.png,.jpg,.jpeg,.webp"
+        accept=".docx,.xlsx,.xls,.pptx,.pdf,.csv,.tsv,.txt,.md,.markdown,.json,.html,.htm,.png,.jpg,.jpeg,.webp"
         className="hidden"
         onChange={async e => {
           const f = e.target.files?.[0];
@@ -379,6 +412,22 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
   return panelEl;
 }
 
+interface TabViewState {
+  zoomPercent: number;
+  fitToWidth: boolean;
+  kbTab: 'original' | 'parsed' | 'chunks';
+  pptLayout: 'single' | 'list' | 'grid';
+  docxContinuous: boolean;
+}
+
+const DEFAULT_TAB_VIEW_STATE: TabViewState = {
+  zoomPercent: 100,
+  fitToWidth: true,
+  kbTab: 'original',
+  pptLayout: 'single',
+  docxContinuous: false,
+};
+
 function DownloadButton({ tab }: { tab: PreviewTabItem }) {
   const handleDownload = async () => {
     try {
@@ -398,13 +447,12 @@ function DownloadButton({ tab }: { tab: PreviewTabItem }) {
       a.click();
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(url), 8000);
-      notifySuccess('已开始下载');
     } catch (e) {
       notifyError(e instanceof Error ? e.message : '下载失败', e);
     }
   };
   return (
-    <button type="button" title="下载文件" onClick={() => void handleDownload()} className="flex h-7 w-7 items-center justify-center rounded-md text-secondary hover:bg-hover hover:text-ink">
+    <button type="button" title="下载" aria-label="下载文件" onClick={() => void handleDownload()} className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
       <Download size={15} />
     </button>
   );
@@ -417,32 +465,29 @@ function PreviewStartPage({ onOpenPreview, onPickLocal }: { onOpenPreview: (inpu
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto p-5">
-      <p className="text-body font-semibold text-ink">文件预览</p>
-      <p className="mt-1 text-body-sm text-muted">支持 Word、Excel、PPT、PDF、Markdown、代码与图片预览。</p>
+    <div className="h-full overflow-y-auto bg-surface px-5 py-6">
+      <button type="button" onClick={onPickLocal} className="flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left transition-colors hover:bg-hover/50">
+        <div>
+          <p className="text-body-sm font-medium text-ink">打开本机文件</p>
+          <p className="mt-0.5 text-caption text-muted">支持 Word、Excel、PPT、PDF、Markdown 与图片</p>
+        </div>
+        <ExternalLink size={15} className="text-muted" />
+      </button>
 
-      <div className="mt-4 rounded-xl border border-line bg-surface p-4">
-        <p className="text-body-sm font-medium text-ink">打开本机文件</p>
-        <p className="mt-1 text-caption text-muted">从电脑里选一份文件，直接在右侧查看</p>
-        <button type="button" onClick={onPickLocal} className="mc-btn mc-btn-secondary mc-btn-sm mt-3">选择文件</button>
-      </div>
-
-      <p className="mt-6 text-body-sm font-semibold text-ink">最近生成 / 上传</p>
+      <p className="mt-7 text-caption font-medium text-muted">最近文件</p>
       {recent.length === 0 ? (
-        <p className="mt-3 rounded-xl bg-subtle/60 px-3 py-8 text-center text-caption text-muted">暂无最近文件。在对话中让 AI 生成文件，或到知识库点击任意资料预览。</p>
+        <p className="mt-4 py-10 text-center text-caption text-muted">在对话中生成文件，或到知识库点击资料即可预览。</p>
       ) : (
-        <div className="mt-3 grid grid-cols-2 gap-3">
+        <div className="mt-2.5 divide-y divide-line/60">
           {recent.map(item => (
             <button
               key={item.id}
               type="button"
               onClick={() => onOpenPreview({ type: 'plugin-file', artifact: item })}
-              className="group rounded-xl border border-line bg-surface p-3 text-left transition-colors hover:border-brand/35 hover:bg-hover/40"
+              className="flex w-full items-center gap-3 py-2.5 text-left transition-colors hover:bg-hover/50"
             >
-              <div className="flex h-12 items-center justify-center rounded-lg bg-subtle/60">
-                <FileTypeIcon title={item.name} mimeType={item.mimeType} size={28} />
-              </div>
-              <p className="mt-2 truncate text-caption font-medium text-ink group-hover:text-brand-fg" title={item.name}>{item.name}</p>
+              <FileTypeIcon title={item.name} mimeType={item.mimeType} size={20} />
+              <span className="min-w-0 flex-1 truncate text-body-sm text-ink">{item.name}</span>
             </button>
           ))}
         </div>
@@ -451,18 +496,27 @@ function PreviewStartPage({ onOpenPreview, onPickLocal }: { onOpenPreview: (inpu
   );
 }
 
-/** 按标签类型拉取字节并调用纯 Web 预览引擎渲染 */
-function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
+interface PreviewTabContentProps {
   tab: PreviewTabItem;
+  kbTab: 'original' | 'parsed' | 'chunks';
   zoomPercent: number;
   fitToWidth: boolean;
-}) {
+  onZoomChange: (z: number) => void;
+  onFitToWidthChange: (fit: boolean) => void;
+  pptLayoutMode: 'single' | 'list' | 'grid';
+  onPptLayoutModeChange: (m: 'single' | 'list' | 'grid') => void;
+  docxContinuous: boolean;
+  onDocxContinuousChange: (c: boolean) => void;
+}
+
+function PreviewTabContent(props: PreviewTabContentProps) {
+  const { tab, kbTab, zoomPercent, fitToWidth, onZoomChange, onFitToWidthChange, pptLayoutMode, onPptLayoutModeChange, docxContinuous, onDocxContinuousChange } = props;
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [loading, setLoading] = useState(true);
   const [fallbackText, setFallbackText] = useState<string | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
 
-  // 知识库资料的附加 Tab（原版预览 / 解析正文 / 切片管理）
-  const [kbTab, setKbTab] = useState<'original' | 'parsed' | 'chunks'>(tab.kbTab || 'original');
+  // 知识库解析正文与切片
   const [parsedContent, setParsedContent] = useState<string>('');
   const [chunks, setChunks] = useState<Array<{ id: string; chunkIndex: number; content: string; enabled: boolean }>>([]);
   const [kbSubLoading, setKbSubLoading] = useState(false);
@@ -474,15 +528,16 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
   const highlightRef = useRef<HTMLDivElement | null>(null);
 
   const [nativeMode, setNativeMode] = useState<boolean>(() => readNativeOfficeEnabled());
-  const [pptLayoutMode, setPptLayoutMode] = useState<'single' | 'list'>('single');
   const [pptPage, setPptPage] = useState(1);
-  const [, setPptTotal] = useState(0);
+  const [pptTotal, setPptTotal] = useState(0);
+  const [thumbnailsOpen, setThumbnailsOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [pdfPage, setPdfPage] = useState(1);
   const [, setPdfTotal] = useState(0);
   const [htmlMode, setHtmlMode] = useState<'preview' | 'source'>('preview');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [imageBlobUrl, setImageBlobUrl] = useState<string | null>(null);
-  const imageNaturalWidth = 640;
 
   const lowerName = tab.title.toLowerCase();
   const ext = lowerName.includes('.') ? lowerName.split('.').pop()! : '';
@@ -492,22 +547,14 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setErrorText(null);
     setFallbackText(null);
     setBuffer(null);
-    setMediaUrl(prev => { if (prev) URL.revokeObjectURL(prev); return null; });
-    setKbTab(tab.kbTab || 'original');
 
     (async () => {
       try {
-        if (tab.kind === 'text') {
-          if (!cancelled) { setBuffer(null); setLoading(false); }
-          return;
-        }
-        // 若请求的是解析正文或切片视图，跳过原件下载
-        if (tab.kind === 'kb-document' && tab.documentId && (tab.kbTab === 'parsed' || tab.kbTab === 'chunks')) {
-          if (!cancelled) setLoading(false);
-          return;
-        }
+        if (tab.kind === 'text') { if (!cancelled) setLoading(false); return; }
+        if (tab.kind === 'kb-document' && (kbTab === 'parsed' || kbTab === 'chunks')) { if (!cancelled) setLoading(false); return; }
 
         let blob: Blob;
         if (tab.kind === 'plugin-file' && tab.pluginFileId) {
@@ -519,35 +566,26 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
         }
         if (cancelled) return;
         if (isMediaAudio || isMediaVideo) {
-          setMediaUrl(URL.createObjectURL(blob));
+          const url = URL.createObjectURL(blob);
+          setMediaUrl(prev => { if (prev) URL.revokeObjectURL(prev); return url; });
           setLoading(false);
           return;
         }
         const ab = await blob.arrayBuffer();
         if (!cancelled) { setBuffer(ab); setLoading(false); }
       } catch (e) {
-        // 纯文本或 URL 抓取的资料若无独立二进制原件，自动降级读取解析正文
         if (tab.kind === 'kb-document' && tab.documentId) {
           try {
             const res = await api.readDocument(tab.documentId);
-            if (!cancelled && res.content) {
-              setFallbackText(res.content);
-              setLoading(false);
-              return;
-            }
+            if (!cancelled && res.content) { setFallbackText(res.content); setLoading(false); return; }
           } catch { /* ignore */ }
         }
-        if (!cancelled) { setLoading(false); setErrorText(e instanceof Error ? e.message : '读取文件内容失败'); }
+        if (!cancelled) { setLoading(false); setErrorText(e instanceof Error ? e.message : '读取文件失败'); }
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [tab.key, tab.pluginFileId, tab.documentId, tab.kind]);
-
-  const [errorText, setErrorText] = useState<string | null>(null);
-  useEffect(() => { setErrorText(null); }, [tab.key]);
+    return () => { cancelled = true; };
+  }, [tab.key, tab.pluginFileId, tab.documentId, tab.kind, kbTab]);
 
   useEffect(() => {
     return () => { if (mediaUrl) URL.revokeObjectURL(mediaUrl); };
@@ -556,21 +594,21 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
   useEffect(() => {
     if (!buffer || !(tab.mimeType.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(tab.title))) {
       setImageBlobUrl(prev => { if (prev) URL.revokeObjectURL(prev); return null; });
-      return;
+      return undefined;
     }
     const url = URL.createObjectURL(new Blob([buffer], { type: tab.mimeType || 'image/png' }));
     setImageBlobUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [buffer, tab.mimeType, tab.title]);
 
-  const refreshChunks = async () => {
+  const refreshChunks = useCallback(async () => {
     if (!tab.documentId) return;
     const list = await api.listDocumentChunks(tab.documentId);
     setChunks(list.map(c => ({ id: c.id, chunkIndex: c.chunkIndex, content: c.content, enabled: c.enabled !== false })));
-  };
+  }, [tab.documentId]);
 
   useEffect(() => {
-    if (tab.kind !== 'kb-document' || !tab.documentId || kbTab === 'original') return;
+    if (tab.kind !== 'kb-document' || !tab.documentId || kbTab === 'original') return undefined;
     let cancelled = false;
     setKbSubLoading(true);
     (async () => {
@@ -586,9 +624,8 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
       }
     })();
     return () => { cancelled = true; };
-  }, [tab.kind, tab.documentId, kbTab]);
+  }, [tab.kind, tab.documentId, kbTab, refreshChunks]);
 
-  // 切片列表自动滚动到引用定位的切片
   useEffect(() => {
     if (kbTab === 'chunks' && highlightRef.current) {
       requestAnimationFrame(() => highlightRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
@@ -611,7 +648,7 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
       await api.updateDocumentChunk(tab.documentId, chunkId, { content: chunkEditDraft });
       await refreshChunks();
       setEditingChunkId(null);
-      notifySuccess('切片已更新并重建索引');
+      notifySuccess('切片已更新');
     } catch (e) { notifyError(e instanceof Error ? e.message : '保存切片失败', e); }
   };
 
@@ -633,145 +670,133 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
     return new TextDecoder().decode(buffer);
   }, [tab.kind, tab.text, fallbackText, buffer]);
 
-  const kbSwitcher = tab.kind === 'kb-document' && (
-    <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line bg-surface px-3">
-      {([
-        { id: 'original', label: '原版预览' },
-        { id: 'parsed', label: '解析正文' },
-        { id: 'chunks', label: '切片管理' },
-      ] as const).map(item => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={() => setKbTab(item.id)}
-          className={cn('rounded-md px-2.5 py-1 text-caption font-medium transition-colors', kbTab === item.id ? 'bg-brand-soft text-brand-fg' : 'text-muted hover:bg-hover')}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>
-  );
-
+  // 知识库「解析正文 / 切片」视图（细分割、留白充足）
   if (tab.kind === 'kb-document' && kbTab !== 'original') {
+    if (kbSubLoading) return <EngineFallback />;
+    if (kbTab === 'parsed') {
+      return (
+        <div className="h-full overflow-auto bg-white px-7 py-6">
+          <MarkdownRenderer content={parsedContent || '（暂无解析正文）'} citations={[]} isStreaming={false} onCitationClick={() => {}} />
+        </div>
+      );
+    }
     return (
-      <div className="flex h-full flex-col bg-canvas">
-        {kbSwitcher}
-        {kbSubLoading ? (
-          <div className="flex flex-1 items-center justify-center"><Loader2 size={20} className="animate-spin text-brand" /></div>
-        ) : kbTab === 'parsed' ? (
-          <div className="flex-1 overflow-auto p-5"><MarkdownRenderer content={parsedContent || '（暂无解析正文）'} citations={[]} isStreaming={false} onCitationClick={() => {}} /></div>
-        ) : (
-          <div className="flex-1 space-y-3 overflow-auto p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-caption text-muted">共 {chunks.length} 段切片（修改后会自动更新索引）</span>
-              {canWriteTab ? <button type="button" onClick={() => setQaOpen(v => !v)} className="mc-btn mc-btn-secondary mc-btn-sm">{qaOpen ? '取消' : '新增问答切片'}</button> : <span className="text-caption text-muted">只读模式</span>}
-            </div>
-            {canWriteTab && qaOpen && (
-              <div className="space-y-2 rounded-xl border border-line bg-surface p-3">
-                <input value={qaQuestion} onChange={e => setQaQuestion(e.target.value)} placeholder="问题（如：保修期多久？）" className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 text-body-sm text-ink outline-none" />
-                <textarea value={qaAnswer} onChange={e => setQaAnswer(e.target.value)} placeholder="标准答案" rows={3} className="w-full rounded-lg border border-line bg-canvas p-2 text-body-sm text-ink outline-none" />
-                <div className="flex justify-end"><button type="button" onClick={() => void saveQaChunk()} className="mc-btn mc-btn-primary mc-btn-sm">保存问答切片</button></div>
-              </div>
-            )}
-            {chunks.map(c => {
-              const isHi = tab.highlightChunkIndex === c.chunkIndex;
-              return (
-                <div
-                  key={c.id}
-                  ref={isHi ? highlightRef : undefined}
-                  className={cn('rounded-xl border p-3 text-body-sm leading-relaxed transition-all', isHi ? 'border-brand bg-brand-soft/25 ring-2 ring-brand/25' : 'border-line bg-surface')}
-                >
-                  <div className="mb-1.5 flex items-center justify-between text-caption text-muted">
-                    <span className="font-medium text-ink">切片 #{c.chunkIndex + 1}{isHi ? ' · 引用出处' : ''}</span>
-                    <div className="flex items-center gap-2">
-                      <button type="button" disabled={!canWriteTab} onClick={() => void toggleChunk(c.id, c.enabled)} className={cn('rounded px-2 py-0.5', c.enabled ? 'bg-success-soft text-success' : 'bg-amber-500/15 text-amber-600', !canWriteTab && 'cursor-default opacity-80')}>{c.enabled ? '启用中' : '已停用'}</button>
-                      {canWriteTab && <button type="button" onClick={() => { setEditingChunkId(editingChunkId === c.id ? null : c.id); setChunkEditDraft(c.content); }} className="text-brand-fg hover:underline">编辑</button>}
-                    </div>
-                  </div>
-                  {editingChunkId === c.id ? (
-                    <div className="space-y-2">
-                      <textarea value={chunkEditDraft} onChange={e => setChunkEditDraft(e.target.value)} rows={5} className="w-full rounded-lg border border-line bg-canvas p-2 text-body-sm text-ink outline-none" />
-                      <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditingChunkId(null)} className="text-caption text-muted">取消</button><button type="button" onClick={() => void saveChunkEdit(c.id)} className="mc-btn mc-btn-primary mc-btn-sm">保存</button></div>
-                    </div>
-                  ) : (
-                    <p className="whitespace-pre-wrap text-secondary">{c.content}</p>
-                  )}
-                </div>
-              );
-            })}
+      <div className="h-full space-y-3 overflow-auto bg-[#f7f7f8] p-4">
+        <div className="flex items-center justify-between text-caption text-muted">
+          <span>共 {chunks.length} 段</span>
+          {canWriteTab ? (
+            <button type="button" onClick={() => setQaOpen(v => !v)} className="rounded-md px-2 py-1 text-caption text-brand-fg hover:bg-brand-soft">{qaOpen ? '取消' : '+ 问答切片'}</button>
+          ) : null}
+        </div>
+        {canWriteTab && qaOpen && (
+          <div className="space-y-2 rounded-xl border border-line bg-surface p-3">
+            <input value={qaQuestion} onChange={e => setQaQuestion(e.target.value)} placeholder="问题" className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 text-body-sm text-ink outline-none" />
+            <textarea value={qaAnswer} onChange={e => setQaAnswer(e.target.value)} placeholder="答案" rows={3} className="w-full rounded-lg border border-line bg-canvas p-2 text-body-sm text-ink outline-none" />
+            <div className="flex justify-end"><button type="button" onClick={() => void saveQaChunk()} className="mc-btn mc-btn-primary mc-btn-sm">保存</button></div>
           </div>
         )}
+        {chunks.map(c => {
+          const isHi = tab.highlightChunkIndex === c.chunkIndex;
+          return (
+            <div
+              key={c.id}
+              ref={isHi ? highlightRef : undefined}
+              className={cn('rounded-xl border p-3 text-body-sm leading-relaxed', isHi ? 'border-brand bg-brand-soft/20 ring-1 ring-brand/30' : 'border-line bg-surface')}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-caption text-muted">
+                <span className="font-medium text-secondary">#{c.chunkIndex + 1}</span>
+                <div className="flex items-center gap-2">
+                  <button type="button" disabled={!canWriteTab} onClick={() => void toggleChunk(c.id, c.enabled)} className={cn('rounded px-1.5 py-0.5', c.enabled ? 'text-success' : 'text-amber-600', !canWriteTab && 'opacity-60')}>{c.enabled ? '启用' : '停用'}</button>
+                  {canWriteTab && <button type="button" onClick={() => { setEditingChunkId(editingChunkId === c.id ? null : c.id); setChunkEditDraft(c.content); }} className="text-brand-fg hover:underline">编辑</button>}
+                </div>
+              </div>
+              {editingChunkId === c.id ? (
+                <div className="space-y-2">
+                  <textarea value={chunkEditDraft} onChange={e => setChunkEditDraft(e.target.value)} rows={5} className="w-full rounded-lg border border-line bg-canvas p-2 text-body-sm text-ink outline-none" />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingChunkId(null)} className="text-caption text-muted">取消</button>
+                    <button type="button" onClick={() => void saveChunkEdit(c.id)} className="mc-btn mc-btn-primary mc-btn-sm">保存</button>
+                  </div>
+                </div>
+              ) : (
+                <p className="whitespace-pre-wrap text-secondary">{c.content}</p>
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   }
 
-  const renderEngine = () => {
-    if (loading) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-2.5 bg-[#f6f7fa] text-muted">
-          <Loader2 size={24} className="animate-spin text-brand" />
-          <p className="text-body-sm">正在加载文件…</p>
-        </div>
-      );
-    }
-    if (errorText) return <div className="flex h-full items-center justify-center p-8 text-center text-body-sm text-danger">{errorText}</div>;
+  if (loading) return <EngineFallback />;
+  if (errorText) return <div className="flex h-full items-center justify-center p-8 text-center text-body-sm text-danger">{errorText}</div>;
 
-    if (isMediaAudio && mediaUrl) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-6 bg-canvas p-8">
-          <FileTypeIcon title={tab.title} mimeType={tab.mimeType} size={64} />
-          <p className="max-w-full truncate text-body font-medium text-ink">{tab.title}</p>
-          <audio src={mediaUrl} controls className="w-full max-w-sm" />
-        </div>
-      );
-    }
-    if (isMediaVideo && mediaUrl) {
-      return <div className="flex h-full items-center justify-center bg-black p-3"><video src={mediaUrl} controls className="max-h-full max-w-full rounded-lg" /></div>;
-    }
+  if (isMediaAudio && mediaUrl) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-6 bg-surface p-8">
+        <FileTypeIcon title={tab.title} mimeType={tab.mimeType} size={64} />
+        <p className="max-w-full truncate text-body font-medium text-ink">{tab.title}</p>
+        <audio src={mediaUrl} controls className="w-full max-w-sm" />
+      </div>
+    );
+  }
+  if (isMediaVideo && mediaUrl) {
+    return <div className="flex h-full items-center justify-center bg-black p-3"><video src={mediaUrl} controls className="max-h-full max-w-full" /></div>;
+  }
 
-    if (tab.kind === 'text' || ['txt', 'json', 'py', 'ts', 'tsx', 'js', 'css', 'xml', 'yaml', 'yml'].includes(ext)) {
-      return (
-        <div className="h-full overflow-auto bg-white p-5">
-          <pre className="font-mono text-[12.5px] leading-relaxed text-zinc-800">{textContent}</pre>
-        </div>
-      );
-    }
-    if (fallbackText !== null || ext === 'md' || ext === 'markdown') {
-      return (
-        <div className="h-full overflow-auto bg-white px-6 py-6">
+  if (fallbackText !== null || tab.kind === 'text' || ['md', 'markdown'].includes(ext)) {
+    return (
+      <div className="h-full overflow-auto bg-white px-8 py-7">
+        {fallbackText !== null || ext === 'md' || ext === 'markdown' ? (
           <MarkdownRenderer content={textContent} citations={[]} isStreaming={false} onCitationClick={() => {}} />
+        ) : (
+          <pre className="font-mono text-[12.5px] leading-relaxed text-zinc-800">{textContent}</pre>
+        )}
+      </div>
+    );
+  }
+  if (['txt', 'json', 'py', 'ts', 'tsx', 'js', 'css', 'xml', 'yaml', 'yml'].includes(ext)) {
+    return <div className="h-full overflow-auto bg-white p-6"><pre className="font-mono text-[12.5px] leading-relaxed text-zinc-800">{textContent}</pre></div>;
+  }
+  if (ext === 'html' || ext === 'htm') {
+    return (
+      <div className="flex h-full flex-col bg-white">
+        <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line px-3 text-caption">
+          <button type="button" onClick={() => setHtmlMode('preview')} className={cn('rounded px-2 py-1', htmlMode === 'preview' ? 'bg-brand-soft text-brand-fg' : 'text-muted')}>预览</button>
+          <button type="button" onClick={() => setHtmlMode('source')} className={cn('rounded px-2 py-1', htmlMode === 'source' ? 'bg-brand-soft text-brand-fg' : 'text-muted')}>源码</button>
         </div>
-      );
-    }
-    if (ext === 'html' || ext === 'htm') {
-      return (
-        <div className="flex h-full flex-col bg-white">
-          <div className="flex h-9 shrink-0 items-center gap-2 border-b border-zinc-200 px-3 text-caption">
-            <button type="button" onClick={() => setHtmlMode('preview')} className={cn('rounded px-2 py-1', htmlMode === 'preview' ? 'bg-brand-soft text-brand-fg' : 'text-zinc-500')}>网页预览</button>
-            <button type="button" onClick={() => setHtmlMode('source')} className={cn('rounded px-2 py-1', htmlMode === 'source' ? 'bg-brand-soft text-brand-fg' : 'text-zinc-500')}>HTML 源码</button>
-          </div>
-          {htmlMode === 'preview' ? (
-            <iframe title={tab.title} srcDoc={textContent} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
-          ) : (
-            <pre className="flex-1 overflow-auto p-4 font-mono text-[12px] text-zinc-800">{textContent}</pre>
-          )}
-        </div>
-      );
-    }
-    if ((tab.mimeType.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'].includes(ext)) && buffer) {
-      return (
-        <div className="flex h-full items-center justify-center overflow-auto bg-[#eceef2] p-4">
-          <img src={imageBlobUrl || undefined} alt={tab.title} style={fitToWidth ? { maxWidth: '100%', maxHeight: '100%' } : { width: `${(imageNaturalWidth * zoomPercent) / 100 || undefined}px`, maxWidth: 'none' }} className="rounded-md object-contain shadow-lg" />
-        </div>
-      );
-    }
-    if (!buffer) return <div className="flex h-full items-center justify-center text-body-sm text-muted">无法读取文件内容</div>;
+        {htmlMode === 'preview' ? (
+          <iframe title={tab.title} srcDoc={textContent} sandbox="allow-scripts" className="min-h-0 flex-1 border-0 bg-white" />
+        ) : (
+          <pre className="flex-1 overflow-auto p-4 font-mono text-[12px] text-zinc-800">{textContent}</pre>
+        )}
+      </div>
+    );
+  }
+  if ((tab.mimeType.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'].includes(ext)) && buffer) {
+    return (
+      <div className="flex h-full items-center justify-center overflow-auto bg-[#eceef2] p-5">
+        <img src={imageBlobUrl || undefined} alt={tab.title} className="max-h-full max-w-full rounded-sm object-contain shadow-[0_4px_16px_rgba(0,0,0,0.08)]" />
+      </div>
+    );
+  }
 
-    if ((ext === 'pptx' || ext === 'docx' || ext === 'xlsx') && nativeMode && tab.kind === 'plugin-file' && tab.pluginFileId) {
-      return <NativeEnhancedView fileId={tab.pluginFileId} onUnsupported={() => setNativeMode(false)} />;
-    }
-    if (ext === 'pptx') {
-      return (
+  if (!buffer) return <div className="flex h-full items-center justify-center bg-surface text-body-sm text-muted">无法读取文件内容</div>;
+
+  const isDark = document.documentElement.classList.contains('dark');
+
+  if ((ext === 'pptx' || ext === 'docx' || ext === 'xlsx') && nativeMode && tab.kind === 'plugin-file' && tab.pluginFileId) {
+    return (
+      <Suspense fallback={<EngineFallback />}>
+        <NativeEnhancedView fileId={tab.pluginFileId} onUnsupported={() => setNativeMode(false)} />
+      </Suspense>
+    );
+  }
+
+  if (ext === 'pptx') {
+    return (
+      <div className="relative h-full">
+        <Suspense fallback={<EngineFallback />}>
         <PptxWebPreview
           data={buffer}
           page={pptPage}
@@ -780,37 +805,116 @@ function PreviewTabContent({ tab, zoomPercent, fitToWidth }: {
           zoomPercent={zoomPercent}
           fitToWidth={fitToWidth}
           layoutMode={pptLayoutMode}
-          onLayoutModeChange={setPptLayoutMode}
+          onLayoutModeChange={onPptLayoutModeChange}
+          thumbnailsOpen={thumbnailsOpen}
         />
-      );
-    }
-    if (ext === 'docx') {
-      return <DocxWebPreview data={buffer} zoomPercent={zoomPercent} fitToWidth={fitToWidth} />;
-    }
-    if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
-      return <ExcelWebPreview data={buffer} />;
-    }
-    if (ext === 'pdf') {
-      return (
+        </Suspense>
+        {/* 底部轻量翻页与视图胶囊 */}
+        <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex shrink-0 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface/95 px-2 py-1 text-caption text-secondary shadow-md backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setThumbnailsOpen(v => !v)}
+            title="缩略图"
+            className={cn('whitespace-nowrap rounded-full px-2 py-1', thumbnailsOpen ? 'bg-brand-soft text-brand-fg' : 'hover:bg-hover')}
+          >
+            缩略图
+          </button>
+          <button
+            type="button"
+            onClick={() => onPptLayoutModeChange(pptLayoutMode === 'grid' ? 'single' : 'grid')}
+            title="网格总览"
+            className={cn('flex h-6 w-6 items-center justify-center rounded-full', pptLayoutMode === 'grid' ? 'bg-brand-soft text-brand-fg' : 'hover:bg-hover')}
+          >
+            <Grid2X2 size={13} />
+          </button>
+          <span className="h-3.5 w-px bg-line" />
+          <button type="button" disabled={pptPage <= 1} onClick={() => setPptPage(p => Math.max(1, p - 1))} className="rounded-full px-2 py-0.5 hover:bg-hover disabled:opacity-30">上一页</button>
+          <span className="tabular-nums">{pptPage}/{pptTotal || '…'}</span>
+          <button type="button" disabled={pptPage >= pptTotal} onClick={() => setPptPage(p => Math.min(pptTotal, p + 1))} className="rounded-full px-2 py-0.5 hover:bg-hover disabled:opacity-30">下一页</button>
+          <span className="h-3.5 w-px bg-line" />
+          <button type="button" onClick={() => onFitToWidthChange(true)} className="rounded-full px-2 py-0.5 hover:bg-hover">适宽</button>
+          <button type="button" onClick={() => onZoomChange(Math.max(25, zoomPercent - 25))} className="rounded-full px-1.5 py-0.5 hover:bg-hover">−</button>
+          <span className="min-w-[32px] text-center tabular-nums">{fitToWidth && zoomPercent === 100 ? '适宽' : `${zoomPercent}%`}</span>
+          <button type="button" onClick={() => onZoomChange(Math.min(300, zoomPercent + 25))} className="rounded-full px-1.5 py-0.5 hover:bg-hover">+</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (ext === 'docx') {
+    return (
+      <div className="relative h-full">
+        <Suspense fallback={<EngineFallback />}>
+          <DocxWebPreview
+            data={buffer}
+            fileName={tab.title}
+            zoomPercent={zoomPercent}
+            fitToWidth={fitToWidth}
+            continuous={docxContinuous}
+            outlineOpen={outlineOpen}
+          />
+        </Suspense>
+        <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex shrink-0 -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface/95 px-2 py-1 text-caption text-secondary shadow-md backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setOutlineOpen(v => !v)}
+            className={cn('whitespace-nowrap rounded-full px-2 py-0.5 transition-colors hover:bg-hover', outlineOpen && 'bg-brand-soft text-brand-fg')}
+          >
+            目录
+          </button>
+          <button
+            type="button"
+            onClick={() => onDocxContinuousChange(!docxContinuous)}
+            className="rounded-full px-2 py-0.5 transition-colors hover:bg-hover"
+          >
+            {docxContinuous ? '连续' : '分页'}
+          </button>
+          <span className="h-3.5 w-px bg-line" />
+          <button type="button" onClick={() => onFitToWidthChange(true)} className="rounded-full px-2 py-0.5 hover:bg-hover">适宽</button>
+          <button type="button" onClick={() => onZoomChange(Math.max(25, zoomPercent - 25))} className="rounded-full px-2 py-0.5 hover:bg-hover">−</button>
+          <span className="min-w-[32px] text-center tabular-nums">{fitToWidth && zoomPercent === 100 ? '适宽' : `${zoomPercent}%`}</span>
+          <button type="button" onClick={() => onZoomChange(Math.min(300, zoomPercent + 25))} className="rounded-full px-2 py-0.5 hover:bg-hover">+</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
+    return (
+      <Suspense fallback={<EngineFallback />}>
+        <ExcelWebPreview
+          data={buffer}
+          fileName={tab.title}
+          isDark={isDark}
+          onOpenExternalUrl={(url) => { void openExternalUrl(url); }}
+        />
+      </Suspense>
+    );
+  }
+
+  if (ext === 'pdf') {
+    return (
+      <Suspense fallback={<EngineFallback />}>
         <PdfWebPreview
           data={new Uint8Array(buffer)}
+          fileName={tab.title}
           page={pdfPage}
           onPageChange={setPdfPage}
           onTotalPages={setPdfTotal}
           zoomPercent={zoomPercent}
+          onZoomChange={onZoomChange}
           fitToWidth={fitToWidth}
+          onFitToWidthChange={onFitToWidthChange}
+          thumbnailsOpen={thumbnailsOpen}
+          onThumbnailsOpenChange={setThumbnailsOpen}
+          searchOpen={searchOpen}
+          onSearchOpenChange={setSearchOpen}
         />
-      );
-    }
-    return <div className="flex h-full items-center justify-center p-6 text-center text-body-sm text-muted">暂不支持预览此格式（.{ext}），可点击右上角下载按钮下载到本机查看。</div>;
-  };
+      </Suspense>
+    );
+  }
 
-  return (
-    <div className="flex h-full flex-col">
-      {tab.kind === 'kb-document' && kbSwitcher}
-      <div className="min-h-0 flex-1"><Suspense fallback={<EngineFallback />}>{renderEngine()}</Suspense></div>
-    </div>
-  );
+  return <div className="flex h-full items-center justify-center bg-surface p-6 text-center text-body-sm text-muted">暂不支持预览此格式（.{ext}），可点击右上角下载查看。</div>;
 }
 
 export function GlobalPreviewDock() {

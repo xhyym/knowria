@@ -40,6 +40,9 @@ const DEDUPE_WINDOW_MS = 15_000;
 const BENIGN_MESSAGE_PATTERNS = [
   /ResizeObserver loop completed with undelivered notifications/iu,
   /ResizeObserver loop limit exceeded/iu,
+  /Transport destroyed/iu,
+  /RenderingCancelledException/iu,
+  /Worker was terminated/iu,
 ];
 
 let entries: FrontendErrorEntry[] = [];
@@ -320,6 +323,8 @@ export function installGlobalErrorCapture(): void {
 
   window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
     if (isAbortLikeError(event.reason) || isErrorReported(event.reason)) return;
+    if (event.reason instanceof Error && isBenignMessage(event.reason.message)) return;
+    if (typeof event.reason === 'string' && isBenignMessage(event.reason)) return;
     markErrorAsReported(event.reason);
     const parsed = serializeUnknownReason(event.reason);
     const statusCode =

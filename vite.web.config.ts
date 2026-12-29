@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: 'src/renderer',
   plugins: [react(), tailwindcss()],
+  worker: { format: 'es' },
   server: {
     host: '127.0.0.1',
     port: 5188,

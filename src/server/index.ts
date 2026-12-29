@@ -129,6 +129,7 @@ const STATIC_CONTENT_TYPES: Record<string, string> = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.cjs': 'text/javascript; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.bcmap': 'application/octet-stream',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',

@@ -1,126 +1,186 @@
-import { useEffect, useRef, useState } from 'react';
-import { FileText, Loader2, ScrollText } from 'lucide-react';
-import { renderAsync } from 'docx-preview';
-import { cn } from '../../lib/cn';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import { ReactDocxViewer, useDocxModel, resolveDocumentLayout, setWasmSource } from '@extend-ai/react-docx';
+import docxWasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url';
+import { SelectionQuoteButton } from './SelectionQuoteButton';
+
+setWasmSource(docxWasmUrl);
 
 interface DocxWebPreviewProps {
   data: ArrayBuffer;
-  zoomPercent: number; // 100 = 适应宽度
+  fileName?: string;
+  /** 外部缩放：100 = 适应宽度 */
+  zoomPercent: number;
   fitToWidth: boolean;
+  continuous: boolean;
+  outlineOpen: boolean;
 }
 
-export function DocxWebPreview({ data, zoomPercent, fitToWidth }: DocxWebPreviewProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const styleRef = useRef<HTMLDivElement | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [continuous, setContinuous] = useState(false);
+interface OutlineItem {
+  text: string;
+  level: number;
+  page: number;
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
+export function DocxWebPreview({
+  data,
+  fileName = '文档',
+  zoomPercent,
+  fitToWidth,
+  continuous,
+  outlineOpen,
+}: DocxWebPreviewProps) {
+  const { model, isLoading, error } = useDocxModel(data);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const docContentRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState(700);
+  const [outline, setOutline] = useState<OutlineItem[]>([]);
 
-    (async () => {
-      try {
-        const el = containerRef.current;
-        const styleEl = styleRef.current;
-        if (!el || !styleEl) return;
-        el.innerHTML = '';
-        styleEl.innerHTML = '';
-        await renderAsync(data.slice(0), el, styleEl, {
-          inWrapper: true,
-          breakPages: !continuous,
-          ignoreLastRenderedPageBreak: true,
-          renderHeaders: true,
-          renderFooters: true,
-          renderFootnotes: true,
-          renderEndnotes: true,
-          useBase64URL: true,
-          className: 'knowria-docx',
-        });
-        if (!cancelled) setLoading(false);
-      } catch (err) {
-        if (!cancelled) {
-          setLoading(false);
-          setError(err instanceof Error ? err.message : 'Word 渲染失败');
-        }
-      }
-    })();
-
-    return () => { cancelled = true; };
-  }, [data, continuous]);
-
-  // 缩放与自适应宽度：用 CSS zoom（原生支持盒模型尺寸同步缩放，无 transform 错位/溢出）
-  useEffect(() => {
-    const root = containerRef.current;
-    if (!root || loading) return undefined;
-    const applyScale = () => {
-      const pages = Array.from(root.querySelectorAll<HTMLElement>('section.knowria-docx'));
-      if (pages.length === 0) return;
-      const firstWidth = pages[0]!.offsetWidth || 794;
-      const avail = Math.max(260, (root.clientWidth || 700) - 40);
-      const scale = fitToWidth
-        ? Math.max(0.35, Math.min(2.5, (avail / firstWidth) * (zoomPercent / 100)))
-        : Math.max(0.35, Math.min(2.5, zoomPercent / 100));
-
-      const docRoot = root.querySelector<HTMLElement>('.docx') || root;
-      if (continuous) {
-        (docRoot as HTMLElement).style.zoom = String(scale);
-        pages.forEach(p => {
-          p.style.margin = '0 auto';
-          p.style.boxShadow = 'none';
-          p.style.borderRadius = '0';
-        });
-      } else {
-        pages.forEach(p => {
-          p.style.zoom = String(scale);
-          p.style.margin = '0 auto 24px';
-        });
-        (root.querySelector<HTMLElement>('.docx') || root).style.zoom = '';
-      }
+  const pageDims = useMemo(() => {
+    if (!model) return { width: 794, height: 1123 };
+    const dims = resolveDocumentLayout(model);
+    return {
+      width: Math.round(dims.pageWidthPx || 794),
+      height: Math.round(dims.pageHeightPx || 1123),
     };
-    applyScale();
-    window.addEventListener('resize', applyScale);
-    return () => window.removeEventListener('resize', applyScale);
-  }, [loading, zoomPercent, fitToWidth, continuous]);
+  }, [model]);
+
+  // 从模型提取大纲标题（层级 + 文本 + 页码索引）
+  useEffect(() => {
+    if (!model) { setOutline([]); return; }
+    const items: OutlineItem[] = [];
+    let currentPage = 1;
+    const nodes = model.nodes || [];
+    let accumulatedPx = 0;
+    for (const node of nodes) {
+      if (node.type === 'paragraph') {
+        const p = node as unknown as { style?: { headingLevel?: number } };
+        const level = p.style?.headingLevel;
+        const text = extractNodeText(node as unknown as Record<string, unknown>).trim();
+        if (level && level >= 1 && level <= 4 && text) {
+          items.push({ text, level, page: currentPage });
+        }
+        accumulatedPx += level ? 48 : 30;
+        currentPage = Math.max(1, Math.floor(accumulatedPx / Math.max(600, pageDims.height - 144)) + 1);
+      } else {
+        accumulatedPx += 40;
+      }
+    }
+    setOutline(items);
+  }, [model, pageDims.height]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(() => setContainerWidth(el.clientWidth));
+    ro.observe(el);
+    setContainerWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [isLoading]);
+
+  // 适应宽度默认只缩不放（ZCode fitToWidth 语义），用户手动放大时再乘比例
+  const baseAvail = Math.max(240, containerWidth - (outlineOpen ? 196 : 0) - 40);
+  const fitScale = Math.min(1, baseAvail / Math.max(320, pageDims.width));
+  const scale = fitToWidth
+    ? Math.max(0.3, Math.min(3, fitScale * (zoomPercent / 100)))
+    : Math.max(0.3, Math.min(3, zoomPercent / 100));
+
+  const jumpToPage = (pageNumber: number) => {
+    const root = docContentRef.current;
+    if (!root) return;
+    const sec = root.querySelector<HTMLElement>(`section[data-page="${Math.max(1, pageNumber)}"]`) || root.querySelector<HTMLElement>('section[data-page]');
+    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 bg-[#f3f4f6] text-body-sm text-muted">
+        <Loader2 size={18} className="animate-spin text-brand-fg" />
+      </div>
+    );
+  }
+  if (error || !model) {
+    return <div className="flex h-full items-center justify-center p-6 text-center text-body-sm text-danger">{error?.message || '无法解析此 Word 文档'}</div>;
+  }
 
   return (
-    <div className="flex h-full flex-col bg-[#eceef2]">
-      <div className="flex h-9 shrink-0 items-center items-center border-b border-zinc-200 bg-white px-3">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setContinuous(false)}
-            className={cn('flex h-6.5 items-center gap-1 rounded-md px-2 text-[11px] font-medium', !continuous ? 'bg-brand-soft text-brand-fg' : 'text-zinc-500 hover:bg-hover')}
+    <div className="flex h-full flex-col bg-[#f3f4f6]">
+      <div className="flex min-h-0 flex-1">
+        {outlineOpen && (
+          <div className="w-[196px] shrink-0 overflow-y-auto border-r border-line bg-surface px-2.5 py-3">
+            <p className="px-2 pb-2 text-caption font-medium text-muted">目录</p>
+            {outline.length === 0 ? (
+              <p className="px-2 py-4 text-caption leading-relaxed text-muted">此文档未使用标题样式，无自动目录。</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {outline.map((item, idx) => (
+                  <li key={`${idx}-${item.text.slice(0, 10)}`}>
+                    <button
+                      type="button"
+                      onClick={() => jumpToPage(item.page)}
+                      title={item.text}
+                      style={{ paddingLeft: `${8 + (item.level - 1) * 10}px` }}
+                      className="w-full truncate rounded-md py-1.5 pr-2 text-left text-caption text-secondary transition-colors hover:bg-hover hover:text-ink"
+                    >
+                      {item.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <div ref={scrollRef} className="min-w-0 flex-1 overflow-auto px-4 py-5">
+          <div
+            ref={docContentRef}
+            className="mx-auto knowria-wasm-docx"
+            style={{ width: `${pageDims.width * scale}px` }}
           >
-            <FileText size={12} /> 原稿分页
-          </button>
-          <button
-            type="button"
-            onClick={() => setContinuous(true)}
-            className={cn('flex h-6.5 items-center gap-1 rounded-md px-2 text-[11px] font-medium', continuous ? 'bg-brand-soft text-brand-fg' : 'text-zinc-500 hover:bg-hover')}
-          >
-            <ScrollText size={12} /> 连续阅读
-          </button>
+            <div style={{ width: `${pageDims.width}px`, zoom: scale, margin: '0 auto' }}>
+              <ReactDocxViewer
+                model={model}
+                layoutOptions={continuous ? { pageWidth: pageDims.width, pageHeight: Math.max(4000, model.nodes.length * 45 + pageDims.height) } : { pageWidth: pageDims.width, pageHeight: pageDims.height }}
+              />
+            </div>
+          </div>
+          <style>{`
+            .knowria-wasm-docx [data-testid="react-docx-viewer"] { gap: 20px !important; padding: 0 !important; background: transparent !important; }
+            .knowria-wasm-docx section[data-page] {
+              box-shadow: 0 1px 3px rgba(15,23,42,0.08), 0 8px 24px -12px rgba(15,23,42,0.14) !important;
+              border: 1px solid rgba(15,23,42,0.06) !important;
+              border-radius: 2px !important;
+              background: #ffffff !important;
+            }
+          `}</style>
         </div>
       </div>
 
-      <div className="relative flex-1 overflow-auto">
-        {loading && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-white/60 text-body-sm text-muted">
-            <Loader2 size={20} className="animate-spin text-brand" />
-            <span>正在加载…</span>
-          </div>
-        )}
-        <style>{`
-          .knowria-docx-wrap section.knowria-docx { background: #fff !important; box-shadow: 0 2px 6px rgba(15,23,42,0.06), 0 12px 28px -12px rgba(15,23,42,0.14) !important; }
-          .knowria-docx-wrap, .knowria-docx-wrap .knowria-docx-wrapper { padding: 20px 0 !important; background: #eceef2 !important; }
-        `}</style>
-        <div ref={styleRef} />
-        <div ref={containerRef} className="knowria-docx-wrap" />
-      </div>
-      {error && <div className="p-4 text-center text-body-sm text-danger">{error}</div>}
+      <SelectionQuoteButton
+        containerRef={docContentRef}
+        fileName={fileName}
+        getLocationHint={(node) => {
+          let el = node instanceof HTMLElement ? node : node?.parentElement;
+          while (el) {
+            if (el.tagName === 'SECTION' && el.getAttribute('data-page')) {
+              return `第 ${el.getAttribute('data-page')} 页`;
+            }
+            el = el.parentElement;
+          }
+          return undefined;
+        }}
+      />
     </div>
   );
+}
+
+function extractNodeText(node: Record<string, unknown>): string {
+  if (typeof node.text === 'string') return node.text;
+  if (Array.isArray(node.runs)) {
+    return (node.runs as Array<Record<string, unknown>>).map(r => (typeof r.text === 'string' ? r.text : '')).join('');
+  }
+  if (Array.isArray(node.children)) {
+    return (node.children as Array<Record<string, unknown>>).map(c => extractNodeText(c)).join('');
+  }
+  return '';
 }

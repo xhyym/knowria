@@ -33,7 +33,8 @@ function normalizeBullets(items?: Array<string | { text: string; level?: number 
 
 export async function generatePptxBuffer(title: string, slides: PptxSlideSpec[], themeInput?: string): Promise<Uint8Array> {
   const pptx = new PptxGenJS();
-  pptx.layout = 'LAYOUT_16x9';
+  // 本文件所有 x/y/w/h 坐标均按 13.333×7.5 英寸排版（pptxgenjs 的 16:9 宽屏标准是 LAYOUT_WIDE，LAYOUT_16x9 只有 10×5.625 会裁掉右下内容）
+  pptx.layout = 'LAYOUT_WIDE';
   pptx.title = title;
   pptx.author = 'Knowria';
   pptx.company = 'Knowria';
@@ -53,14 +54,14 @@ export async function generatePptxBuffer(title: string, slides: PptxSlideSpec[],
       slide.background = { color: theme.primary };
       slide.addShape(pptx.ShapeType.rect, { x: 0, y: 6.3, w: 13.33, h: 1.2, fill: { color: theme.secondary, transparency: 35 } });
       slide.addText(spec.title || title || '', {
-        x: 0.9, y: 2.0, w: (spec.imageDataBase64 ? 6.8 : 11.5), h: 1.5, fontFace: FONT, fontSize: 38, bold: true, color: 'FFFFFF', valign: 'middle',
+        x: 0.9, y: 2.0, w: (spec.imageDataBase64 ? 6.8 : 11.5), h: 1.5, fontFace: FONT, fontSize: 38, bold: true, color: 'FFFFFF', valign: 'middle', fit: 'shrink',
       });
       if (spec.imageDataBase64) {
         slide.addImage({ data: `data:${spec.imageMimeType || (spec.imageFormat === 'jpeg' ? 'image/jpeg' : 'image/png')};base64,${spec.imageDataBase64}`, x: 8.2, y: 1.6, w: 4.2, h: 3.5, sizing: { type: 'contain', w: 4.2, h: 3.5 } } as never);
       }
       if (spec.subtitle) {
         slide.addText(String(spec.subtitle), {
-          x: 0.9, y: 3.65, w: spec.imageDataBase64 ? 6.8 : 11.0, h: 0.8, fontFace: FONT, fontSize: 20, color: 'EEEAFF', valign: 'middle',
+          x: 0.9, y: 3.65, w: spec.imageDataBase64 ? 6.8 : 11.0, h: 0.8, fontFace: FONT, fontSize: 20, color: 'EEEAFF', valign: 'middle', fit: 'shrink',
         });
       }
       slide.addText('Knowria 生成', {
@@ -85,7 +86,7 @@ export async function generatePptxBuffer(title: string, slides: PptxSlideSpec[],
     // 通用顶栏：色条 + 标题 + 细线
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 0.18, h: 7.5, fill: { color: theme.primary } });
     slide.addText(String(spec.title || title), {
-      x: 0.55, y: 0.35, w: 12.0, h: 0.7, fontFace: FONT, fontSize: 26, bold: true, color: theme.text, valign: 'middle',
+      x: 0.55, y: 0.35, w: 12.0, h: 0.7, fontFace: FONT, fontSize: 26, bold: true, color: theme.text, valign: 'middle', fit: 'shrink',
     });
     slide.addShape(pptx.ShapeType.line, { x: 0.55, y: 1.18, w: 12.1, h: 0, line: { color: 'E2E2EE', width: 1 } });
 

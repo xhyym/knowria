@@ -1,4 +1,5 @@
 import { MotionConfig } from 'framer-motion';
+import { QUOTE_TO_CHAT_EVENT } from './lib/quote-to-chat';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
 import { SharedKnowledgeView } from './components/knowledge/SharedKnowledgeView';
@@ -319,6 +320,28 @@ function WorkspaceApp() {
     const onPreviewOpened = () => { setIsSidebarOpen(false); };
     window.addEventListener('knowria-preview-opened', onPreviewOpened);
     return () => window.removeEventListener('knowria-preview-opened', onPreviewOpened);
+  }, []);
+
+  useEffect(() => {
+    const onQuote = (e: Event) => {
+      const detail = (e as CustomEvent<{ quote?: string }>).detail;
+      if (!detail?.quote) return;
+      setDraft(prev => {
+        const trimmed = prev.trim();
+        return trimmed ? `${trimmed}\n\n${detail.quote}` : String(detail.quote);
+      });
+      setActiveSection('chat');
+      setTimeout(() => {
+        const ta = document.querySelector<HTMLTextAreaElement>('textarea[placeholder*="问点什么"]') || document.querySelector('main textarea');
+        if (ta) {
+          ta.focus();
+          const len = ta.value.length;
+          try { ta.setSelectionRange(len, len); } catch { /* ignore */ }
+        }
+      }, 80);
+    };
+    window.addEventListener(QUOTE_TO_CHAT_EVENT, onQuote);
+    return () => window.removeEventListener(QUOTE_TO_CHAT_EVENT, onQuote);
   }, []);
   const refreshWorkspaceDataAfterSync = useCallback(async (workspaceId: string): Promise<void> => {
     if (workspaceId !== activeWorkspaceId || getActiveWorkspaceId() !== workspaceId) return;
