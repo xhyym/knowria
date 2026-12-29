@@ -170,6 +170,9 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
     },
   });
   let runFinished = false;
+  let partialAnswerRef = '';
+  let partialReasoningRef = '';
+  let partialModelRef = input.model?.trim() || '';
   let externalMcpTools: ScopedExternalMcpTool[] = [];
   const publish = async function* (event: ChatStreamEvent): AsyncGenerator<ChatStreamEvent> {
     await recordHarnessEvent(run.id, event, { externalMcpTools });
@@ -317,7 +320,9 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
         ];
     let answer = resumeCheckpoint?.answer ?? '';
     let reasoning = resumeCheckpoint?.reasoning ?? '';
+    partialAnswerRef = answer; partialReasoningRef = reasoning;
     let usedModel = resumeCheckpoint?.usedModel ?? model;
+    partialModelRef = usedModel;
     let toolInvocationCount = resumeCheckpoint?.toolInvocationCount ?? 0;
     const toolContext = {
       runId: run.id,
@@ -412,6 +417,7 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
         }
         else if (event.type === 'delta') {
           answer += event.delta;
+          partialAnswerRef = answer; partialReasoningRef = reasoning;
           roundContent += event.delta;
         }
         yield* publish(event);
@@ -605,6 +611,7 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
           yield* publish(event);
         } else if (event.type === 'delta') {
           answer += event.delta;
+          partialAnswerRef = answer; partialReasoningRef = reasoning;
           yield* publish(event);
         } else yield* publish(event);
       }
@@ -683,6 +690,41 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
     runFinished = true;
   } catch (error) {
     if (input.signal?.aborted) {
+      // 手动停止：先落库用户提问与已生成的半截回答（saveTurn 要求运行处于未完成状态），再标记运行已取消
+      try {
+        const stoppedContent = partialAnswerRef.trim();
+        const saved = await persistChatTurn({
+          threadId,
+          title,
+          knowledgeBaseId,
+          knowledgeBaseIds,
+          model: partialModelRef,
+          userContent: input.message.trim(),
+          userAttachments: (input.attachments ?? []).map(item => item.name),
+          assistantContent: stoppedContent ? `${stoppedContent}\n\n— 已停止生成` : '（已停止生成，本次未输出内容）',
+          reasoning: partialReasoningRef,
+          citations: [],
+          harnessRunId: run.id,
+          context: input.context,
+        });
+        const savedMessage = saved.messages[saved.messages.length - 1];
+        if (savedMessage) {
+          yield* publish({
+            type: 'done',
+            thread: {
+              id: saved.id,
+              title: saved.title,
+              knowledgeBaseId: saved.knowledgeBaseId,
+              ...(saved.knowledgeBaseIds ? { knowledgeBaseIds: saved.knowledgeBaseIds } : {}),
+              ...(saved.model ? { model: saved.model } : {}),
+              messageCount: saved.messageCount,
+              createdAt: saved.createdAt,
+              updatedAt: saved.updatedAt,
+            },
+            message: savedMessage,
+          });
+        }
+      } catch (persistErr) { console.error('[abort-persist] 保存停止时的部分回答失败:', persistErr); }
       await cancelHarnessRun(run.id);
       runFinished = true;
       return;

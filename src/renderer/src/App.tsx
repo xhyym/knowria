@@ -8,6 +8,7 @@ import { confirmAction } from './components/ui/ConfirmDialogHost';
 import { CornerCompanionMascot } from './components/mascot/MascotMounts';
 import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
 import { SettingsDialog, type SettingsSectionId } from './components/settings/SettingsDialog';
+import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
 import { HeaderBar } from './components/layout/HeaderBar';
 import { GlobalPreviewDock, useGlobalPreview } from './components/preview/GlobalPreviewProvider';
 import { Sidebar } from './components/layout/Sidebar';
@@ -115,6 +116,9 @@ function WorkspaceApp() {
 
   const [globalSettings, setGlobalSettings] =
     useState<GlobalModelSettings>(fallbackSettings);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [isOnboardingAutoTrigger, setIsOnboardingAutoTrigger] = useState(false);
+  const onboardingCheckedRef = useRef(false);
   const [availableModels, setAvailableModels] = useState<RemoteModelInfo[]>([]);
   const [selectedChatModel, setSelectedChatModel] = useState('');
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
@@ -197,6 +201,16 @@ function WorkspaceApp() {
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  // 多会话并行流状态：按会话 threadId（或新对话 '__draft__'）隔离消息缓冲、RAF 与工具确认
+  const [streamingKeys, setStreamingKeys] = useState<string[]>([]);
+  const streamingKeysRef = useRef<string[]>([]);
+  const streamBuffersRef = useRef<Map<string, ChatMessage[]>>(new Map());
+  const streamControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const streamKeyRenamersRef = useRef<Map<string, (nextKey: string) => void>>(new Map());
+  const pendingConfirmationByKeyRef = useRef<Map<string, HarnessToolConfirmationRequest | null>>(new Map());
+  const foregroundThreadKeyRef = useRef<string>('__draft__');
+  const activeThreadIdLiveRef = useRef<string | null>(null);
+  const currentDraftTokenRef = useRef<string>('draft-init');
   const [pendingConfirmation, setPendingConfirmation] = useState<HarnessToolConfirmationRequest | null>(null);
   const [messageTraces, setMessageTraces] = useState<Record<string, HarnessMessageTrace>>({});
 
@@ -217,6 +231,12 @@ function WorkspaceApp() {
 
   useEffect(() => {
     activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
+  useEffect(() => { streamingKeysRef.current = streamingKeys; }, [streamingKeys]);
+  useEffect(() => { activeThreadIdLiveRef.current = activeThreadId; }, [activeThreadId]);
+  useEffect(() => {
+    foregroundThreadKeyRef.current = activeThreadId ?? '__draft__';
+    setIsStreaming(streamingKeysRef.current.includes(foregroundThreadKeyRef.current));
   }, [activeThreadId]);
 
   useEffect(() => {
@@ -277,6 +297,46 @@ function WorkspaceApp() {
       prev && list.some((item) => item.id === prev) ? prev : null,
     );
   }, []);
+
+  const handleModelConfigurationSaved = useCallback(async () => {
+    const fresh = await api.getSettings();
+    setGlobalSettings(fresh);
+    await refreshKnowledgeBases();
+    let mergedModels: RemoteModelInfo[] = fresh.chat.model ? [{ id: fresh.chat.model, name: fresh.chat.model }] : [];
+    try {
+      const remote = await api.listModels(undefined, { silent: true });
+      mergedModels = remote.models.length > 0 ? remote.models : mergedModels;
+    } catch { /* ignore */ }
+    try {
+      const cfg = await api.getModelConfiguration();
+      for (const entry of cfg.customChatModels ?? []) {
+        if (!mergedModels.some(m => m.id === entry.model)) {
+          mergedModels.push({ id: entry.model, name: entry.model });
+        }
+      }
+    } catch { /* ignore */ }
+    setAvailableModels(mergedModels);
+    setSelectedChatModel(prev => prev && mergedModels.some(m => m.id === prev) ? prev : (fresh.chat.model || prev));
+  }, [refreshKnowledgeBases]);
+
+  // 首次启动自动弹初始化向导：仅限实例管理员、未完成也未跳过、且尚未配置对话模型
+  useEffect(() => {
+    if (authPhase !== 'ready' || onboardingCheckedRef.current) return;
+    if (!canManageInstance) return;
+    if (globalSettings.chat.baseUrl.trim() && globalSettings.chat.model.trim()) return;
+    onboardingCheckedRef.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const st = await api.getOnboardingStatus({ silent: true });
+        if (!cancelled && !st.completed && !st.skipped) {
+          setIsOnboardingAutoTrigger(true);
+          setIsOnboardingOpen(true);
+        }
+      } catch { /* ignore */ }
+    })();
+    return () => { cancelled = true; };
+  }, [authPhase, canManageInstance, globalSettings.chat.baseUrl, globalSettings.chat.model]);
 
   const showActionNotice = useCallback((message: string, variant: 'success' | 'error' | 'info' = 'success'): void => {
     if (variant === 'error') notifyError(message);
@@ -367,7 +427,7 @@ function WorkspaceApp() {
       try {
         const detail = await api.getThread(currentThreadId);
         if (requestSequence !== workspaceLoadSequenceRef.current || activeThreadIdRef.current !== currentThreadId) return;
-        setThreads(current => [detail, ...current.filter(item => item.id !== currentThreadId)].slice(0, SIDEBAR_THREAD_PAGE_SIZE));
+        setThreads(current => current.map(item => (item.id === currentThreadId ? { ...item, title: detail.title, updatedAt: detail.updatedAt, messageCount: detail.messageCount ?? item.messageCount } : item)));
         if (!isStreaming) {
           setMessages(detail.messages);
         }
@@ -577,20 +637,25 @@ function WorkspaceApp() {
     if (!canWriteWorkspace || !await navigateToSection('chat')) return;
     threadLoadSequenceRef.current += 1;
     if (isCompactViewport()) setIsSidebarOpen(false);
-    streamAbortRef.current?.abort();
-    stopStreamAnimation();
+    currentDraftTokenRef.current = `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    foregroundThreadKeyRef.current = '__draft__';
     setIsStreaming(false);
-    setPendingConfirmation(null);
-    confirmationRequestRef.current = null;
+    const detachedKey = `detached-${currentDraftTokenRef.current}`;
+    const renamer = streamKeyRenamersRef.current.get('__draft__');
+    if (renamer) renamer(detachedKey);
+    setStreamingKeys(prev => prev.includes('__draft__') ? prev.map(k => k === '__draft__' ? detachedKey : k) : prev);
+    const nextPending = pendingConfirmationByKeyRef.current.get('__draft__') ?? null;
+    setPendingConfirmation(nextPending);
+    confirmationRequestRef.current = nextPending?.approvalId ?? null;
     activeThreadIdRef.current = null;
     setActiveThreadId(null);
-    setMessages([]);
+    setMessages(streamBuffersRef.current.get('__draft__') ?? []);
     setDraft('');
     setAttachments([]);
     setActiveCitations([]);
     setIsCitationDrawerOpen(false);
     setActiveCitationIndex(null);
-  }, [canWriteWorkspace, navigateToSection, stopStreamAnimation]);
+  }, [canWriteWorkspace, navigateToSection]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -613,21 +678,91 @@ function WorkspaceApp() {
     if (!await navigateToSection('chat')) return;
     const requestSequence = ++threadLoadSequenceRef.current;
     const requestedWorkspaceId = getActiveWorkspaceId();
-    streamAbortRef.current?.abort();
-    stopStreamAnimation();
-    setIsStreaming(false);
-    setPendingConfirmation(null);
-    confirmationRequestRef.current = null;
+    currentDraftTokenRef.current = `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    foregroundThreadKeyRef.current = threadId;
+    setIsStreaming(streamingKeysRef.current.includes(threadId));
+    const nextPending = pendingConfirmationByKeyRef.current.get(threadId) ?? null;
+    setPendingConfirmation(nextPending);
+    confirmationRequestRef.current = nextPending?.approvalId ?? null;
     activeThreadIdRef.current = threadId;
     setActiveThreadId(threadId);
     setIsCitationDrawerOpen(false);
     setActiveCitationIndex(null);
 
+    // 若该会话在本地已有正在进行的流缓存，直接渲染本地实时进度，避免流尚未落库时 GET /threads/:id 404
+    const localCached = streamBuffersRef.current.get(threadId);
+    if (localCached && streamingKeysRef.current.includes(threadId)) {
+      setMessages(localCached);
+      return;
+    }
+
     try {
       const detail = await api.getThread(threadId);
       if (requestSequence !== threadLoadSequenceRef.current || requestedWorkspaceId !== getActiveWorkspaceId()) return;
-      setThreads((current) => [detail, ...current.filter((item) => item.id !== threadId)].slice(0, SIDEBAR_THREAD_PAGE_SIZE));
-      setMessages(detail.messages);
+      // 仅浏览历史对话时保持原列表顺序，不将所点会话顶到第一位
+      setThreads((current) => current.map((item) => (item.id === threadId ? { ...item, title: detail.title, updatedAt: detail.updatedAt, messageCount: detail.messageCount ?? item.messageCount } : item)));
+      const cached = streamBuffersRef.current.get(threadId);
+      const hasLocalStream = Boolean(cached && streamingKeysRef.current.includes(threadId));
+      setMessages(hasLocalStream ? cached! : detail.messages);
+      if (!hasLocalStream) {
+        // 本地没有对应流缓存（如刚刷新页面），检查后端是否仍在后台生成此会话
+        void (async () => {
+          try {
+            const active = await api.getActiveChatStreams({ silent: true });
+            if (requestSequence !== threadLoadSequenceRef.current || foregroundThreadKeyRef.current !== threadId) return;
+            if (!active.runningThreadIds.includes(threadId)) return;
+
+            const tempId = `reattach-${Date.now()}`;
+            const stub: ChatMessage = {
+              id: tempId, threadId, role: 'assistant', content: '', reasoning: '', citations: [],
+              model: active.runningThreadIds.includes(threadId) ? (detail.model || '') : undefined, createdAt: new Date().toISOString(),
+            };
+            const initialBuf = [...detail.messages, stub];
+            streamBuffersRef.current.set(threadId, initialBuf);
+            setStreamingKeys(prev => prev.includes(threadId) ? prev : [...prev, threadId]);
+            if (foregroundThreadKeyRef.current === threadId) setMessages(initialBuf);
+
+            const startAtIdx = Math.max(0, detail.messages.length * 6); // 近似跳过已落库用户消息之前的旧文本增量，meta 后从增量开始
+            void startAtIdx;
+            api.attachChatStream(threadId, 0, (ev) => {
+              if (!streamBuffersRef.current.has(threadId)) return;
+              const buf = (streamBuffersRef.current.get(threadId) || []).map(m => ({ ...m }));
+              const idx = buf.findIndex(m => m.id === tempId);
+              const target: ChatMessage = idx >= 0 ? buf[idx]! : { ...stub };
+              if (ev.type === 'delta') target.content += ev.delta;
+              else if (ev.type === 'reasoning') target.reasoning = (target.reasoning || '') + ev.delta;
+              else if (ev.type === 'answer_reset') target.content = '';
+              else if (ev.type === 'citations') target.citations = ev.citations;
+              else if (ev.type === 'artifact') {
+                target.artifacts = Array.from(new Map([...(target.artifacts || []), ...ev.artifacts].map(a => [a.id, a])).values());
+              } else if (ev.type === 'done') {
+                const replaced = buf.filter(m => m.id !== tempId);
+                const finalBuf = [...replaced, ev.message];
+                streamBuffersRef.current.delete(threadId);
+                setStreamingKeys(prev => prev.filter(k => k !== threadId));
+                if (foregroundThreadKeyRef.current === threadId) setMessages(finalBuf);
+                void refreshThreads();
+                return;
+              } else if (ev.type === 'error') {
+                target.content = target.content || ev.message;
+                streamBuffersRef.current.delete(threadId);
+                setStreamingKeys(prev => prev.filter(k => k !== threadId));
+                if (foregroundThreadKeyRef.current === threadId) setMessages(buf);
+                return;
+              }
+              if (idx >= 0) buf[idx] = target; else buf.push(target);
+              streamBuffersRef.current.set(threadId, buf);
+              if (foregroundThreadKeyRef.current === threadId) setMessages(buf);
+            }).catch(() => {
+              streamBuffersRef.current.delete(threadId);
+              setStreamingKeys(prev => prev.filter(k => k !== threadId));
+              void api.getThread(threadId).then(d => {
+                if (foregroundThreadKeyRef.current === threadId) setMessages(d.messages);
+              }).catch(() => {});
+            });
+          } catch { /* ignore */ }
+        })();
+      }
       handleChangeKnowledgeBaseIds(detail.knowledgeBaseIds && detail.knowledgeBaseIds.length > 0 ? detail.knowledgeBaseIds : (detail.knowledgeBaseId ? [detail.knowledgeBaseId] : []));
       setRagOnly(false);
       if (detail.model) {
@@ -705,10 +840,15 @@ function WorkspaceApp() {
     return true;
   };
 
+  const activeThreadIdForStreamForeground = (tid: string | null) => {
+    foregroundThreadKeyRef.current = tid ?? '__draft__';
+    setIsStreaming(streamingKeysRef.current.includes(foregroundThreadKeyRef.current));
+  };
+
   const handleSubmitMessage = async (overrideText?: string, replay?: { runId: string; action: 'resume' | 'retry' }) => {
     if (!canWriteWorkspace) throw new Error('当前工作区为只读角色，无法发送消息');
     if (replay && !await navigateToSection('chat')) return;
-    if (isStreaming) throw new Error('当前有一轮对话正在运行，请等待完成后再继续');
+    // 多会话并行：仅当前目标会话本身正在运行时拦截，其他会话在跑不阻止
     let replayDetail: HarnessRunDetail | null = null;
     let replayThreadMessages: ChatMessage[] | null = null;
     let knowledgeBaseIdsToUse = selectedKnowledgeBaseIds;
@@ -722,6 +862,7 @@ function WorkspaceApp() {
         if (!(error instanceof Error) || !error.message.includes('对话不存在')) throw error;
         replayThreadMessages = [];
       }
+      activeThreadIdForStreamForeground(replayDetail.run.threadId);
       setActiveThreadId(replayDetail.run.threadId);
       const replayLastUser = [...replayThreadMessages].reverse().find(m => m.role === 'user');
       const replayUserKbIds: string[] = (replayLastUser?.knowledgeBaseIds && replayLastUser.knowledgeBaseIds.length > 0)
@@ -739,11 +880,15 @@ function WorkspaceApp() {
       confirmationRequestRef.current = null;
     }
     const content = (replayDetail?.run.query ?? overrideText ?? draft).trim();
-    if ((!content && attachments.length === 0) || isStreaming) {
+    if (!content && attachments.length === 0) {
       return;
     }
 
     const threadIdToUse = replayDetail?.run.threadId ?? activeThreadId;
+    const initialStreamKey = threadIdToUse ?? '__draft__';
+    if (streamingKeysRef.current.includes(initialStreamKey)) {
+      throw new Error('当前会话正在生成回答，请等待完成或点击停止后再发送');
+    }
     const knowledgeBaseIdToUse = knowledgeBaseIdsToUse[0] ?? null;
     const selectedKb =
       knowledgeBases.find((kb) => kb.id === knowledgeBaseIdToUse) ?? null;
@@ -782,21 +927,27 @@ function WorkspaceApp() {
 
     const sentAttachments = replayDetail ? [] : [...attachments];
     const messageBase = replayDetail ? replayThreadMessages ?? [] : messages;
-    setMessages([...messageBase, userMsg, assistantMsg]);
+    const initialTurnMessages = [...messageBase, userMsg, assistantMsg];
+    streamBuffersRef.current.set(initialStreamKey, initialTurnMessages);
+    setMessages(initialTurnMessages);
     if (!replayDetail) {
       setDraft('');
       setAttachments([]);
     }
-    setIsStreaming(true);
+    let currentStreamKey = initialStreamKey;
+    const renameStreamKey = (nextK: string) => { currentStreamKey = nextK; };
+    setStreamingKeys(prev => prev.includes(currentStreamKey) ? prev : [...prev, currentStreamKey]);
     setPendingConfirmation(null);
+    pendingConfirmationByKeyRef.current.set(currentStreamKey, null);
     confirmationRequestRef.current = null;
 
     const controller = new AbortController();
-    streamAbortRef.current = controller;
+    streamControllersRef.current.set(currentStreamKey, controller);
+    streamKeyRenamersRef.current.set(currentStreamKey, renameStreamKey);
 
     let reasoningQueue = '';
     let contentQueue = '';
-    let streamFinished = false;
+    let finalized = false;
     let finalDoneEvent: Extract<
       import('./types/workspace').ChatStreamEvent,
       { type: 'done' }
@@ -805,15 +956,49 @@ function WorkspaceApp() {
     let currentRunId: string | null = null;
     let currentConfirmationCallId: string | null = null;
 
+    // 绑定关系追踪：流启动后第一次拿到真实 threadId 前绑定在 draftToken 上；
+    // 一旦用户新建/切换会话（draftOwnerRef 变化），该流就不再抢占前台 activeThreadId。
+    const draftTokenAtStart = currentDraftTokenRef.current;
+    const streamBoundThreadRef: { current: string | null | undefined } = { current: undefined };
+    const isViewingThisStream = () => {
+      const bound = streamBoundThreadRef.current;
+      if (bound !== undefined) {
+        // 已绑定真实 threadId：只有用户当前正在看这个 threadId 才算正在看
+        return activeThreadIdLiveRef.current === bound;
+      }
+      // 尚未绑定真实 threadId（刚发出的新会话）：仅当用户仍停留在发起时的那个草稿态才抢占前台
+      return activeThreadIdLiveRef.current === null && currentDraftTokenRef.current === draftTokenAtStart && foregroundThreadKeyRef.current === '__draft__';
+    };
+
+    const commitLocalMessages = (next: ChatMessage[]) => {
+      streamBuffersRef.current.set(currentStreamKey, next);
+      if (isViewingThisStream()) setMessages(next);
+    };
+
     const finalizeStream = () => {
-      stopStreamAnimation();
+      if (finalized) return;
+      finalized = true;
+      flushQueuesToBuffer();
       const completedAt = Date.now();
       if (finalDoneEvent) {
         const done = finalDoneEvent;
-        setActiveThreadId(done.thread.id);
-        setMessages((prev) =>
-          prev.map((msg) => (msg.id === tempAssistantId ? done.message : msg)),
-        );
+        const nextMsgs = streamBuffersRef.current.get(currentStreamKey) ?? [];
+        const hasTemp = nextMsgs.some(m => m.id === tempAssistantId);
+        const replaced = hasTemp ? nextMsgs.map((msg) => (msg.id === tempAssistantId ? done.message : msg)) : [...nextMsgs, done.message];
+        streamBuffersRef.current.set(currentStreamKey, replaced);
+        if (isViewingThisStream()) {
+          setActiveThreadId(done.thread.id);
+          setMessages(replaced);
+        }
+        // 新会话首次拿到 threadId 时，把 foreground key 对齐到 threadId，让刷新/切回逻辑一致
+        if (currentStreamKey !== done.thread.id && isViewingThisStream()) {
+          foregroundThreadKeyRef.current = done.thread.id;
+          streamBuffersRef.current.set(done.thread.id, replaced);
+          streamBuffersRef.current.delete(currentStreamKey);
+          pendingConfirmationByKeyRef.current.delete(currentStreamKey);
+          setStreamingKeys(prev => prev.filter(k => k !== currentStreamKey));
+          currentStreamKey = done.thread.id;
+        }
         setMessageTraces((prev) => {
           const trace = prev[tempAssistantId];
           if (!trace) return prev;
@@ -822,82 +1007,88 @@ function WorkspaceApp() {
           next[done.message.id] = { ...trace, finishedAt: completedAt };
           return next;
         });
+        // 新消息产生后 updatedAt 变化，放到列表最前符合按时间排序预期
         setThreads((prev) => [
           done.thread,
           ...prev.filter((t) => t.id !== done.thread.id),
         ].slice(0, SIDEBAR_THREAD_PAGE_SIZE));
       } else if (streamErrorText) {
         const err = streamErrorText;
-        const partialContent = contentQueue.trim();
+        const currentBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+        const partialContent = (contentQueue || currentBuf.find(m => m.id === tempAssistantId)?.content || '').trim();
         if (partialContent) {
-          // 已经流式输出了一部分后中断：保留已有内容并标注中断原因
-          stopStreamAnimation();
-          setMessages((prev) =>
-            prev.map((msg) =>
-              msg.id === tempAssistantId
-                ? { ...msg, content: `${msg.content}\n\n— 回答中断：${err}` }
-                : msg,
-            ),
+          const updated = currentBuf.map((msg) =>
+            msg.id === tempAssistantId
+              ? { ...msg, content: `${msg.content}\n\n— 回答中断：${err}` }
+              : msg,
           );
+          commitLocalMessages(updated);
         } else {
-          // 尚未产出任何回答就失败（如未配置模型 / 密钥无效）：撤掉本轮临时气泡（用户消息与占位 AI 消息），退回草稿，保持界面干净
-          setMessages((prev) => prev.filter((msg) => msg.id !== tempAssistantId && msg.id !== tempUserId));
+          commitLocalMessages(currentBuf.filter((msg) => msg.id !== tempAssistantId && msg.id !== tempUserId));
           setMessageTraces((prev) => {
             const next = { ...prev };
             delete next[tempAssistantId];
             return next;
           });
-          setDraft((prevDraft) => (prevDraft.trim() ? prevDraft : content));
-          notifyError(err);
+          if (isViewingThisStream()) {
+            setDraft((prevDraft) => (prevDraft.trim() ? prevDraft : content));
+            notifyError(err);
+          }
         }
+      } else if (controller.signal.aborted) {
+        // 用户主动停止：去掉未完成的空占位 AI 消息
+        const currentBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+        const target = currentBuf.find(m => m.id === tempAssistantId);
+        const next = target && !target.content.trim() ? currentBuf.filter(m => m.id !== tempAssistantId) : currentBuf;
+        commitLocalMessages(next);
       }
-      setIsStreaming(false);
-      streamAbortRef.current = null;
+      // 延迟 30ms 移除 streamingKeys，保证 done 消息同步渲染后输入框解锁
+      const keyToRemove = currentStreamKey;
+      setStreamingKeys(prev => prev.filter(k => k !== keyToRemove));
+      streamBuffersRef.current.delete(keyToRemove);
+      streamControllersRef.current.delete(keyToRemove);
+      streamKeyRenamersRef.current.delete(keyToRemove);
+      pendingConfirmationByKeyRef.current.delete(keyToRemove);
+      if (isViewingThisStream()) {
+        setPendingConfirmation(null);
+        confirmationRequestRef.current = null;
+        setIsStreaming(false);
+      }
+      // 后台非前台会话完成后刷新侧边栏列表摘要（不打乱前台正在看的页面内容）
+      if (!isViewingThisStream()) {
+        void refreshThreads();
+      }
     };
 
-    const tickPacer = () => {
-      let reasoningChunk = '';
-      let contentChunk = '';
-
-      if (reasoningQueue.length > 0) {
-        const step = Math.max(2, Math.min(10, Math.ceil(reasoningQueue.length / 8)));
-        reasoningChunk = reasoningQueue.slice(0, step);
-        reasoningQueue = reasoningQueue.slice(step);
-      } else if (contentQueue.length > 0) {
-        const step = Math.max(2, Math.min(8, Math.ceil(contentQueue.length / 10)));
-        contentChunk = contentQueue.slice(0, step);
-        contentQueue = contentQueue.slice(step);
-      }
-
-      if (reasoningChunk || contentChunk) {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === tempAssistantId
-              ? {
-                  ...msg,
-                  reasoning: reasoningChunk
-                    ? (msg.reasoning ?? '') + reasoningChunk
-                    : msg.reasoning,
-                  content: contentChunk ? msg.content + contentChunk : msg.content,
-                }
-              : msg,
-          ),
-        );
-      }
-
-      if (
-        streamFinished &&
-        reasoningQueue.length === 0 &&
-        contentQueue.length === 0
-      ) {
-        finalizeStream();
-        return;
-      }
-
-      streamRafRef.current = window.requestAnimationFrame(tickPacer);
+    // 直接按事件实时写入消息缓存，绝不依赖 RAF/定时器打字动画（避免后台标签页节流导致锁死不释放）
+    const flushQueuesToBuffer = () => {
+      if (!reasoningQueue && !contentQueue) return;
+      const rChunk = reasoningQueue;
+      const cChunk = contentQueue;
+      reasoningQueue = '';
+      contentQueue = '';
+      const currentBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+      const next = currentBuf.map((msg) =>
+        msg.id === tempAssistantId
+          ? {
+              ...msg,
+              reasoning: rChunk ? (msg.reasoning ?? '') + rChunk : msg.reasoning,
+              content: cChunk ? msg.content + cChunk : msg.content,
+            }
+          : msg,
+      );
+      commitLocalMessages(next);
     };
 
-    streamRafRef.current = window.requestAnimationFrame(tickPacer);
+    let flushScheduled = false;
+    const scheduleFlush = () => {
+      if (flushScheduled) return;
+      flushScheduled = true;
+      queueMicrotask(() => {
+        flushScheduled = false;
+        flushQueuesToBuffer();
+      });
+    };
 
     const TOOL_DISPLAY_LABELS: Record<string, string> = {
       list_knowledge_bases: '查看工作区知识库',
@@ -964,7 +1155,43 @@ function WorkspaceApp() {
       const handleEvent = (event: import('./types/workspace').ChatStreamEvent): void => {
           if (event.type === 'meta') {
             currentRunId = event.runId;
-            setActiveThreadId(event.threadId);
+            const viewingNow = isViewingThisStream();
+            if (event.threadId) streamBoundThreadRef.current = event.threadId;
+            if (event.threadId && event.title) {
+              const sid = event.threadId;
+              const stitle = event.title;
+              const sModel = event.model || modelToUse;
+              setThreads(prev => {
+                const found = prev.find(x => x.id === sid);
+                if (found) return prev.map(x => x.id === sid ? { ...x, title: stitle, model: x.model || sModel } : x);
+                return [{
+                  id: sid,
+                  title: stitle,
+                  model: sModel,
+                  knowledgeBaseId: knowledgeBaseIdToUse || undefined,
+                  messageCount: 2,
+                  createdAt: nowIso,
+                  updatedAt: new Date().toISOString(),
+                } as typeof prev[number], ...prev].slice(0, SIDEBAR_THREAD_PAGE_SIZE);
+              });
+            }
+            if (viewingNow && event.threadId) setActiveThreadId(event.threadId);
+            if (event.threadId && currentStreamKey !== event.threadId) {
+              // 新会话从 '__draft__' 拿到真实 threadId：迁移流缓存键并绑定前台焦点
+              const nextKey = event.threadId;
+              const buf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+              streamBuffersRef.current.set(nextKey, buf);
+              streamBuffersRef.current.delete(currentStreamKey);
+              const ctrl = streamControllersRef.current.get(currentStreamKey);
+              if (ctrl) { streamControllersRef.current.set(nextKey, ctrl); streamControllersRef.current.delete(currentStreamKey); }
+              setStreamingKeys(prev => prev.includes(nextKey) ? prev.filter(k => k !== currentStreamKey) : [...prev.filter(k => k !== currentStreamKey), nextKey]);
+              if (viewingNow) {
+                foregroundThreadKeyRef.current = nextKey;
+              }
+              streamKeyRenamersRef.current.delete(currentStreamKey);
+              currentStreamKey = nextKey;
+              streamKeyRenamersRef.current.set(currentStreamKey, renameStreamKey);
+            }
             upsertTraceStep((steps) => steps, event.runId);
             if (event.resumeAnswer !== undefined || event.resumeReasoning !== undefined) {
               setMessages((prev) => prev.map((msg) => msg.id === tempAssistantId
@@ -1039,18 +1266,23 @@ function WorkspaceApp() {
             });
             if (event.status === 'awaiting_confirmation' && event.confirmationId && currentRunId) {
               currentConfirmationCallId = event.toolCallId;
-              setPendingConfirmation({
+              const reqObj = {
                 runId: currentRunId,
                 approvalId: event.confirmationId,
                 toolCallId: event.toolCallId,
                 toolName: event.toolName,
                 summary: event.confirmationSummary ?? '确认此操作后继续。',
-                decision: null,
-              });
+                decision: null as null,
+              };
+              pendingConfirmationByKeyRef.current.set(currentStreamKey, reqObj);
+              if (isViewingThisStream()) setPendingConfirmation(reqObj);
             } else if (currentConfirmationCallId === event.toolCallId && ['started', 'succeeded', 'denied', 'failed'].includes(event.status)) {
               currentConfirmationCallId = null;
-              confirmationRequestRef.current = null;
-              setPendingConfirmation(null);
+              pendingConfirmationByKeyRef.current.set(currentStreamKey, null);
+              if (isViewingThisStream()) {
+                confirmationRequestRef.current = null;
+                setPendingConfirmation(null);
+              }
             }
           } else if (event.type === 'citation_validation') {
             if (event.validation.checkedReferenceCount > 0) {
@@ -1093,17 +1325,25 @@ function WorkspaceApp() {
             );
           } else if (event.type === 'answer_reset') {
             contentQueue = '';
-            setMessages(prev => prev.map(msg => msg.id === tempAssistantId ? { ...msg, content: '' } : msg));
+            reasoningQueue = '';
+            commitLocalMessages((streamBuffersRef.current.get(currentStreamKey) || []).map(m => m.id === tempAssistantId ? { ...m, content: '' } : m));
+            if (isViewingThisStream()) setMessages(streamBuffersRef.current.get(currentStreamKey) || []);
           } else if (event.type === 'reasoning') {
             reasoningQueue += event.delta;
+            scheduleFlush();
           } else if (event.type === 'delta') {
             contentQueue += event.delta;
+            scheduleFlush();
           } else if (event.type === 'done') {
+            flushQueuesToBuffer();
             finalDoneEvent = event;
           } else if (event.type === 'error') {
             streamErrorText = event.message;
-            confirmationRequestRef.current = null;
-            setPendingConfirmation(null);
+            pendingConfirmationByKeyRef.current.set(currentStreamKey, null);
+            if (isViewingThisStream()) {
+              confirmationRequestRef.current = null;
+              setPendingConfirmation(null);
+            }
           }
         };
       if (replayDetail && replay) {
@@ -1127,24 +1367,29 @@ function WorkspaceApp() {
         );
       }
       setServerOnline(true);
-      void refreshThreads();
+      flushQueuesToBuffer();
       if (!finalDoneEvent && !streamErrorText && !controller.signal.aborted) {
         streamErrorText = '对话连接提前结束，当前回答尚未保存';
       }
-      streamFinished = true;
+      finalizeStream();
+      if (!isViewingThisStream()) void refreshThreads();
     } catch (error) {
       if ((error as Error).name !== 'AbortError') {
         streamErrorText =
           error instanceof Error ? error.message : '无法连接到本地后端服务';
       }
-      confirmationRequestRef.current = null;
-      setPendingConfirmation(null);
-      streamFinished = true;
+      flushQueuesToBuffer();
+      finalizeStream();
     }
   };
 
+  const isCurrentViewStreaming = useCallback(() => {
+    if (activeThreadId !== null) return streamingKeys.includes(activeThreadId);
+    return streamingKeys.includes('__draft__');
+  }, [activeThreadId, streamingKeys]);
+
   const handleRegenerateMessage = (assistantMessageIndex: number) => {
-    if (!canWriteWorkspace || isStreaming) return;
+    if (!canWriteWorkspace || isCurrentViewStreaming()) return;
     let targetUserContent: string | null = null;
     for (let i = assistantMessageIndex - 1; i >= 0; i -= 1) {
       const candidate = messages[i];
@@ -1275,7 +1520,8 @@ function WorkspaceApp() {
           theme={theme}
           themePackId={themePackId}
           showSidebarCharm={mascotMounts.sidebarCharm && themePack.hasMascot}
-          isStreaming={isStreaming}
+          isStreaming={isCurrentViewStreaming()}
+          streamingThreadIds={streamingKeys}
           onOpen={() => setIsSidebarOpen(true)}
           onClose={() => setIsSidebarOpen(false)}
           onOpenSettings={() => openSettings('appearance')}
@@ -1338,7 +1584,7 @@ function WorkspaceApp() {
           <ChatWorkspace
             messages={messages}
             canWrite={canWriteWorkspace}
-            isStreaming={isStreaming}
+            isStreaming={isCurrentViewStreaming()}
             draft={draft}
             attachments={attachments}
             knowledgeBases={knowledgeBases}
@@ -1416,8 +1662,12 @@ function WorkspaceApp() {
               notifyError(error instanceof Error ? error.message : '发送消息失败，请稍后重试', error);
             })}
             onStopStreaming={() => {
-              streamAbortRef.current?.abort();
-              stopStreamAnimation();
+              const key = foregroundThreadKeyRef.current;
+              const ctrl = streamControllersRef.current.get(key);
+              ctrl?.abort();
+              if (key !== '__draft__') {
+                void api.stopThreadChatStream(key).catch(() => {});
+              }
               setIsStreaming(false);
               confirmationRequestRef.current = null;
               setPendingConfirmation(null);
@@ -1492,7 +1742,7 @@ function WorkspaceApp() {
         !(activeSection === 'chat' && mascotMounts.composerPerch && canWriteWorkspace) && (
           <CornerCompanionMascot
             packId={themePackId}
-            isStreaming={isStreaming}
+            isStreaming={isCurrentViewStreaming()}
             activeTaskCount={activeBackgroundTaskCount}
             isCitationOpen={activeSection === 'chat' && isCitationDrawerOpen}
             onOpenWardrobe={() => setIsWardrobeOpen(true)}
@@ -1527,31 +1777,8 @@ function WorkspaceApp() {
         festivalTheme={festivalTheme}
         globalSettings={globalSettings}
         availableModels={availableModels}
-        onModelConfigurationSaved={async () => {
-          const fresh = await api.getSettings();
-          setGlobalSettings(fresh);
-          await refreshKnowledgeBases();
-          let mergedModels: RemoteModelInfo[] = fresh.chat.model ? [{ id: fresh.chat.model, name: fresh.chat.model }] : [];
-          try {
-            const remote = await api.listModels(undefined, { silent: true });
-            mergedModels = remote.models.length > 0 ? remote.models : mergedModels;
-          } catch {
-            // 忽略辅助拉取失败
-          }
-          try {
-            const cfg = await api.getModelConfiguration();
-            for (const entry of cfg.customChatModels ?? []) {
-              if (!mergedModels.some(m => m.id === entry.model)) {
-                mergedModels.push({ id: entry.model, name: entry.model });
-              }
-            }
-            // 若用户在设置里切换了默认模型，且当前 selectedChatModel 不在任何可用列表且与默认不同步时同步到默认
-          } catch {
-            // 忽略辅助拉取失败
-          }
-          setAvailableModels(mergedModels);
-          setSelectedChatModel(prev => prev && mergedModels.some(m => m.id === prev) ? prev : (fresh.chat.model || prev));
-        }}
+        onModelConfigurationSaved={handleModelConfigurationSaved}
+        onRunOnboarding={() => { setIsSettingsOpen(false); setIsOnboardingAutoTrigger(false); setIsOnboardingOpen(true); }}
         onNotify={showActionNotice}
         knowledgeBases={knowledgeBases}
         onMcpServersChanged={setMcpServers}
@@ -1608,6 +1835,18 @@ function WorkspaceApp() {
           setSelectedNoteId(noteId);
         }}
         onToggleTheme={toggleTheme}
+      />
+
+      <OnboardingWizard
+        open={isOnboardingOpen}
+        isAutoTrigger={isOnboardingAutoTrigger}
+        canManageInstance={canManageInstance}
+        currentChatBaseUrl={globalSettings.chat.baseUrl}
+        currentChatModel={globalSettings.chat.model}
+        knowledgeBases={knowledgeBases}
+        onClose={() => setIsOnboardingOpen(false)}
+        onModelConfigurationSaved={handleModelConfigurationSaved}
+        onKnowledgeBasesChanged={refreshKnowledgeBases}
       />
 
     </div>

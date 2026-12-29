@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { ReactDocxViewer, useDocxModel, resolveDocumentLayout, setWasmSource } from '@extend-ai/react-docx';
+import { ReactDocxViewer, parseDocx, buildDocModel, ensureDocModelBlockIds, resolveDocumentLayout, setWasmSource, type DocModel } from '@extend-ai/react-docx';
 import docxWasmUrl from '@extend-ai/react-docx/docx_wasm_bg.wasm?url';
 import { SelectionQuoteButton } from './SelectionQuoteButton';
 
@@ -30,7 +30,23 @@ export function DocxWebPreview({
   continuous,
   outlineOpen,
 }: DocxWebPreviewProps) {
-  const { model, isLoading, error } = useDocxModel(data);
+  const [state, setState] = useState<{ model?: DocModel; isLoading: boolean; error?: Error }>({ isLoading: true });
+  useEffect(() => {
+    let cancelled = false;
+    setState({ isLoading: true });
+    (async () => {
+      try {
+        const pkg = await parseDocx(data.slice(0));
+        const rawModel = await buildDocModel(pkg);
+        const model = ensureDocModelBlockIds(rawModel);
+        if (!cancelled) setState({ model, isLoading: false });
+      } catch (err) {
+        if (!cancelled) setState({ isLoading: false, error: err instanceof Error ? err : new Error('Word 解析失败') });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [data]);
+  const { model, isLoading, error } = state;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const docContentRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(700);

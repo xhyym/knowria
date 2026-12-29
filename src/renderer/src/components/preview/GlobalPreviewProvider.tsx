@@ -1,4 +1,5 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { LazyPreviewBoundary, lazyWithRetry } from './LazyPreviewBoundary';
 import { Download, ExternalLink, Grid2X2, Loader2, Maximize2, Minimize2, Plus, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { ChatMessageArtifact } from '../../../../shared/contracts';
@@ -11,11 +12,11 @@ import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { readNativeOfficeEnabled } from '../../lib/preview-prefs';
 
 // 预览引擎按需分包：首屏不加载 Office/PDF 引擎，只在真正打开对应格式时下载
-const PptxWebPreview = lazy(() => import('./PptxWebPreview').then(m => ({ default: m.PptxWebPreview })));
-const DocxWebPreview = lazy(() => import('./DocxWebPreview').then(m => ({ default: m.DocxWebPreview })));
-const PdfWebPreview = lazy(() => import('./PdfWebPreview').then(m => ({ default: m.PdfWebPreview })));
-const ExcelWebPreview = lazy(() => import('./ExcelWebPreview').then(m => ({ default: m.ExcelWebPreview })));
-const NativeEnhancedView = lazy(() => import('./NativeEnhancedView').then(m => ({ default: m.NativeEnhancedView })));
+const PptxWebPreview = lazyWithRetry('PptxWebPreview', () => import('./PptxWebPreview').then(m => ({ default: m.PptxWebPreview })));
+const DocxWebPreview = lazyWithRetry('DocxWebPreview', () => import('./DocxWebPreview').then(m => ({ default: m.DocxWebPreview })));
+const PdfWebPreview = lazyWithRetry('PdfWebPreview', () => import('./PdfWebPreview').then(m => ({ default: m.PdfWebPreview })));
+const ExcelWebPreview = lazyWithRetry('ExcelWebPreview', () => import('./ExcelWebPreview').then(m => ({ default: m.ExcelWebPreview })));
+const NativeEnhancedView = lazyWithRetry('NativeEnhancedView', () => import('./NativeEnhancedView').then(m => ({ default: m.NativeEnhancedView })));
 
 function EngineFallback() {
   return (
@@ -368,6 +369,7 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
       )}
 
       <div className="min-h-0 flex-1 overflow-hidden bg-[#f7f7f8]">
+        <LazyPreviewBoundary resetKey={activeTab?.key ?? 'start-page'}>
         {activeTab ? (
           <PreviewTabContent
             key={`${activeTab.key}-${tabState.kbTab}`}
@@ -385,6 +387,7 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
         ) : (
           <PreviewStartPage onOpenPreview={onOpenPreview} onPickLocal={() => fileInputRef.current?.click()} />
         )}
+        </LazyPreviewBoundary>
       </div>
 
       <input

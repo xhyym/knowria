@@ -122,6 +122,7 @@ interface SettingsDialogProps {
   globalSettings: GlobalModelSettings;
   availableModels: RemoteModelInfo[];
   onModelConfigurationSaved: () => Promise<void>;
+  onRunOnboarding?: () => void;
   onNotify: (message: string, variant?: 'success' | 'error' | 'info') => void;
   // Channels & workspace
   knowledgeBases: KnowledgeBase[];
@@ -156,6 +157,7 @@ export function SettingsDialog({
   globalSettings,
   availableModels,
   onModelConfigurationSaved,
+  onRunOnboarding,
   onNotify,
   knowledgeBases,
   onMcpServersChanged,
@@ -305,7 +307,7 @@ export function SettingsDialog({
               />
             )}
 
-            {section === 'behavior' && <BehaviorSettingsPanel />}
+            {section === 'behavior' && <BehaviorSettingsPanel onRunOnboarding={onRunOnboarding} />}
 
             {section === 'models' && (
               <ModelConfigPanel

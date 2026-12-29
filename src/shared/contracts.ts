@@ -1199,3 +1199,40 @@ export interface ListProfileModelsRequest {
   profileId?: string;
   profile?: { providerId?: string; baseUrl: string; apiKey?: string; requestTimeoutMs?: number };
 }
+
+/** 新手初始化向导完成状态（按 userId 持久化在 app_settings） */
+export interface OnboardingStatus {
+  completed: boolean;
+  skipped: boolean;
+  completedAt?: string;
+  updatedAt?: string;
+}
+
+export interface OnboardingStorageCheck {
+  providerName: string;
+  kind: 'local' | 's3-compatible' | 'unknown';
+  pathOrBucket: string;
+  writable: boolean;
+  message: string;
+  fileCount?: number;
+}
+
+export interface OnboardingCheckItem {
+  available: boolean;
+  label: string;
+  detail: string;
+}
+
+/** 初始化向导第 1 步本机环境自检快照 */
+export interface OnboardingEnvironmentSnapshot {
+  storage: OnboardingStorageCheck;
+  credential: OnboardingCheckItem;
+  sandbox: OnboardingCheckItem & {
+    pythonAvailable: boolean;
+    pythonVersion?: string;
+    osSandboxAvailable: boolean;
+  };
+  ffmpeg: OnboardingCheckItem;
+  libreOffice: OnboardingCheckItem;
+  checkedAt: string;
+}

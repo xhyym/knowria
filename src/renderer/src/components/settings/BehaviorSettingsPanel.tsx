@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
+import { Check, Loader2, RotateCcw } from 'lucide-react';
 import { Switch } from 'tdesign-react';
 import { ModelSelect } from '../ui/ModelSelect';
 import {
@@ -46,7 +46,7 @@ const EXTERNAL_MCP_POLICY_OPTIONS: Array<{ value: ExternalMcpConfirmationPolicy;
   { value: 'auto_all', label: '完全信任自动执行' },
 ];
 
-export function BehaviorSettingsPanel() {
+export function BehaviorSettingsPanel({ onRunOnboarding }: { onRunOnboarding?: () => void }) {
   const [nativeOffice, setNativeOffice] = useState(() => readNativeOfficeEnabled());
   const [settings, setSettings] = useState<AgentBehaviorSettings>(DEFAULT_AGENT_BEHAVIOR_SETTINGS);
   const [languageDraft, setLanguageDraft] = useState('');
@@ -240,6 +240,21 @@ export function BehaviorSettingsPanel() {
             onChange={(v) => { setNativeOffice(v); writeNativeOfficeEnabled(v); notifySuccess(v ? '已开启本机 LibreOffice 排版增强' : '已切换为内置纯前端渲染引擎'); }}
           />
         </section>
+
+        {onRunOnboarding && (
+          <section className="rounded-2xl border border-line bg-surface px-5 py-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="text-body font-medium text-ink">初始化与环境自检</div>
+                <p className="mt-1 text-body-sm leading-relaxed text-muted">重新检查本机存储、沙箱与密钥环境，或重新运行新手初始化向导（含模型快速接入与偏好设置）。</p>
+              </div>
+              <button type="button" onClick={onRunOnboarding} className="mc-btn mc-btn-secondary shrink-0">
+                <RotateCcw size={13} />
+                <span>重新运行初始化向导</span>
+              </button>
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

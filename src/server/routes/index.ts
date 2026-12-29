@@ -2,11 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { hasHarnessWriteExecution, hasUncheckpointedHarnessWrite, listRecentHarnessRuns, readHarnessCheckpoint, readHarnessRetryContext, readHarnessRun } from '../application/harness-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { objectBody, readBody, sendJson, stringValue } from '../http.ts';
+import { HttpInputError, objectBody, readBody, sendJson, stringValue } from '../http.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleAdminRoute } from './admin.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { handleChatStream } from './chat.ts';
+import { handleActiveStreamsQuery, handleAttachThreadStream, handleChatStream, handleStopThreadStream } from './chat.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleKnowledgeRoute } from './knowledge.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -30,6 +30,8 @@ import { handleMcpIntegrationRoute } from './mcp.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleIconAssetRoute } from './icon-assets.ts';
 import { handleFestivalThemeRoute } from './festival-themes.ts';
+// @ts-ignore
+import { handleOnboardingRoute } from './onboarding.ts';
 import { handleWorkspaceBackupRoute } from './workspace-backup.ts';
 import { handlePluginFilesRoute } from './plugin-files.ts';
 import { handlePluginsRoute } from './plugins.ts';
@@ -209,11 +211,35 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
   if (await handleWorkspaceBackupRoute(request, response, pathname, context)) return true;
   if (await handlePluginFilesRoute(request, response, pathname, context)) return true;
   if (await handlePluginsRoute(request, response, pathname, context)) return true;
+  if (await handleOnboardingRoute(request, response, pathname, context)) return true;
   if (await handleFestivalThemeRoute(request, response, pathname, context)) return true;
   if (await handleIconAssetRoute(request, response, pathname, context)) return true;
   if (await handleMediaRoute(request, response, pathname, context)) return true;
   if (await handleKnowledgeRoute(request, response, pathname, context)) return true;
   if (await handleSyncRoute(request, response, pathname, context)) return true;
+  if (request.method === 'GET' && pathname === '/api/chat/streams/active') {
+    authorizeWorkspaceAction(context, 'read');
+    const tid = (new URL(request.url || '/', 'http://localhost')).searchParams.get('threadId') || undefined;
+    handleActiveStreamsQuery(response, context, tid);
+    return true;
+  }
+  if (request.method === 'POST' && pathname === '/api/chat/streams/attach') {
+    authorizeWorkspaceAction(context, 'write');
+    const body = objectBody(await readBody(request));
+    const tid = stringValue(body.threadId);
+    if (!tid) throw new HttpInputError('请提供要接入的会话 threadId', 400);
+    const fromIndex = typeof body.fromIndex === 'number' && body.fromIndex >= 0 ? Math.floor(body.fromIndex) : 0;
+    handleAttachThreadStream(response, context, tid, fromIndex);
+    return true;
+  }
+  if (request.method === 'POST' && pathname === '/api/chat/streams/stop') {
+    authorizeWorkspaceAction(context, 'write');
+    const body = objectBody(await readBody(request));
+    const tid = stringValue(body.threadId);
+    if (!tid) throw new HttpInputError('请提供要停止的会话 threadId', 400);
+    handleStopThreadStream(response, context, tid);
+    return true;
+  }
   if (request.method === 'POST' && pathname === '/api/chat/stream') {
     authorizeWorkspaceAction(context, 'write');
     await handleChatStream(request, response, context);

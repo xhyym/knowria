@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ChatStreamEvent } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { runChatTurn } from '../application/chat-service.ts';
+import { startBackgroundTurn, pipeTurnToSse, findActiveTurnForThread, stopTurnForThread } from '../application/chat-stream-hub.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { errorMessage, HttpInputError, objectBody, readBody, sendJson, stringValue } from '../http.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -29,13 +29,8 @@ export interface HarnessReplayInput {
 
 /** 通过 SSE 输出 Harness 运行事件，并在客户端断开时取消当前运行。 */
 export async function handleChatStream(request: IncomingMessage, response: ServerResponse, context: RequestContext, replay?: HarnessReplayInput): Promise<void> {
-  const abortController = new AbortController();
-  request.once('aborted', () => abortController.abort(new Error('客户端已断开连接')));
-  response.once('close', () => {
-    if (!response.writableEnded) abortController.abort(new Error('客户端已断开连接'));
-  });
   try {
-    const body = objectBody(await readBody(request));
+    const body = replay ? {} : objectBody(await readBody(request));
     const attachments = Array.isArray(body.attachments)
       ? body.attachments.flatMap(item => {
         if (!item || typeof item !== 'object') return [];
@@ -45,8 +40,8 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
           name: attachment.name,
           ...(typeof attachment.content === 'string' ? { content: attachment.content } : {}),
           ...(typeof attachment.pluginFileId === 'string' && attachment.pluginFileId.trim() ? { pluginFileId: attachment.pluginFileId.trim() } : {}),
-          ...(typeof attachment.mimeType === 'string' ? { mimeType: attachment.mimeType } : {}),
-          ...(typeof attachment.sizeBytes === 'number' ? { sizeBytes: attachment.sizeBytes } : {}),
+          ...(typeof attachment.mimeType === 'string' && attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
+          ...(typeof attachment.sizeBytes === 'number' && attachment.sizeBytes > 0 ? { sizeBytes: attachment.sizeBytes } : {}),
         }];
       })
       : [];
@@ -55,7 +50,7 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
       : body.taskMode === 'research' || body.taskMode === 'summary'
         ? body.taskMode
         : 'answer';
-    const input = {
+    const baseInput = {
       ...(replay?.threadId ? { threadId: replay.threadId } : typeof body.threadId === 'string' ? { threadId: body.threadId } : {}),
       message: replay?.message ?? stringValue(body.message),
       ...(replay?.knowledgeBaseId ? { knowledgeBaseId: replay.knowledgeBaseId } : typeof body.knowledgeBaseId === 'string' ? { knowledgeBaseId: body.knowledgeBaseId } : {}),
@@ -73,31 +68,66 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
         ? { disabledMcpServerIds: body.disabledMcpServerIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0) }
         : {}),
       attachments: replay ? replay.attachments : attachments,
-      ...(replay?.resumeCheckpoint ? { resumeCheckpoint: replay.resumeCheckpoint } : {}),
-      signal: abortController.signal,
     };
     const allRequestedKbIds = [...new Set([
-      ...(input.knowledgeBaseIds ?? []),
-      ...(input.knowledgeBaseId ? [input.knowledgeBaseId] : []),
+      ...(baseInput.knowledgeBaseIds ?? []),
+      ...(baseInput.knowledgeBaseId ? [baseInput.knowledgeBaseId] : []),
     ])];
-    if (input.ragOnly && allRequestedKbIds.length === 0) throw new HttpInputError('仅知识库模式需要先选择一个或多个知识库', 400);
+    if (baseInput.ragOnly && allRequestedKbIds.length === 0) throw new HttpInputError('仅知识库模式需要先选择一个或多个知识库', 400);
     for (const kbId of allRequestedKbIds) await assertKnowledgeBaseAccess(context, kbId, 'read');
-    if (input.threadId && !replay && !await readConversation(input.threadId, context)) throw new Error('会话不存在');
+    if (baseInput.threadId && !replay && !await readConversation(baseInput.threadId, context)) throw new Error('会话不存在');
+
     request.socket?.setNoDelay(true);
-    response.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    response.flushHeaders();
-    for await (const event of runChatTurn({ ...input, context })) response.write(`data: ${JSON.stringify(event satisfies ChatStreamEvent)}\n\n`);
+
+    // 委托给后台流注册表：浏览器断开只摘订阅，生成与落库继续执行
+    const turn = startBackgroundTurn(baseInput, replay, context);
+    pipeTurnToSse(turn, response, 0);
   } catch (error) {
-    if (response.headersSent) response.write(`data: ${JSON.stringify({ type: 'error', message: errorMessage(error) })}\n\n`);
-    else {
-      const statusCode = error instanceof HttpInputError || error instanceof AccessControlError ? error.statusCode : 500;
+    const statusCode = error instanceof HttpInputError || error instanceof AccessControlError
+      ? error.statusCode
+      : (error instanceof Error && error.message.includes('当前会话正在生成回答') ? 409 : 500);
+    if (response.headersSent) {
+      response.write(`data: ${JSON.stringify({ type: 'error', message: errorMessage(error) })}\n\n`);
+      response.end();
+    } else {
       sendJson(response, statusCode, { error: errorMessage(error) });
     }
   }
-  response.end();
+}
+
+/** 查询当前工作区有后台流正在运行的会话（供侧边栏实时转圈与刷新后恢复用） */
+export function handleActiveStreamsQuery(response: ServerResponse, context: RequestContext, threadId?: string): void {
+  if (threadId) {
+    const turn = findActiveTurnForThread(context.workspaceId, threadId);
+    sendJson(response, 200, {
+      running: Boolean(turn),
+      threadId,
+      ...(turn ? { startedAt: turn.startedAt, eventCount: turn.events.length } : {}),
+    });
+    return;
+  }
+  const runningThreadIds: string[] = [];
+  // 遍历通过导入的集合查询
+  for (const tid of listRunningThreadIds(context.workspaceId)) runningThreadIds.push(tid);
+  sendJson(response, 200, { runningThreadIds });
+}
+
+import { listActiveTurns as listRunningFromHub } from '../application/chat-stream-hub.ts';
+function listRunningThreadIds(workspaceId: string): string[] {
+  return listRunningFromHub(workspaceId).map(x => x.threadId);
+}
+
+export function handleStopThreadStream(response: ServerResponse, context: RequestContext, threadId: string): void {
+  const stopped = stopTurnForThread(context.workspaceId, threadId);
+  sendJson(response, 200, { stopped });
+}
+
+/** 订阅指定会话正在后台运行的流：支持按 fromIndex 续传漏掉的事件 */
+export function handleAttachThreadStream(response: ServerResponse, context: RequestContext, threadId: string, fromIndex = 0): void {
+  const turn = findActiveTurnForThread(context.workspaceId, threadId);
+  if (!turn) {
+    sendJson(response, 404, { error: '该会话当前没有正在运行的回答' });
+    return;
+  }
+  pipeTurnToSse(turn, response, fromIndex);
 }

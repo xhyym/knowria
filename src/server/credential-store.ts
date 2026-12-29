@@ -208,6 +208,11 @@ export function registerCredentialStore(store: CredentialStore): void {
   credentialStoreRegistered = true;
 }
 
+/** 返回当前凭据存储的保护方式（只读标识，绝不读取或返回任何密钥内容） */
+export function getCredentialStoreKind(): 'os-keychain' | 'encrypted-file' {
+  return credentialStore instanceof EncryptedFileCredentialStore ? 'encrypted-file' : 'os-keychain';
+}
+
 /** 敏感凭据仅进入操作系统凭据管理器，不写入 SQLite 配置 JSON。 */
 export function setCredential(name: string, value: string): void {
   try {

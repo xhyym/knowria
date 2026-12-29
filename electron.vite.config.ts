@@ -23,6 +23,9 @@ export default defineConfig({
     root: 'src/renderer',
     plugins: [react(), tailwindcss()],
     worker: { format: 'es' },
+    optimizeDeps: {
+      include: ['@extend-ai/react-docx', '@extend-ai/react-xlsx', 'pdfjs-dist', '@aiden0z/pptx-renderer'],
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,

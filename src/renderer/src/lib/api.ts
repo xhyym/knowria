@@ -80,7 +80,10 @@ import type {
 import { getOidcAccessToken } from './oidc-auth';
 import { getDocumentMimeType, MAX_DOCUMENT_UPLOAD_BYTES } from '../../../shared/document-types';
 import { markErrorAsReported, reportApiError } from './error-reporter';
-import type { AgentBehaviorSettings, CustomChatModelEntry } from '../../../shared/contracts';
+import type { AgentBehaviorSettings, CustomChatModelEntry,
+  OnboardingStatus,
+  OnboardingEnvironmentSnapshot,
+} from '../../../shared/contracts';
 
 const API_BASE = '/api';
 const ACTIVE_WORKSPACE_KEY = 'knowria.workspace.active';
@@ -714,6 +717,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ providerId }),
     }),
+
+  getOnboardingStatus: (options?: { silent?: boolean }) =>
+    requestJson<OnboardingStatus>('/onboarding/status', undefined, options),
+  saveOnboardingStatus: (body: { completed?: boolean; skipped?: boolean }, options?: { silent?: boolean }) =>
+    requestJson<OnboardingStatus>('/onboarding/status', { method: 'PUT', body: JSON.stringify(body) }, options),
+  getOnboardingEnvironment: (options?: { silent?: boolean }) =>
+    requestJson<OnboardingEnvironmentSnapshot>('/onboarding/environment', undefined, options),
 
   getFestivalThemes: (options?: { silent?: boolean }) =>
     requestJson<import('../../../shared/festival-themes').FestivalThemeSettings>('/festival-themes', undefined, options),
@@ -1672,11 +1682,25 @@ export const api = {
       ...(signal ? { signal } : {}),
     }),
 
+  getActiveChatStreams: (options?: { silent?: boolean }) =>
+    requestJson<{ runningThreadIds: string[] }>('/chat/streams/active', undefined, options),
+  stopThreadChatStream: (threadId: string) =>
+    requestJson<{ stopped: boolean }>('/chat/streams/stop', { method: 'POST', body: JSON.stringify({ threadId }) }),
+
   async streamChat(
     payload: ChatStreamRequest,
     onEvent: (event: ChatStreamEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
     return streamEvents('/chat/stream', payload, onEvent, signal);
+  },
+
+  async attachChatStream(
+    threadId: string,
+    fromIndex: number,
+    onEvent: (event: ChatStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return streamEvents('/chat/streams/attach', { threadId, fromIndex }, onEvent, signal);
   },
 };

@@ -43,6 +43,7 @@ interface SidebarProps {
   themePackId: ThemePackId;
   showSidebarCharm: boolean;
   isStreaming: boolean;
+  streamingThreadIds?: string[];
   onOpen: () => void;
   onClose: () => void;
   onOpenSettings: () => void;
@@ -119,6 +120,7 @@ export function Sidebar({
   themePackId,
   showSidebarCharm,
   isStreaming,
+  streamingThreadIds,
   onOpen,
   onClose,
   onOpenSettings,
@@ -505,7 +507,13 @@ export function Sidebar({
                               : 'text-secondary hover:bg-hover hover:text-ink',
                           )}
                         >
-                          <span className={cn('h-2 w-2 shrink-0 rounded-full', isSelected ? 'bg-brand-fg' : 'bg-muted/35')} />
+                          {streamingThreadIds?.includes(thread.id) ? (
+                            <span className="flex h-4 w-4 shrink-0 items-center justify-center" title="正在后台生成回答…">
+                              <span className="h-3 w-3 animate-spin rounded-full border-2 border-brand-fg/30 border-t-brand-fg" />
+                            </span>
+                          ) : (
+                            <span className={cn('h-2 w-2 shrink-0 rounded-full', isSelected ? 'bg-brand-fg' : 'bg-muted/35')} />
+                          )}
                           <button
                             type="button"
                             onClick={() => onSelectThread(thread.id)}
