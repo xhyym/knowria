@@ -29,6 +29,10 @@ type ServerRuntime = {
   recoverInterruptedHarnessRuns: typeof import('./application/harness-service.ts').recoverInterruptedHarnessRuns;
   cleanupSyncTombstones: typeof import('./application/sync-service.ts').cleanupSyncTombstones;
   cleanupOrphanedStagedUploads: typeof import('./application/upload-staging-service.ts').cleanupOrphanedStagedUploads;
+  startAllFolderWatches: typeof import('./application/folder-watch-service.ts').startAllFolderWatches;
+  stopAllFolderWatches: typeof import('./application/folder-watch-service.ts').stopAllFolderWatches;
+  startAutomationScheduler: typeof import('./application/automation-service.ts').startAutomationScheduler;
+  stopAutomationScheduler: typeof import('./application/automation-service.ts').stopAutomationScheduler;
   listProtectedUploadStagingIds: () => Promise<Set<string>>;
   runWithSyncDeviceId?: typeof import('./database/sqlite-sync-transactions.ts').runWithSyncDeviceId;
   close(): Promise<void>;
@@ -77,7 +81,7 @@ async function initializeServerRuntime(): Promise<ServerRuntime> {
     };
   }
 
-  const [access, identityProvider, routes, workspaceRoutes, tasks, rag, storage, harness, sync, uploadStaging] = await Promise.all([
+  const [access, identityProvider, routes, workspaceRoutes, tasks, rag, storage, harness, sync, uploadStaging, folderWatch, automations, personalTools] = await Promise.all([
     import('./application/access-control-service.ts'),
     import('./application/oidc-identity-provider.ts'),
     import('./routes/index.ts'),
@@ -88,10 +92,14 @@ async function initializeServerRuntime(): Promise<ServerRuntime> {
     import('./application/harness-service.ts'),
     import('./application/sync-service.ts'),
     import('./application/upload-staging-service.ts'),
+    import('./application/folder-watch-service.ts'),
+    import('./application/automation-service.ts'),
+    import('./harness/personal-tools.ts'),
   ]);
-  // 注册内置插件（Office 办公套件、本机代码沙箱）到 Harness 工具表
+  // 注册内置插件（Office 办公套件、本机代码沙箱）与个人代理手脚工具（受控本地目录、受控网页抓取）
   const { bootstrapBuiltinPlugins } = await import('./plugins/registry.ts');
   await bootstrapBuiltinPlugins();
+  personalTools.registerPersonalHarnessTools();
 
   if (config.identity.issuer && config.identity.jwksUrl) {
     access.registerRequestIdentityProvider(identityProvider.createOidcIdentityProvider({
@@ -115,9 +123,17 @@ async function initializeServerRuntime(): Promise<ServerRuntime> {
     recoverInterruptedHarnessRuns: harness.recoverInterruptedHarnessRuns,
     cleanupSyncTombstones: sync.cleanupSyncTombstones,
     cleanupOrphanedStagedUploads: uploadStaging.cleanupOrphanedStagedUploads,
+    startAllFolderWatches: folderWatch.startAllFolderWatches,
+    stopAllFolderWatches: folderWatch.stopAllFolderWatches,
+    startAutomationScheduler: automations.startAutomationScheduler,
+    stopAutomationScheduler: automations.stopAutomationScheduler,
     listProtectedUploadStagingIds: () => Promise.resolve(repositories.backgroundTaskRepository.listProtectedUploadStagingIds()),
     ...(runWithSyncDeviceId ? { runWithSyncDeviceId } : {}),
-    close: closeDatabase,
+    close: async () => {
+      automations.stopAutomationScheduler();
+      folderWatch.stopAllFolderWatches();
+      await closeDatabase();
+    },
   };
 }
 
@@ -291,6 +307,8 @@ export function startServer(port = config.port, options: { rendererRoot?: string
     void runtime.recoverStorageOperations()
       .then(() => runtime.resumeInterruptedIndexing())
       .then(() => runtime.startBackgroundTaskRecovery())
+      .then(() => runtime.startAllFolderWatches())
+      .then(() => runtime.startAutomationScheduler())
       .catch(error => console.error('文件存储和索引恢复任务启动失败，待恢复记录仍保留在数据库中。', error));
     const cleanupTimer = setInterval(() => {
       void runtime.processStorageCleanupTasks().catch(error => console.error('文件清理任务执行失败，任务会在后续周期继续重试。', error));

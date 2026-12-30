@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Loader2, RotateCcw } from 'lucide-react';
+import { Check, Command, Loader2, RotateCcw } from 'lucide-react';
 import { Switch } from 'tdesign-react';
 import { ModelSelect } from '../ui/ModelSelect';
 import {
   DEFAULT_AGENT_BEHAVIOR_SETTINGS,
   type AgentBehaviorSettings,
+  type DesktopQuickBarStatus,
   type ExternalMcpConfirmationPolicy,
 } from '../../../../shared/contracts';
 import { api } from '../../lib/api';
-import { notifySuccess } from '../../lib/notify';
+import { notifyError, notifySuccess } from '../../lib/notify';
 import { cn } from '../../lib/cn';
 import { readNativeOfficeEnabled, writeNativeOfficeEnabled } from '../../lib/preview-prefs';
 
@@ -48,7 +49,16 @@ const EXTERNAL_MCP_POLICY_OPTIONS: Array<{ value: ExternalMcpConfirmationPolicy;
 
 export function BehaviorSettingsPanel({ onRunOnboarding }: { onRunOnboarding?: () => void }) {
   const [nativeOffice, setNativeOffice] = useState(() => readNativeOfficeEnabled());
+  const [quickBarStatus, setQuickBarStatus] = useState<DesktopQuickBarStatus | null>(null);
+  const [quickBarBusy, setQuickBarBusy] = useState(false);
   const [settings, setSettings] = useState<AgentBehaviorSettings>(DEFAULT_AGENT_BEHAVIOR_SETTINGS);
+  const isMacDesktop = window.knowriaDesktop?.platform === 'darwin';
+  const quickBarAcceleratorOptions = [
+    { value: 'Alt+Space', label: isMacDesktop ? '⌥ + Space（推荐）' : 'Alt + Space（推荐）' },
+    { value: 'CommandOrControl+Shift+K', label: isMacDesktop ? '⌘ + Shift + K' : 'Ctrl + Shift + K' },
+    { value: 'Alt+Shift+Space', label: isMacDesktop ? '⌥ + Shift + Space' : 'Alt + Shift + Space' },
+    { value: 'CommandOrControl+Alt+Space', label: isMacDesktop ? '⌘ + ⌥ + Space' : 'Ctrl + Alt + Space' },
+  ];
   const [languageDraft, setLanguageDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -75,6 +85,37 @@ export function BehaviorSettingsPanel({ onRunOnboarding }: { onRunOnboarding?: (
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!window.knowriaDesktop?.getQuickBarStatus) return;
+    let cancelled = false;
+    window.knowriaDesktop.getQuickBarStatus()
+      .then((status) => {
+        if (!cancelled) setQuickBarStatus(status);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const updateQuickBar = async (patch: { enabled?: boolean; accelerator?: string }) => {
+    if (!window.knowriaDesktop?.setQuickBarConfig || quickBarBusy) return;
+    setQuickBarBusy(true);
+    try {
+      const next = await window.knowriaDesktop.setQuickBarConfig(patch);
+      setQuickBarStatus(next);
+      if (next.enabled && !next.registered) {
+        notifyError('该快捷键已被其他软件占用，请换一个组合键');
+      } else {
+        notifySuccess(next.enabled ? '快捷浮窗快捷键已生效' : '已关闭全局快捷浮窗');
+      }
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : '更新快捷浮窗配置失败');
+    } finally {
+      setQuickBarBusy(false);
+    }
+  };
 
   const persist = useCallback(async (next: AgentBehaviorSettings) => {
     latestRef.current = next;
@@ -231,14 +272,73 @@ export function BehaviorSettingsPanel({ onRunOnboarding }: { onRunOnboarding?: (
           </div>
         </section>
 
-        {/* 组 4：文件预览渲染 */}
-        <section className="rounded-2xl border border-line bg-surface px-5 py-4">
+        {/* 组 4：桌面快捷浮窗（仅桌面端显示） */}
+        {quickBarStatus?.supported && (
+          <section className="divide-y divide-line/70 rounded-2xl border border-line bg-surface px-5 py-4">
+            <ToggleRow
+              title="桌面全局快捷浮窗"
+              description="在任意软件里按下全局快捷键即可呼出轻量化浮窗，随时速问知识库与个人记忆，或一键将灵感与剪贴板存入笔记。"
+              checked={quickBarStatus.enabled}
+              disabled={quickBarBusy}
+              onChange={(value) => void updateQuickBar({ enabled: value })}
+            />
+
+            <div className={cn('flex flex-wrap items-center justify-between gap-4 pt-4', !quickBarStatus.enabled && 'opacity-55')}>
+              <div className="min-w-0 flex-1">
+                <div className="text-body font-medium text-ink">呼出快捷键</div>
+                <p className="mt-1 text-body-sm text-muted">
+                  {quickBarStatus.enabled
+                    ? (quickBarStatus.registered ? '快捷键已就绪，随时可呼出。' : '当前组合键被其他应用占用，请切换其他组合。')
+                    : '开启全局快捷浮窗后即可使用。'}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <div className="w-48">
+                  <ModelSelect
+                    value={quickBarStatus.accelerator}
+                    options={quickBarAcceleratorOptions}
+                    onChange={(val) => void updateQuickBar({ accelerator: String(val) })}
+                    ariaLabel="全局快捷浮窗快捷键"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void window.knowriaDesktop?.toggleQuickBar?.()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 text-body-sm text-ink transition-colors hover:bg-hover"
+                >
+                  <Command size={13} className="text-secondary" />
+                  <span>立即呼出</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 组 5：文件预览渲染 */}
+        <section className="divide-y divide-line/70 rounded-2xl border border-line bg-surface px-5 py-4">
           <ToggleRow
             title="本机 LibreOffice 排版增强"
             description="默认关闭：使用 Knowria 内置渲染引擎预览 Word/PPT/PDF/Excel，不依赖电脑安装任何外部软件。开启后：若本机已安装 LibreOffice，将用原生排版引擎渲染 Office 页面，还原度更高（首次转换约 1–3 秒）。"
             checked={nativeOffice}
             onChange={(v) => { setNativeOffice(v); writeNativeOfficeEnabled(v); notifySuccess(v ? '已开启本机 LibreOffice 排版增强' : '已切换为内置纯前端渲染引擎'); }}
           />
+
+          <div className="flex items-center justify-between gap-4 pt-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-body font-medium text-ink">随身伴侣模式（手机 / 平板 PWA）</div>
+              <p className="mt-1 text-body-sm leading-relaxed text-muted">
+                在局域网或自托管地址访问 <code className="rounded bg-subtle px-1.5 py-0.5 font-mono text-caption text-ink">/?view=companion</code>，即可在手机上快速收集笔记、阅读后台简报并审批操作确认卡片。
+              </p>
+            </div>
+            <a
+              href="/?view=companion"
+              target="_blank"
+              rel="noreferrer"
+              className="mc-btn mc-btn-secondary shrink-0"
+            >
+              <span>打开伴侣页</span>
+            </a>
+          </div>
         </section>
 
         {onRunOnboarding && (

@@ -3,7 +3,9 @@ import { motion } from 'framer-motion';
 import {
   Activity,
   Blocks,
+  Bookmark,
   BookOpen,
+  Clock,
   Cpu,
   HardDrive,
   ListTodo,
@@ -29,6 +31,8 @@ import type {
 
 const AppearanceAdminView = lazy(() => import('../admin/AppearanceAdminView').then(m => ({ default: m.AppearanceAdminView })));
 const BehaviorSettingsPanel = lazy(() => import('./BehaviorSettingsPanel').then(m => ({ default: m.BehaviorSettingsPanel })));
+const PersonalMemoryPanel = lazy(() => import('./PersonalMemoryPanel').then(m => ({ default: m.PersonalMemoryPanel })));
+const AutomationsPanel = lazy(() => import('./AutomationsPanel').then(m => ({ default: m.AutomationsPanel })));
 const ModelConfigPanel = lazy(() => import('./ModelConfigPanel').then(m => ({ default: m.ModelConfigPanel })));
 const StorageSettingsPanel = lazy(() => import('./StorageSettingsPanel').then(m => ({ default: m.StorageSettingsPanel })));
 const ChannelIntegrationsView = lazy(() => import('../admin/ChannelIntegrationsView').then(m => ({ default: m.ChannelIntegrationsView })));
@@ -42,6 +46,8 @@ const PluginsPanel = lazy(() => import('./PluginsPanel').then(m => ({ default: m
 export type SettingsSectionId =
   | 'appearance'
   | 'behavior'
+  | 'memory'
+  | 'automations'
   | 'models'
   | 'storage'
   | 'plugins'
@@ -65,6 +71,8 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: 'appearance', label: '外观与主题', icon: Palette },
       { id: 'behavior', label: '行为', icon: SlidersHorizontal },
+      { id: 'memory', label: '个人记忆', icon: Bookmark },
+      { id: 'automations', label: '自动化', icon: Clock },
       { id: 'models', label: '模型服务', icon: Cpu },
       { id: 'storage', label: '文件存储', icon: HardDrive },
     ],
@@ -135,6 +143,8 @@ interface SettingsDialogProps {
   onBackupRestored?: (summary: import('../../../../shared/workspace-backup').RestoreSummary) => Promise<void>;
   // Cross-page actions (close dialog and navigate)
   onOpenKnowledgeConfig: (kbId: string) => void;
+  onOpenNote?: (noteId: string) => void;
+  onOpenThread?: (threadId: string) => void;
   onRefreshKnowledgeBases: () => Promise<void>;
   onRunHarnessAction: (runId: string, action: 'resume' | 'retry') => Promise<void>;
 }
@@ -168,6 +178,8 @@ export function SettingsDialog({
   onCreateWorkspace,
   onBackupRestored,
   onOpenKnowledgeConfig,
+  onOpenNote,
+  onOpenThread,
   onRefreshKnowledgeBases,
   onRunHarnessAction,
 }: SettingsDialogProps) {
@@ -308,6 +320,18 @@ export function SettingsDialog({
             )}
 
             {section === 'behavior' && <BehaviorSettingsPanel onRunOnboarding={onRunOnboarding} />}
+
+            {section === 'memory' && <PersonalMemoryPanel />}
+
+            {section === 'automations' && (
+              <AutomationsPanel
+                knowledgeBases={knowledgeBases}
+                canManageInstance={canManageInstance}
+                canWrite={canWriteWorkspace}
+                onOpenNote={onOpenNote}
+                onOpenThread={onOpenThread}
+              />
+            )}
 
             {section === 'models' && (
               <ModelConfigPanel

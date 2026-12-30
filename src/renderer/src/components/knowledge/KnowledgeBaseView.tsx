@@ -9,6 +9,7 @@ import { FilePlus2, Sparkles,
   Download,
   FileText,
   FlaskConical,
+  FolderSync,
   GitFork,
   Globe,
   Image as ImageIcon,
@@ -55,6 +56,7 @@ import {
   type UploadQueueFileItem,
 } from './UploadDocumentsModal';
 import { KnowledgeBaseAccessDrawer } from './KnowledgeBaseAccessDrawer';
+import { FolderWatchDrawer } from './FolderWatchDrawer';
 import { IngestionPipelineFlow } from './IngestionPipelineFlow';
 import type { KnowledgeCategoryFilter } from './KnowledgeCompositionBar';
 import { KnowledgeGalleryView } from './KnowledgeGalleryView';
@@ -211,6 +213,27 @@ export function KnowledgeBaseView({
   const [isRefreshingActiveKb, setIsRefreshingActiveKb] = useState(false);
   const [isExportingKnowledgeBase, setIsExportingKnowledgeBase] = useState(false);
   const [isAccessDrawerOpen, setIsAccessDrawerOpen] = useState(false);
+  const [isFolderWatchDrawerOpen, setIsFolderWatchDrawerOpen] = useState(false);
+  const [activeFolderWatchCount, setActiveFolderWatchCount] = useState(0);
+
+  useEffect(() => {
+    const kbId = activeKb?.id;
+    if (!kbId) {
+      setActiveFolderWatchCount(0);
+      return;
+    }
+    let cancelled = false;
+    api.listFolderWatches(kbId, { silent: true })
+      .then((list) => {
+        if (!cancelled) setActiveFolderWatchCount(list.filter((item) => item.enabled).length);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveFolderWatchCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeKb?.id]);
   const [isCreatingKb, setIsCreatingKb] = useState(false);
   const [editingKb, setEditingKb] = useState<KnowledgeBase | null>(null);
   const [organizingDocument, setOrganizingDocument] = useState<KnowledgeDocument | null>(null);
@@ -2270,6 +2293,19 @@ export function KnowledgeBaseView({
 
               <button
                 type="button"
+                onClick={() => setIsFolderWatchDrawerOpen(true)}
+                title="绑定本地目录自动同步文档"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-body-sm text-secondary transition-colors hover:border-line-strong hover:text-ink"
+              >
+                <FolderSync size={14} />
+                <span className="hidden sm:inline">目录同步</span>
+                {activeFolderWatchCount > 0 && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setSettingsDrawerTab('config')}
                 title="知识库索引配置与召回测试"
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-body-sm text-secondary transition-colors hover:border-line-strong hover:text-ink"
@@ -3600,6 +3636,15 @@ export function KnowledgeBaseView({
         canWrite={canWrite}
         canManageWorkspace={canManageWorkspace}
         onClose={() => setIsAccessDrawerOpen(false)}
+      />
+
+      <FolderWatchDrawer
+        visible={isFolderWatchDrawerOpen}
+        knowledgeBase={activeKb}
+        canWrite={canWrite}
+        onClose={() => setIsFolderWatchDrawerOpen(false)}
+        onWatchesChanged={(list) => setActiveFolderWatchCount(list.filter((item) => item.enabled).length)}
+        onSynced={() => void handleRefreshActiveKb()}
       />
 
       {kbFormDialog}

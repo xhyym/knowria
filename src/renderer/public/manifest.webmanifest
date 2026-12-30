@@ -1,0 +1,17 @@
+{
+  "name": "Knowria 随身伴侣",
+  "short_name": "Knowria",
+  "description": "个人知识收集、后台简报与操作确认",
+  "start_url": "/?view=companion",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#3370FF",
+  "icons": [
+    {
+      "src": "/knowria-app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

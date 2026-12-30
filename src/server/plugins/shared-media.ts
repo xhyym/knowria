@@ -13,7 +13,7 @@ export interface ResolvedImageAsset {
   license?: string;
 }
 
-async function assertPublicHttpUrl(rawUrl: string): Promise<void> {
+export async function assertPublicHttpUrl(rawUrl: string): Promise<void> {
   const u = new URL(rawUrl);
   if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('图片链接仅支持 HTTP/HTTPS');
   const host = u.hostname.replace(/^\[|\]$/gu, '').toLowerCase();

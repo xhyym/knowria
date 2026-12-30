@@ -10,6 +10,10 @@ import { readRuntimeSettings } from './settings-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { readAgentBehaviorSettings, resolveChatModelEndpoint } from './model-config-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { buildUserMemoryPromptBlock, scheduleMemoryExtractionFromTurn } from './user-memory-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { buildSpacePromptBlock, getSpaceById } from './space-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { listScopedExternalMcpTools, type ScopedExternalMcpTool } from './mcp-integration-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { persistChatTurn, readConversation } from './conversation-service.ts';
@@ -27,6 +31,8 @@ import { describeHarnessToolConfirmation, executeHarnessTool, HarnessToolAuthori
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { RequestContext } from './access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { assertKnowledgeBaseAccess } from './access-control-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { HarnessCheckpoint } from '../repositories/harness-repository.ts';
 
 const MAX_TOOL_INVOCATIONS = 12;
@@ -39,6 +45,7 @@ export interface ChatRunInput {
   message: string;
   knowledgeBaseId?: string;
   knowledgeBaseIds?: string[];
+  spaceId?: string;
   model?: string;
   enableThinking?: boolean;
   ragOnly?: boolean;
@@ -144,9 +151,22 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
   }
   const threadId = input.threadId || `thread-${randomUUID()}`;
   const existing = await readConversation(threadId, input.context);
+  const activeSpace = input.spaceId ? await getSpaceById(input.context.workspaceId, input.spaceId).catch(() => undefined) : undefined;
+  const accessibleSpaceKbIds: string[] = [];
+  if (activeSpace?.knowledgeBaseIds.length) {
+    for (const kbId of activeSpace.knowledgeBaseIds) {
+      try {
+        await assertKnowledgeBaseAccess(input.context, kbId, 'read');
+        accessibleSpaceKbIds.push(kbId);
+      } catch {
+        // 跳过当前用户无权读取的知识库
+      }
+    }
+  }
   const knowledgeBaseIds = [...new Set([
     ...(input.knowledgeBaseIds ?? []).map(id => id.trim()).filter(Boolean),
     ...(input.knowledgeBaseId ? [input.knowledgeBaseId.trim()] : []),
+    ...accessibleSpaceKbIds,
   ])].slice(0, 5);
   const knowledgeBaseId = knowledgeBaseIds[0] ?? null;
   const title = existing?.title ?? message.slice(0, 40);
@@ -320,8 +340,10 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
       }
     }
     const pluginHintBlock = pluginHints.length > 0 ? `\n\n${pluginHints.join('\n')}` : '';
+    const memoryPromptBlock = await buildUserMemoryPromptBlock(input.context.userId).catch(() => '');
+    const spacePromptBlock = activeSpace ? buildSpacePromptBlock(activeSpace) : '';
     const internalMetaHint = '\n\n【内部数据约定】历史对话消息末尾可能出现的 HTML 注释 `<!--KNOWRIA_INTERNAL_FILES [...]-->` 记录了该条消息生成或引用的文件 fileId，仅供你在后续调用 office/word/sheet/slide/pdf 工具时作为 fileId 参数使用。**严禁在回复中复述、提及或展示这段注释或其中的 fileId 字符串**（用户通过界面卡片查看和下载文件）。';
-    const systemWithBehavior = `${system}${pluginHintBlock}${internalMetaHint}\n\n行为要求：${behaviorDirectives.join('')}`;
+    const systemWithBehavior = `${system}${spacePromptBlock}${memoryPromptBlock}${pluginHintBlock}${internalMetaHint}\n\n行为要求：${behaviorDirectives.join('')}`;
 
     const messages: ModelChatMessage[] = resumeCheckpoint
       ? resumeCheckpoint.messages.map(item => ({ ...item, ...(item.toolCalls ? { toolCalls: item.toolCalls.map(call => ({ ...call })) } : {}) }))
@@ -705,6 +727,13 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
     };
     yield* publish(doneEvent);
     runFinished = true;
+    scheduleMemoryExtractionFromTurn({
+      userId: input.context.userId,
+      threadId: saved.id,
+      userMessage: message,
+      assistantAnswer: normalizedAnswer,
+      chatConfig: effectivePrimaryChat,
+    });
   } catch (error) {
     if (input.signal?.aborted) {
       // 手动停止：先落库用户提问与已生成的半截回答（saveTurn 要求运行处于未完成状态），再标记运行已取消

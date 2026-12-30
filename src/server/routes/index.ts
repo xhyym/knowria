@@ -20,7 +20,7 @@ import { assertKnowledgeBaseAccess } from '../application/access-control-service
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { readConversation } from '../application/conversation-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { readHarnessToolConfirmation, resolveHarnessToolConfirmation } from '../application/harness-service.ts';
+import { listPendingHarnessApprovals, readHarnessToolConfirmation, resolveHarnessToolConfirmation } from '../application/harness-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { handleMediaRoute } from './media.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -36,6 +36,16 @@ import { handleWorkspaceBackupRoute } from './workspace-backup.ts';
 import { handlePluginFilesRoute } from './plugin-files.ts';
 import { handlePluginsRoute } from './plugins.ts';
 import { handleModelConfigRoute } from './model-config.ts';
+// @ts-ignore
+import { handleUserMemoryRoute } from './user-memory.ts';
+// @ts-ignore
+import { handleFolderWatchRoute } from './folder-watch.ts';
+// @ts-ignore
+import { handleLocalDirectoriesRoute } from './local-directories.ts';
+// @ts-ignore
+import { handleAutomationsRoute } from './automations.ts';
+// @ts-ignore
+import { handleSpacesRoute } from './spaces.ts';
 
 /** 按领域分发 API 请求，返回 false 表示没有匹配的路由。 */
 export async function dispatchApiRequest(request: IncomingMessage, response: ServerResponse, pathname: string, context: RequestContext): Promise<boolean> {
@@ -51,6 +61,16 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
   if (request.method === 'GET' && pathname === '/api/harness/runs') {
     authorizeWorkspaceAction(context, 'read');
     sendJson(response, 200, await listRecentHarnessRuns(context.workspaceId));
+    return true;
+  }
+  if (request.method === 'GET' && pathname === '/api/harness/approvals/pending') {
+    authorizeWorkspaceAction(context, 'read');
+    const pendingList = await listPendingHarnessApprovals({
+      workspaceId: context.workspaceId,
+      userId: context.userId,
+      isInstanceAdmin: context.isInstanceAdmin,
+    });
+    sendJson(response, 200, pendingList);
     return true;
   }
   const approvalMatch = /^\/api\/harness\/runs\/([^/]+)\/approvals\/([^/]+)$/u.exec(pathname);
@@ -212,6 +232,11 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
   if (await handlePluginFilesRoute(request, response, pathname, context)) return true;
   if (await handlePluginsRoute(request, response, pathname, context)) return true;
   if (await handleOnboardingRoute(request, response, pathname, context)) return true;
+  if (await handleUserMemoryRoute(request, response, pathname, context)) return true;
+  if (await handleFolderWatchRoute(request, response, pathname, context)) return true;
+  if (await handleLocalDirectoriesRoute(request, response, pathname, context)) return true;
+  if (await handleAutomationsRoute(request, response, pathname, context)) return true;
+  if (await handleSpacesRoute(request, response, pathname, context)) return true;
   if (await handleFestivalThemeRoute(request, response, pathname, context)) return true;
   if (await handleIconAssetRoute(request, response, pathname, context)) return true;
   if (await handleMediaRoute(request, response, pathname, context)) return true;

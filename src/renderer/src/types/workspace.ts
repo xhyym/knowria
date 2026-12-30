@@ -141,7 +141,7 @@ export interface WorkspaceInvitationRecord {
   status: 'pending' | 'accepted' | 'expired' | 'revoked';
 }
 
-export type ActiveSection = 'chat' | 'knowledge' | 'notes';
+export type ActiveSection = 'chat' | 'spaces' | 'knowledge' | 'notes';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -182,5 +182,25 @@ export type {
   ModelRoleEndpointTestResult,
   TestModelRoleEndpointRequest,
   ListProfileModelsRequest,
+  UserMemoryCategory,
+  UserMemoryItem,
+  UserMemoryStore,
+  FolderWatchBinding,
+  FolderWatchSyncSummary,
+  DesktopNavigateTarget,
+  DesktopQuickBarStatus,
+  LocalDirectoryAccessMode,
+  AuthorizedLocalDirectory,
+  AutomationTriggerType,
+  AutomationScheduleKind,
+  AutomationDeliveryTarget,
+  AutomationRunStatus,
+  AutomationScheduleConfig,
+  AutomationRule,
+  AutomationRunRecord,
+  SpaceAccentTone,
+  SpaceRecord,
+  SpacePlaybookTemplate,
+  PendingApprovalSummary,
 } from '../../../shared/contracts';
 export { MODEL_ROLE_LABELS, MODEL_ROLE_CAPABILITIES } from '../../../shared/contracts';

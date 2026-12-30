@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { DesktopFilePickerResult, DesktopUpdateState } from '../shared/contracts';
+import type { DesktopFilePickerResult, DesktopNavigateTarget, DesktopQuickBarStatus, DesktopUpdateState } from '../shared/contracts';
 
 declare global {
   interface Window {
@@ -19,6 +19,15 @@ declare global {
       installUpdate?: () => Promise<void>;
       getUpdateState?: () => Promise<DesktopUpdateState>;
       onUpdateState?: (listener: (state: DesktopUpdateState) => void) => () => void;
+      hideQuickBar?: () => Promise<void>;
+      resizeQuickBar?: (height: number) => Promise<void>;
+      setQuickBarPinned?: (pinned: boolean) => Promise<void>;
+      openMainTarget?: (target?: DesktopNavigateTarget) => Promise<void>;
+      getQuickBarStatus?: () => Promise<DesktopQuickBarStatus>;
+      setQuickBarConfig?: (patch: { enabled?: boolean; accelerator?: string }) => Promise<DesktopQuickBarStatus>;
+      toggleQuickBar?: () => Promise<void>;
+      onQuickBarFocus?: (listener: () => void) => () => void;
+      onNavigateTarget?: (listener: (target: DesktopNavigateTarget) => void) => () => void;
     };
   }
 }

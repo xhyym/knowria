@@ -594,6 +594,8 @@ export interface ChatStreamRequest {
   knowledgeBaseId?: string | null;
   /** 多知识库同时挂载（最多 5 个）；与 knowledgeBaseId 合并去重 */
   knowledgeBaseIds?: string[];
+  /** 关联个人场景空间 ID（自动应用空间专属指令与绑定知识库） */
+  spaceId?: string | null;
   model?: string;
   /** 仅依据已选知识库资料回答，资料不足时要求模型明确说明。 */
   ragOnly?: boolean;
@@ -1236,3 +1238,191 @@ export interface OnboardingEnvironmentSnapshot {
   libreOffice: OnboardingCheckItem;
   checkedAt: string;
 }
+
+/** 个人长期记忆分类（按日常工作维度划分） */
+export type UserMemoryCategory = 'preference' | 'profile' | 'project' | 'rule';
+
+export interface UserMemoryItem {
+  id: string;
+  category: UserMemoryCategory;
+  content: string;
+  source: 'auto' | 'manual';
+  sourceThreadId?: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserMemoryStore {
+  enabled: boolean;
+  autoExtract: boolean;
+  items: UserMemoryItem[];
+  updatedAt: string;
+}
+
+/** 本地目录自动监听同步配置 */
+export type FolderWatchStatus = 'watching' | 'syncing' | 'paused' | 'error';
+
+export interface FolderWatchBinding {
+  id: string;
+  workspaceId: string;
+  knowledgeBaseId: string;
+  folderPath: string;
+  recursive: boolean;
+  enabled: boolean;
+  syncDeletes: boolean;
+  status: FolderWatchStatus;
+  lastError?: string;
+  lastSyncedAt?: string;
+  trackedFileCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FolderWatchSyncSummary {
+  binding: FolderWatchBinding;
+  addedCount: number;
+  updatedCount: number;
+  deletedCount: number;
+  skippedCount: number;
+}
+
+/** 桌面全局快捷浮窗跳转主窗口目标 */
+export interface DesktopNavigateTarget {
+  section: 'chat' | 'notes' | 'knowledge';
+  threadId?: string;
+  noteId?: string;
+  knowledgeBaseId?: string;
+}
+
+export interface DesktopQuickBarStatus {
+  supported: boolean;
+  enabled: boolean;
+  accelerator: string;
+  registered: boolean;
+}
+
+/** 受控本地目录授权（供对话 Agent 与自动化任务读写本机指定目录） */
+export type LocalDirectoryAccessMode = 'read' | 'read_write';
+
+export interface AuthorizedLocalDirectory {
+  id: string;
+  workspaceId: string;
+  label: string;
+  folderPath: string;
+  accessMode: LocalDirectoryAccessMode;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 后台自动化规则与运行记录 */
+export type AutomationTriggerType = 'schedule' | 'folder_event';
+export type AutomationScheduleKind = 'interval' | 'daily' | 'weekly';
+export type AutomationDeliveryTarget = 'note' | 'thread' | 'local_file';
+export type AutomationRunStatus = 'running' | 'succeeded' | 'failed';
+
+export interface AutomationScheduleConfig {
+  kind: AutomationScheduleKind;
+  /** interval 模式下每隔多少分钟执行一次（15 ~ 10080） */
+  intervalMinutes?: number;
+  /** daily / weekly 模式的小时（0 ~ 23） */
+  hour?: number;
+  /** daily / weekly 模式的分钟（0 ~ 59） */
+  minute?: number;
+  /** weekly 模式的星期几（0=周日 .. 6=周六） */
+  weekday?: number;
+}
+
+export interface AutomationRule {
+  id: string;
+  workspaceId: string;
+  createdBy: string;
+  name: string;
+  description?: string;
+  prompt: string;
+  triggerType: AutomationTriggerType;
+  schedule?: AutomationScheduleConfig;
+  folderWatchId?: string;
+  spaceId?: string;
+  knowledgeBaseIds: string[];
+  deliveryTarget: AutomationDeliveryTarget;
+  localDirectoryId?: string;
+  localFilePattern?: string;
+  enabled: boolean;
+  lastRunAt?: string;
+  nextRunAt?: string;
+  lastRunStatus?: AutomationRunStatus;
+  lastError?: string;
+  runCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AutomationRunRecord {
+  id: string;
+  automationId: string;
+  automationName: string;
+  workspaceId: string;
+  triggerReason: 'schedule' | 'folder_event' | 'manual';
+  status: AutomationRunStatus;
+  summary?: string;
+  outputNoteId?: string;
+  outputThreadId?: string;
+  outputFilePath?: string;
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
+}
+
+/** 个人场景空间（Spaces）与场景模板（Playbooks） */
+export type SpaceAccentTone = 'blue' | 'slate' | 'emerald' | 'amber' | 'rose';
+
+export interface SpaceRecord {
+  id: string;
+  workspaceId: string;
+  createdBy: string;
+  name: string;
+  description: string;
+  tone: SpaceAccentTone;
+  instructions: string;
+  knowledgeBaseIds: string[];
+  folderWatchIds: string[];
+  authorizedDirectoryIds: string[];
+  mcpServerIds: string[];
+  pinnedNoteIds: string[];
+  defaultModel?: string;
+  defaultTaskMode?: HarnessTaskMode;
+  templateId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SpacePlaybookTemplate {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  tone: SpaceAccentTone;
+  instructions: string;
+  defaultTaskMode: HarnessTaskMode;
+  suggestedAutomation?: {
+    name: string;
+    prompt: string;
+    triggerType: AutomationTriggerType;
+    schedule?: AutomationScheduleConfig;
+    deliveryTarget: AutomationDeliveryTarget;
+  };
+}
+
+/** 随身伴侣页待确认项摘要 */
+export interface PendingApprovalSummary {
+  runId: string;
+  threadId: string;
+  query: string;
+  approvalId: string;
+  toolName: string;
+  summary: string;
+  createdAt: string;
+}
+

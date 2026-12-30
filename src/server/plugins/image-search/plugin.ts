@@ -2,7 +2,7 @@ import type { HarnessToolRegistration } from '../../harness/tools.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { createArtifactPluginFile, toArtifactMeta } from '../../application/plugin-file-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { assertPublicHttpUrl } from '../../network/url-safety.ts';
+import { assertPublicHttpUrl } from '../shared-media.ts';
 import type { KnowriaPluginDefinition } from '../types.ts';
 
 export interface SearchedImage {

@@ -58,6 +58,22 @@ import type {
   SharedKnowledgeAnswer,
   SharedKnowledgeBaseInfo,
   UpdateIconAssetRequest,
+  UserMemoryCategory,
+  UserMemoryItem,
+  UserMemoryStore,
+  FolderWatchBinding,
+  FolderWatchSyncSummary,
+  AuthorizedLocalDirectory,
+  LocalDirectoryAccessMode,
+  AutomationRule,
+  AutomationRunRecord,
+  AutomationScheduleConfig,
+  AutomationTriggerType,
+  AutomationDeliveryTarget,
+  SpaceRecord,
+  SpacePlaybookTemplate,
+  SpaceAccentTone,
+  PendingApprovalSummary,
   UpdateKnowledgeBaseRequest,
   UpdateMcpServerRequest,
   UpdateDocumentOrganizationRequest,
@@ -1705,4 +1721,218 @@ export const api = {
   ): Promise<void> {
     return streamEvents('/chat/streams/attach', { threadId, fromIndex }, onEvent, signal);
   },
+
+  // ── 个人长期记忆 ──
+  getUserMemory: (options?: { silent?: boolean }) =>
+    requestJson<UserMemoryStore>('/memory', undefined, options),
+
+  updateUserMemorySettings: (
+    payload: { enabled?: boolean; autoExtract?: boolean },
+    options?: { silent?: boolean },
+  ) =>
+    requestJson<UserMemoryStore>('/memory/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }, options),
+
+  addUserMemoryItem: (payload: { category: UserMemoryCategory; content: string }) =>
+    requestJson<{ store: UserMemoryStore; item: UserMemoryItem }>('/memory/items', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateUserMemoryItem: (
+    id: string,
+    payload: { content?: string; category?: UserMemoryCategory; enabled?: boolean },
+  ) =>
+    requestJson<{ store: UserMemoryStore; item: UserMemoryItem }>(`/memory/items/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteUserMemoryItem: (id: string) =>
+    requestJson<{ store: UserMemoryStore; deleted: boolean }>(`/memory/items/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  clearUserMemoryItems: (source?: 'auto' | 'manual') =>
+    requestJson<UserMemoryStore>(source ? `/memory/items?source=${encodeURIComponent(source)}` : '/memory/items', {
+      method: 'DELETE',
+    }),
+
+  // ── 本地目录自动监听同步 ──
+  listFolderWatches: (knowledgeBaseId?: string, options?: { silent?: boolean }) =>
+    requestJson<FolderWatchBinding[]>(
+      knowledgeBaseId
+        ? `/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/folder-watches`
+        : '/folder-watches',
+      undefined,
+      options,
+    ),
+
+  createFolderWatch: (
+    knowledgeBaseId: string,
+    payload: { folderPath: string; recursive?: boolean; syncDeletes?: boolean },
+  ) =>
+    requestJson<FolderWatchBinding>(`/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/folder-watches`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateFolderWatch: (
+    id: string,
+    payload: { enabled?: boolean; recursive?: boolean; syncDeletes?: boolean },
+  ) =>
+    requestJson<FolderWatchBinding>(`/folder-watches/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  syncFolderWatchNow: (id: string) =>
+    requestJson<FolderWatchSyncSummary>(`/folder-watches/${encodeURIComponent(id)}/sync`, {
+      method: 'POST',
+    }),
+
+  deleteFolderWatch: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/folder-watches/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // ── 受控本地目录授权 ──
+  listLocalDirectories: (options?: { silent?: boolean }) =>
+    requestJson<AuthorizedLocalDirectory[]>('/local-directories', undefined, options),
+
+  createLocalDirectory: (payload: { folderPath: string; label?: string; accessMode?: LocalDirectoryAccessMode }) =>
+    requestJson<AuthorizedLocalDirectory>('/local-directories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateLocalDirectory: (
+    id: string,
+    payload: { label?: string; accessMode?: LocalDirectoryAccessMode; enabled?: boolean },
+  ) =>
+    requestJson<AuthorizedLocalDirectory>(`/local-directories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteLocalDirectory: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/local-directories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // ── 后台自动化规则与运行记录 ──
+  listAutomations: (spaceId?: string, options?: { silent?: boolean }) =>
+    requestJson<AutomationRule[]>(
+      spaceId ? `/automations?spaceId=${encodeURIComponent(spaceId)}` : '/automations',
+      undefined,
+      options,
+    ),
+
+  createAutomation: (payload: {
+    name: string;
+    description?: string;
+    prompt: string;
+    triggerType: AutomationTriggerType;
+    schedule?: AutomationScheduleConfig;
+    folderWatchId?: string;
+    spaceId?: string;
+    knowledgeBaseIds?: string[];
+    deliveryTarget?: AutomationDeliveryTarget;
+    localDirectoryId?: string;
+    localFilePattern?: string;
+    enabled?: boolean;
+  }) =>
+    requestJson<AutomationRule>('/automations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateAutomation: (id: string, payload: Record<string, unknown>) =>
+    requestJson<AutomationRule>(`/automations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAutomation: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/automations/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  runAutomationNow: (id: string) =>
+    requestJson<AutomationRunRecord>(`/automations/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+    }),
+
+  listAutomationRuns: (options?: { automationId?: string; limit?: number; silent?: boolean }) => {
+    const params = new URLSearchParams();
+    if (options?.automationId) params.set('automationId', options.automationId);
+    if (options?.limit) params.set('limit', String(options.limit));
+    const suffix = params.size > 0 ? `?${params.toString()}` : '';
+    return requestJson<AutomationRunRecord[]>(`/automations/runs${suffix}`, undefined, options);
+  },
+
+  // ── 个人场景空间（Spaces）与场景模板 ──
+  listSpaceTemplates: (options?: { silent?: boolean }) =>
+    requestJson<SpacePlaybookTemplate[]>('/spaces/templates', undefined, options),
+
+  listSpaces: (options?: { silent?: boolean }) =>
+    requestJson<SpaceRecord[]>('/spaces', undefined, options),
+
+  createSpace: (payload: {
+    name: string;
+    description?: string;
+    tone?: SpaceAccentTone;
+    instructions?: string;
+    knowledgeBaseIds?: string[];
+    folderWatchIds?: string[];
+    authorizedDirectoryIds?: string[];
+    mcpServerIds?: string[];
+    pinnedNoteIds?: string[];
+    defaultModel?: string;
+    defaultTaskMode?: 'answer' | 'research' | 'summary';
+  }) =>
+    requestJson<SpaceRecord>('/spaces', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createSpaceFromTemplate: (payload: {
+    templateId: string;
+    customName?: string;
+    knowledgeBaseIds?: string[];
+    createSuggestedAutomation?: boolean;
+  }) =>
+    requestJson<{ space: SpaceRecord; automationCreated: boolean }>('/spaces/from-template', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  importSpaceTemplate: (payload: {
+    name: string;
+    description?: string;
+    tone?: SpaceAccentTone;
+    instructions?: string;
+    defaultTaskMode?: 'answer' | 'research' | 'summary';
+  }) =>
+    requestJson<SpaceRecord>('/spaces/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateSpace: (id: string, payload: Record<string, unknown>) =>
+    requestJson<SpaceRecord>(`/spaces/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteSpace: (id: string) =>
+    requestJson<{ deleted: boolean }>(`/spaces/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // ── 待人工确认的 Harness 审批 ──
+  listPendingApprovals: (options?: { silent?: boolean }) =>
+    requestJson<PendingApprovalSummary[]>('/harness/approvals/pending', undefined, options),
 };

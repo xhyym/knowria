@@ -12,6 +12,15 @@ import { isHarnessToolWrite, type HarnessToolContext } from '../harness/tools.ts
 import { listScopedExternalMcpTools } from './mcp-integration-service.ts';
 
 const confirmationWaiters = new Map<string, (approved: boolean) => void>();
+const pendingApprovalsMeta = new Map<string, {
+  runId: string;
+  workspaceId: string;
+  userId: string;
+  approvalId: string;
+  toolName: string;
+  summary: string;
+  createdAt: string;
+}>();
 const HARNESS_CONFIRMATION_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** 创建一次问答的持久化执行记录。 */
@@ -70,6 +79,7 @@ export async function requestHarnessToolConfirmation(input: {
     clearTimeout(timeout);
     signal?.removeEventListener('abort', abortRequest);
     confirmationWaiters.delete(approval.id);
+    pendingApprovalsMeta.delete(approval.id);
     settleResult(approved);
   };
   const abortRequest = (): void => {
@@ -81,6 +91,15 @@ export async function requestHarnessToolConfirmation(input: {
   const timeout = setTimeout(abortRequest, HARNESS_CONFIRMATION_TIMEOUT_MS);
   timeout.unref();
   confirmationWaiters.set(approval.id, settle);
+  pendingApprovalsMeta.set(approval.id, {
+    runId: input.runId,
+    workspaceId: input.workspaceId,
+    userId,
+    approvalId: approval.id,
+    toolName: input.toolName,
+    summary: input.summary,
+    createdAt: approval.createdAt,
+  });
   if (signal?.aborted) abortRequest();
   else signal?.addEventListener('abort', abortRequest, { once: true });
   return { approval, result };
@@ -100,6 +119,30 @@ export function getThreadAutoApprovedExternalServers(workspaceId: string, thread
 
 export function clearThreadAutoApprovedExternalServers(workspaceId: string, threadId: string): void {
   threadAutoApprovedServers.delete(`${workspaceId}:${threadId}`);
+}
+
+export async function listPendingHarnessApprovals(input: {
+  workspaceId: string;
+  userId: string;
+  isInstanceAdmin?: boolean;
+}): Promise<Array<{ runId: string; threadId: string; query: string; approvalId: string; toolName: string; summary: string; createdAt: string }>> {
+  const results: Array<{ runId: string; threadId: string; query: string; approvalId: string; toolName: string; summary: string; createdAt: string }> = [];
+  for (const meta of pendingApprovalsMeta.values()) {
+    if (meta.workspaceId !== input.workspaceId) continue;
+    if (meta.userId !== input.userId && !input.isInstanceAdmin) continue;
+    const runDetail = await readHarnessRun(meta.runId, input.workspaceId).catch(() => undefined);
+    results.push({
+      runId: meta.runId,
+      threadId: runDetail?.run.threadId ?? '',
+      query: runDetail?.run.query ?? '后台对话任务',
+      approvalId: meta.approvalId,
+      toolName: meta.toolName,
+      summary: meta.summary,
+      createdAt: meta.createdAt,
+    });
+  }
+  results.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return results;
 }
 
 /** 仅确认发起者可答复，且必须命中当前进程中实际等待的执行。 */

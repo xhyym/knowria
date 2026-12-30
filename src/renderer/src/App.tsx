@@ -9,6 +9,8 @@ import { CornerCompanionMascot } from './components/mascot/MascotMounts';
 import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
 import { SettingsDialog, type SettingsSectionId } from './components/settings/SettingsDialog';
 import { StandaloneOnboardingPage } from './components/onboarding/StandaloneOnboardingPage';
+import { QuickBarPage } from './components/quickbar/QuickBarPage';
+import { CompanionView } from './components/companion/CompanionView';
 import { HeaderBar } from './components/layout/HeaderBar';
 import { GlobalPreviewDock, useGlobalPreview } from './components/preview/GlobalPreviewProvider';
 import { Sidebar } from './components/layout/Sidebar';
@@ -37,12 +39,14 @@ import type {
   NoteSummary,
   McpServerRecord,
   RemoteModelInfo,
+  SpaceRecord,
   WorkspaceRecord,
 } from './types/workspace';
 
 import type { KnowledgeBaseTab } from './components/knowledge/KnowledgeBaseView';
 const KnowledgeBaseView = lazy(() => import('./components/knowledge/KnowledgeBaseView').then(module => ({ default: module.KnowledgeBaseView })));
 const NotesView = lazy(() => import('./components/notes/NotesView').then(module => ({ default: module.NotesView })));
+const SpacesView = lazy(() => import('./components/spaces/SpacesView').then(module => ({ default: module.SpacesView })));
 const SIDEBAR_THREAD_PAGE_SIZE = 30;
 
 function isCompactViewport(): boolean {
@@ -81,6 +85,14 @@ function App() {
   if (params?.get('window') === 'onboarding') {
     return <StandaloneOnboardingPage onCompleteLocal={() => { window.location.href = window.location.pathname; }} />;
   }
+  // 桌面端全局快捷浮窗直接在顶层渲染，保持呼出轻快、零额外轮询开销
+  if (params?.get('window') === 'quickbar') {
+    return <QuickBarPage />;
+  }
+  // 极简随身伴侣视图（适合手机/平板 PWA 收集、看简报与审批）
+  if (params?.get('view') === 'companion') {
+    return <CompanionView />;
+  }
   return <WorkspaceApp />;
 }
 
@@ -111,6 +123,8 @@ function WorkspaceApp() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [activeSection, setActiveSection] = useState<ActiveSection>('chat');
+  const [activeSpace, setActiveSpace] = useState<SpaceRecord | null>(null);
+  const [spaceCount, setSpaceCount] = useState(0);
   const [kbInitialTab, setKbInitialTab] = useState<KnowledgeBaseTab>('documents');
   const [selectedKbIdForManage, setSelectedKbIdForManage] = useState<string | null>(
     null,
@@ -1385,6 +1399,7 @@ function WorkspaceApp() {
             message: content || '请分析附加的文件内容。',
             knowledgeBaseId: knowledgeBaseIdToUse,
             knowledgeBaseIds: knowledgeBaseIdsToUse,
+            ...(activeSpace ? { spaceId: activeSpace.id } : {}),
             ragOnly: ragOnly && knowledgeBaseIdsToUse.length > 0,
             model: modelToUse,
             enableThinking: taskMode === 'research',
@@ -1461,21 +1476,34 @@ function WorkspaceApp() {
   const festivalTheme = useFestivalTheme(mascotCornerCompanionActive);
 
   const headerTitle =
-    activeSection === 'knowledge'
-      ? selectedKbIdForManage
-        ? `知识库 / ${knowledgeBases.find((kb) => kb.id === selectedKbIdForManage)?.name ?? ''}`
-        : '知识库'
-      : activeSection === 'notes'
-        ? '笔记'
-        : activeThreadSummary?.title || '新对话';
+    activeSection === 'spaces'
+      ? '场景空间'
+      : activeSection === 'knowledge'
+        ? selectedKbIdForManage
+          ? `知识库 / ${knowledgeBases.find((kb) => kb.id === selectedKbIdForManage)?.name ?? ''}`
+          : '知识库'
+        : activeSection === 'notes'
+          ? '笔记'
+          : activeThreadSummary?.title || '新对话';
 
   const headerSubtitle =
-    activeSection === 'chat' && activeKb ? activeKb.name : undefined;
+    activeSection === 'chat'
+      ? activeSpace
+        ? `空间 · ${activeSpace.name}`
+        : activeKb
+          ? activeKb.name
+          : undefined
+      : undefined;
 
   useEffect(() => {
     if (authPhase !== 'ready') return;
     let cancelled = false;
     void refreshIconRegistry();
+    void api.listSpaces({ silent: true })
+      .then((list) => {
+        if (!cancelled) setSpaceCount(list.length);
+      })
+      .catch(() => undefined);
     void api.listMcpServers()
       .then((list) => {
         if (!cancelled) setMcpServers(list);
@@ -1487,6 +1515,41 @@ function WorkspaceApp() {
       cancelled = true;
     };
   }, [authPhase, activeWorkspaceId]);
+
+  const handleDesktopNavigateRef = useRef<(target: import('../../shared/contracts').DesktopNavigateTarget) => void>(() => {});
+  handleDesktopNavigateRef.current = (target) => {
+    setIsSettingsOpen(false);
+    if (target.section === 'chat' && target.threadId) {
+      void refreshThreads();
+      void handleSelectThread(target.threadId);
+      return;
+    }
+    if (target.section === 'notes') {
+      void (async () => {
+        await refreshNotes();
+        if (target.noteId && !await confirmSwitchNote(target.noteId)) return;
+        if (!await navigateToSection('notes')) return;
+        if (target.noteId) setSelectedNoteId(target.noteId);
+      })();
+      return;
+    }
+    if (target.section === 'knowledge') {
+      void (async () => {
+        await refreshKnowledgeBases();
+        if (!await navigateToSection('knowledge')) return;
+        if (target.knowledgeBaseId) setSelectedKbIdForManage(target.knowledgeBaseId);
+      })();
+    }
+  };
+
+  useEffect(() => {
+    const unsub = window.knowriaDesktop?.onNavigateTarget?.((target) => {
+      handleDesktopNavigateRef.current(target);
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
 
   if (isStandaloneOnboarding) {
     return <StandaloneOnboardingPage onCompleteLocal={() => { window.location.href = window.location.pathname; }} />;
@@ -1548,6 +1611,7 @@ function WorkspaceApp() {
           threads={threads}
           threadTotal={threadTotal}
           activeThreadId={activeThreadId}
+          spaceCount={spaceCount}
           knowledgeBaseCount={knowledgeBases.length}
           noteCount={noteCount}
           activeTaskCount={activeBackgroundTaskCount}
@@ -1614,6 +1678,24 @@ function WorkspaceApp() {
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
           >
         {/* 前台工作台视图（个人 & 全员日常使用） */}
+        {activeSection === 'chat' && activeSpace && (
+          <div className="flex shrink-0 items-center gap-3 border-b border-line/70 bg-surface/70 py-2 pr-16 pl-5 text-label">
+            <div className="flex min-w-0 items-center gap-2 text-secondary">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-brand" />
+              <span className="truncate font-medium text-ink">空间：{activeSpace.name}</span>
+              {activeSpace.description && (
+                <span className="hidden truncate text-muted md:inline">· {activeSpace.description}</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveSpace(null)}
+              className="shrink-0 rounded-md border border-line bg-canvas px-2 py-0.5 text-caption text-secondary transition-colors hover:bg-hover hover:text-ink"
+            >
+              退出空间
+            </button>
+          </div>
+        )}
         {activeSection === 'chat' && (
           <ChatWorkspace
             messages={messages}
@@ -1707,6 +1789,30 @@ function WorkspaceApp() {
               setPendingConfirmation(null);
             }}
           />
+        )}
+
+        {activeSection === 'spaces' && (
+          <Suspense fallback={<div className="flex flex-1 items-center justify-center text-[12px] text-muted">正在打开场景空间…</div>}>
+            <SpacesView
+              knowledgeBases={knowledgeBases}
+              mcpServers={mcpServers}
+              canWrite={canWriteWorkspace}
+              onSpacesCountChange={setSpaceCount}
+              onOpenKnowledgeBase={async (kbId) => {
+                if (!await navigateToSection('knowledge')) return;
+                setSelectedKbIdForManage(kbId);
+              }}
+              onOpenAutomationsSettings={() => openSettings('automations')}
+              onStartChatInSpace={async (space) => {
+                if (!await navigateToSection('chat')) return;
+                setActiveSpace(space);
+                handleChangeKnowledgeBaseIds(space.knowledgeBaseIds);
+                if (space.defaultTaskMode) setTaskMode(space.defaultTaskMode);
+                setActiveThreadId(null);
+                setMessages([]);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeSection === 'knowledge' && (
@@ -1845,6 +1951,18 @@ function WorkspaceApp() {
           setSelectedKbIdForManage(kbId);
           setKbInitialTab('config');
           if (isCompactViewport()) setIsSidebarOpen(false);
+        }}
+        onOpenNote={async (noteId) => {
+          setIsSettingsOpen(false);
+          await refreshNotes();
+          if (!await confirmSwitchNote(noteId)) return;
+          if (!await navigateToSection('notes')) return;
+          setSelectedNoteId(noteId);
+        }}
+        onOpenThread={async (threadId) => {
+          setIsSettingsOpen(false);
+          await refreshThreads();
+          void handleSelectThread(threadId);
         }}
         onRefreshKnowledgeBases={refreshKnowledgeBases}
         onRunHarnessAction={async (runId, action) => {

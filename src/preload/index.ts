@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import type { DesktopFilePickerResult, DesktopUpdateState } from '../shared/contracts.ts';
+import type { DesktopFilePickerResult, DesktopNavigateTarget, DesktopQuickBarStatus, DesktopUpdateState } from '../shared/contracts.ts';
 
 // 只向渲染进程公开界面适配所需的运行环境信息，不开放 Node.js 能力。
 contextBridge.exposeInMainWorld('knowriaDesktop', {
@@ -21,5 +21,23 @@ contextBridge.exposeInMainWorld('knowriaDesktop', {
     const handleUpdateState = (_event: Electron.IpcRendererEvent, state: DesktopUpdateState): void => listener(state);
     ipcRenderer.on('knowria:update-state', handleUpdateState);
     return () => ipcRenderer.removeListener('knowria:update-state', handleUpdateState);
+  },
+  hideQuickBar: (): Promise<void> => ipcRenderer.invoke('knowria:hide-quickbar') as Promise<void>,
+  resizeQuickBar: (height: number): Promise<void> => ipcRenderer.invoke('knowria:resize-quickbar', height) as Promise<void>,
+  setQuickBarPinned: (pinned: boolean): Promise<void> => ipcRenderer.invoke('knowria:set-quickbar-pinned', pinned) as Promise<void>,
+  openMainTarget: (target?: DesktopNavigateTarget): Promise<void> => ipcRenderer.invoke('knowria:quickbar-open-main', target) as Promise<void>,
+  getQuickBarStatus: (): Promise<DesktopQuickBarStatus> => ipcRenderer.invoke('knowria:get-quickbar-status') as Promise<DesktopQuickBarStatus>,
+  setQuickBarConfig: (patch: { enabled?: boolean; accelerator?: string }): Promise<DesktopQuickBarStatus> =>
+    ipcRenderer.invoke('knowria:set-quickbar-config', patch) as Promise<DesktopQuickBarStatus>,
+  toggleQuickBar: (): Promise<void> => ipcRenderer.invoke('knowria:toggle-quickbar') as Promise<void>,
+  onQuickBarFocus: (listener: () => void): (() => void) => {
+    const handleFocus = (): void => listener();
+    ipcRenderer.on('knowria:quickbar-focus', handleFocus);
+    return () => ipcRenderer.removeListener('knowria:quickbar-focus', handleFocus);
+  },
+  onNavigateTarget: (listener: (target: DesktopNavigateTarget) => void): (() => void) => {
+    const handleNavigate = (_event: Electron.IpcRendererEvent, target: DesktopNavigateTarget): void => listener(target);
+    ipcRenderer.on('knowria:navigate-target', handleNavigate);
+    return () => ipcRenderer.removeListener('knowria:navigate-target', handleNavigate);
   },
 });

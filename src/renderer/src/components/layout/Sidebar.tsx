@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronsUpDown,
   FileText,
+  Layers,
   MessageSquare,
   Moon,
   PanelLeftClose,
@@ -36,6 +37,7 @@ interface SidebarProps {
   threads: ChatThreadSummary[];
   activeThreadId: string | null;
   threadTotal: number;
+  spaceCount?: number;
   knowledgeBaseCount: number;
   noteCount: number;
   activeTaskCount?: number;
@@ -113,6 +115,7 @@ export function Sidebar({
   threads,
   activeThreadId,
   threadTotal,
+  spaceCount = 0,
   knowledgeBaseCount,
   noteCount,
   activeTaskCount = 0,
@@ -149,6 +152,7 @@ export function Sidebar({
     count?: number;
   }> = [
     { id: 'chat', label: '智能对话', icon: MessageSquare },
+    { id: 'spaces', label: '空间', icon: Layers, count: spaceCount },
     { id: 'knowledge', label: '知识库', icon: BookOpen, count: knowledgeBaseCount },
     { id: 'notes', label: '笔记', icon: FileText, count: noteCount },
   ];

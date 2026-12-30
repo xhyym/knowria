@@ -60,6 +60,7 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
         const ids = [...new Set(body.knowledgeBaseIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map(v => v.trim()))].slice(0, 5);
         return ids.length > 0 ? { knowledgeBaseIds: ids } : {};
       })(),
+      ...(!replay && typeof body.spaceId === 'string' && body.spaceId.trim() ? { spaceId: body.spaceId.trim() } : {}),
       ...(replay?.model ? { model: replay.model } : typeof body.model === 'string' ? { model: body.model } : {}),
       enableThinking: replay ? replay.enableThinking : typeof body.enableThinking === 'boolean' ? body.enableThinking : taskMode === 'research',
       ragOnly: replay ? replay.ragOnly : body.ragOnly === true,

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Notification, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, screen, session, shell, systemPreferences, type IpcMainInvokeEvent } from 'electron';
 import electronUpdater from 'electron-updater';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFile, chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { MAX_DOCUMENT_UPLOAD_BYTES, SUPPORTED_DOCUMENT_EXTENSIONS, getDocumentMimeType } from '../shared/document-types';
-import type { DesktopFilePickerResult, DesktopSelectedFile, DesktopUpdateState } from '../shared/contracts';
+import type { DesktopFilePickerResult, DesktopNavigateTarget, DesktopQuickBarStatus, DesktopSelectedFile, DesktopUpdateState } from '../shared/contracts';
 
 const { autoUpdater } = electronUpdater;
 const currentDirectory = fileURLToPath(new URL('.', import.meta.url));
@@ -14,6 +14,13 @@ const desktopApiPort = Number(process.env.KNOWRIA_DESKTOP_SERVER_PORT ?? 3880);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let mainWindow: BrowserWindow | undefined;
 let onboardingWindow: BrowserWindow | undefined;
+let quickBarWindow: BrowserWindow | undefined;
+let quickBarRendererUrl = '';
+let quickBarEnabled = true;
+let quickBarAccelerator = 'Alt+Space';
+let quickBarRegistered = false;
+let quickBarPinned = false;
+let pendingMainNavigateTarget: DesktopNavigateTarget | undefined;
 let apiServer: Server | undefined;
 let shutdownStarted = false;
 let shutdownCompleted = false;
@@ -35,6 +42,15 @@ function isTrustedOnboardingOrMainRequest(event: IpcMainInvokeEvent): boolean {
   return Boolean(onboardingWindow && !onboardingWindow.isDestroyed() && event.sender === onboardingWindow.webContents && event.senderFrame === onboardingWindow.webContents.mainFrame);
 }
 
+/** 快捷浮窗仅允许调用极少量必要 IPC（隐藏、调整高度、固定、跳回主窗口、打开外链）。 */
+function isTrustedQuickBarRequest(event: IpcMainInvokeEvent): boolean {
+  return Boolean(quickBarWindow && !quickBarWindow.isDestroyed() && event.sender === quickBarWindow.webContents && event.senderFrame === quickBarWindow.webContents.mainFrame);
+}
+
+function isTrustedQuickBarOrMainRequest(event: IpcMainInvokeEvent): boolean {
+  return isTrustedRendererRequest(event) || isTrustedQuickBarRequest(event);
+}
+
 function removeExpiredFileSelections(): void {
   const expiration = Date.now() - 10 * 60 * 1000;
   for (const [fileId, selection] of selectedDocumentFiles) {
@@ -52,7 +68,7 @@ ipcMain.handle('knowria:select-storage-folder', async (event): Promise<{ cancele
 });
 
 ipcMain.handle('knowria:open-external', async (event, url: unknown): Promise<void> => {
-  if (!isTrustedOnboardingOrMainRequest(event)) throw new Error('外部链接请求来源无效');
+  if (!isTrustedOnboardingOrMainRequest(event) && !isTrustedQuickBarRequest(event)) throw new Error('外部链接请求来源无效');
   if (typeof url !== 'string' || !/^https?:\/\//iu.test(url)) throw new Error('只支持打开 http(s) 外部链接');
   const parsed = new URL(url);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('不支持的链接协议');
@@ -280,6 +296,13 @@ function createMainWindow(rendererUrl: string): void {
   mainWindow.on('closed', () => {
     mainWindow = undefined;
   });
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (pendingMainNavigateTarget && mainWindow && !mainWindow.isDestroyed()) {
+      const target = pendingMainNavigateTarget;
+      pendingMainNavigateTarget = undefined;
+      mainWindow.webContents.send('knowria:navigate-target', target);
+    }
+  });
   void mainWindow.loadURL(rendererUrl).catch((error: unknown) => {
     console.error('加载 Knowria 页面失败，请检查桌面构建产物和本地服务状态。', error);
     dialog.showErrorBox('Knowria 页面加载失败', error instanceof Error ? error.message : String(error));
@@ -483,6 +506,218 @@ ipcMain.handle('knowria:open-onboarding', async (event) => {
   await createOnboardingWindow(rendererUrl);
 });
 
+const ALLOWED_QUICKBAR_ACCELERATORS = new Set([
+  'Alt+Space',
+  'CommandOrControl+Shift+K',
+  'Alt+Shift+Space',
+  'CommandOrControl+Alt+Space',
+]);
+
+function getQuickBarPrefsPath(): string {
+  return join(app.getPath('userData'), 'data', 'quickbar-prefs.json');
+}
+
+async function loadQuickBarPrefs(): Promise<void> {
+  try {
+    const raw = await readFile(getQuickBarPrefsPath(), 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.enabled === 'boolean') quickBarEnabled = parsed.enabled;
+    if (typeof parsed.accelerator === 'string' && ALLOWED_QUICKBAR_ACCELERATORS.has(parsed.accelerator)) {
+      quickBarAccelerator = parsed.accelerator;
+    }
+  } catch {
+    // 使用默认配置
+  }
+}
+
+async function saveQuickBarPrefs(): Promise<void> {
+  const prefsPath = getQuickBarPrefsPath();
+  await mkdir(join(app.getPath('userData'), 'data'), { recursive: true, mode: 0o700 });
+  await writeFile(prefsPath, JSON.stringify({ enabled: quickBarEnabled, accelerator: quickBarAccelerator }, null, 2), { encoding: 'utf8', mode: 0o600 });
+}
+
+function getQuickBarStatusSnapshot(): DesktopQuickBarStatus {
+  return {
+    supported: true,
+    enabled: quickBarEnabled,
+    accelerator: quickBarAccelerator,
+    registered: quickBarRegistered,
+  };
+}
+
+function positionQuickBarOnActiveDisplay(win: BrowserWindow): void {
+  const cursor = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(cursor);
+  const { x, y, width, height } = display.workArea;
+  const [winWidth] = win.getSize();
+  const nextX = Math.round(x + (width - winWidth) / 2);
+  const nextY = Math.round(y + Math.max(48, Math.min(160, height * 0.16)));
+  win.setPosition(nextX, nextY, false);
+}
+
+async function ensureQuickBarWindow(): Promise<BrowserWindow> {
+  if (quickBarWindow && !quickBarWindow.isDestroyed()) return quickBarWindow;
+  const isDevelopment = Boolean(process.env.ELECTRON_RENDERER_URL);
+  const baseUrl = quickBarRendererUrl || (isDevelopment ? process.env.ELECTRON_RENDERER_URL! : `http://127.0.0.1:${desktopApiPort}/`);
+  const win = new BrowserWindow({
+    width: 680,
+    height: 220,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    webPreferences: {
+      preload: join(currentDirectory, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  quickBarWindow = win;
+  if (process.platform === 'darwin') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+  const allowedOrigin = new URL(baseUrl).origin;
+  win.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      if (new URL(navigationUrl).origin === allowedOrigin) return;
+    } catch { /* deny */ }
+    event.preventDefault();
+    if (/^https?:\/\//iu.test(navigationUrl)) void shell.openExternal(navigationUrl);
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//iu.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.on('blur', () => {
+    if (!quickBarPinned && !win.isDestroyed() && win.isVisible()) {
+      win.hide();
+    }
+  });
+  win.on('closed', () => {
+    if (quickBarWindow === win) quickBarWindow = undefined;
+  });
+
+  const targetUrl = `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}window=quickbar`;
+  await win.loadURL(targetUrl);
+  return win;
+}
+
+async function toggleQuickBar(): Promise<void> {
+  if (quickBarWindow && !quickBarWindow.isDestroyed() && quickBarWindow.isVisible()) {
+    quickBarWindow.hide();
+    return;
+  }
+  try {
+    const win = await ensureQuickBarWindow();
+    if (win.isDestroyed()) return;
+    positionQuickBarOnActiveDisplay(win);
+    win.show();
+    win.focus();
+    win.webContents.send('knowria:quickbar-focus');
+  } catch (error) {
+    console.error('呼出 Knowria 快捷浮窗失败：', error);
+  }
+}
+
+function registerQuickBarShortcut(preferred?: string): DesktopQuickBarStatus {
+  globalShortcut.unregisterAll();
+  quickBarRegistered = false;
+  if (!quickBarEnabled) return getQuickBarStatusSnapshot();
+
+  const candidates = preferred && ALLOWED_QUICKBAR_ACCELERATORS.has(preferred)
+    ? [preferred]
+    : [quickBarAccelerator, 'CommandOrControl+Shift+K', 'Alt+Shift+Space'];
+
+  for (const candidate of [...new Set(candidates)]) {
+    try {
+      if (globalShortcut.register(candidate, () => { void toggleQuickBar(); })) {
+        quickBarAccelerator = candidate;
+        quickBarRegistered = true;
+        break;
+      }
+    } catch {
+      // 尝试下一个候选快捷键
+    }
+  }
+  return getQuickBarStatusSnapshot();
+}
+
+ipcMain.handle('knowria:hide-quickbar', (event): void => {
+  if (!isTrustedQuickBarRequest(event)) throw new Error('无效来源');
+  if (quickBarWindow && !quickBarWindow.isDestroyed()) quickBarWindow.hide();
+});
+
+ipcMain.handle('knowria:resize-quickbar', (event, height: unknown): void => {
+  if (!isTrustedQuickBarRequest(event)) throw new Error('无效来源');
+  if (typeof height !== 'number' || !Number.isFinite(height)) return;
+  if (!quickBarWindow || quickBarWindow.isDestroyed()) return;
+  const clampedHeight = Math.max(136, Math.min(560, Math.ceil(height)));
+  const [currentWidth, currentHeight] = quickBarWindow.getSize();
+  if (Math.abs(currentHeight - clampedHeight) >= 2) {
+    quickBarWindow.setSize(currentWidth, clampedHeight, false);
+  }
+});
+
+ipcMain.handle('knowria:set-quickbar-pinned', (event, pinned: unknown): void => {
+  if (!isTrustedQuickBarRequest(event)) throw new Error('无效来源');
+  quickBarPinned = pinned === true;
+});
+
+ipcMain.handle('knowria:quickbar-open-main', (event, target: unknown): void => {
+  if (!isTrustedQuickBarRequest(event)) throw new Error('无效来源');
+  if (quickBarWindow && !quickBarWindow.isDestroyed()) quickBarWindow.hide();
+  let safeTarget: DesktopNavigateTarget | undefined;
+  if (target && typeof target === 'object' && !Array.isArray(target)) {
+    const raw = target as Record<string, unknown>;
+    if (raw.section === 'chat' || raw.section === 'notes' || raw.section === 'knowledge') {
+      safeTarget = {
+        section: raw.section,
+        ...(typeof raw.threadId === 'string' && raw.threadId.trim() ? { threadId: raw.threadId.trim() } : {}),
+        ...(typeof raw.noteId === 'string' && raw.noteId.trim() ? { noteId: raw.noteId.trim() } : {}),
+        ...(typeof raw.knowledgeBaseId === 'string' && raw.knowledgeBaseId.trim() ? { knowledgeBaseId: raw.knowledgeBaseId.trim() } : {}),
+      };
+    }
+  }
+  const hadLoadedMain = Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading());
+  if (!hadLoadedMain && safeTarget) pendingMainNavigateTarget = safeTarget;
+  openMainWindowNow();
+  if (hadLoadedMain && safeTarget && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('knowria:navigate-target', safeTarget);
+  }
+});
+
+ipcMain.handle('knowria:get-quickbar-status', (event): DesktopQuickBarStatus => {
+  if (!isTrustedQuickBarOrMainRequest(event)) throw new Error('无效来源');
+  return getQuickBarStatusSnapshot();
+});
+
+ipcMain.handle('knowria:set-quickbar-config', async (event, patch: unknown): Promise<DesktopQuickBarStatus> => {
+  if (!isTrustedRendererRequest(event)) throw new Error('无效来源');
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('配置格式无效');
+  const record = patch as Record<string, unknown>;
+  if (typeof record.enabled === 'boolean') quickBarEnabled = record.enabled;
+  if (typeof record.accelerator === 'string') {
+    if (!ALLOWED_QUICKBAR_ACCELERATORS.has(record.accelerator)) throw new Error('不支持的全局快捷键组合');
+    quickBarAccelerator = record.accelerator;
+  }
+  const status = registerQuickBarShortcut(typeof record.accelerator === 'string' ? record.accelerator : undefined);
+  await saveQuickBarPrefs().catch(() => undefined);
+  return status;
+});
+
+ipcMain.handle('knowria:toggle-quickbar', async (event): Promise<void> => {
+  if (!isTrustedRendererRequest(event)) throw new Error('无效来源');
+  await toggleQuickBar();
+});
+
 async function startDesktopRuntime(): Promise<void> {
   await recordStartupStage('桌面主进程进入启动流程');
   const applicationDataRoot = join(app.getPath('userData'), 'data');
@@ -541,6 +776,9 @@ async function startDesktopRuntime(): Promise<void> {
   const rendererUrl = isDevelopment
     ? process.env.ELECTRON_RENDERER_URL!
     : `http://127.0.0.1:${desktopApiPort}/`;
+  quickBarRendererUrl = rendererUrl;
+  await loadQuickBarPrefs();
+  registerQuickBarShortcut();
   configureMicrophonePermissions(new URL(rendererUrl).origin);
   await recordStartupStage('开始判断是否需要首次引导');
   let needOnboarding = false;
@@ -601,7 +839,12 @@ if (!hasSingleInstanceLock) {
     }
   });
 
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+  });
+
   app.on('before-quit', event => {
+    if (quickBarWindow && !quickBarWindow.isDestroyed()) quickBarWindow.destroy();
     if (!apiServer?.listening || shutdownCompleted) return;
     event.preventDefault();
     if (shutdownStarted) return;
