@@ -27,23 +27,33 @@ function donutPath(cx: number, cy: number, rOuter: number, rInner: number, start
   ].join(' ');
 }
 
+function toSafeNumber(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'string') {
+    const cleaned = value.trim().replace(/[,%\s]+/gu, '');
+    const parsed = Number(cleaned);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
 export function ChartWidgetCard({ widget }: { widget: ChatMessageWidget }) {
   const [type, setType] = useState<ChartType>(widget.chartType);
   const [showTable, setShowTable] = useState(false);
   const [hover, setHover] = useState<{ text: string } | null>(null);
 
-  const categories = widget.categories.slice(0, 30);
-  const series = widget.series.slice(0, 8).map((s, idx) => ({
+  const categories = (widget.categories ?? []).slice(0, 30);
+  const series = (widget.series ?? []).slice(0, 8).map((s, idx) => ({
     ...s,
     color: s.color || PALETTE[idx % PALETTE.length]!,
-    values: categories.map((_, i) => Number(s.values[i] ?? 0)),
+    values: categories.map((_, i) => toSafeNumber(s.values?.[i])),
   }));
   const unit = widget.unit || '';
 
   const { maxValue, minValue } = useMemo(() => {
-    const all = series.flatMap(s => s.values);
-    const max = Math.max(1, ...all.map(v => Math.abs(v)));
-    const min = Math.min(0, ...all);
+    const all = series.flatMap(s => s.values).filter(Number.isFinite);
+    const max = all.length > 0 ? Math.max(1, ...all.map(v => Math.abs(v))) : 1;
+    const min = all.length > 0 ? Math.min(0, ...all) : 0;
     return { maxValue: max, minValue: min };
   }, [series]);
 
@@ -123,6 +133,10 @@ export function ChartWidgetCard({ widget }: { widget: ChatMessageWidget }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        ) : series.length === 0 || categories.length === 0 ? (
+          <div className="flex h-[210px] items-center justify-center rounded-lg border border-dashed border-line text-caption text-muted">
+            暂无可展示的图表数据
           </div>
         ) : isPieLike ? (
           (() => {

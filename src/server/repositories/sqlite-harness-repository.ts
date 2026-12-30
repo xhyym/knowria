@@ -97,9 +97,13 @@ function mapRetryContext(json: string): HarnessRetryContext | undefined {
     })
     : [];
   const taskMode: HarnessTaskMode = context.taskMode === 'research' || context.taskMode === 'summary' ? context.taskMode : 'answer';
+  const knowledgeBaseIds = Array.isArray(context.knowledgeBaseIds)
+    ? [...new Set(context.knowledgeBaseIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map(id => id.trim()))]
+    : [];
   return {
     enableThinking: context.enableThinking === true,
     ragOnly: context.ragOnly === true,
+    ...(knowledgeBaseIds.length > 0 ? { knowledgeBaseIds } : {}),
     taskMode,
     attachments,
     ...(typeof context.threadExisted === 'boolean' ? { threadExisted: context.threadExisted } : {}),

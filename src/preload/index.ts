@@ -5,6 +5,8 @@ import type { DesktopFilePickerResult, DesktopUpdateState } from '../shared/cont
 // 只向渲染进程公开界面适配所需的运行环境信息，不开放 Node.js 能力。
 contextBridge.exposeInMainWorld('knowriaDesktop', {
   platform: process.platform,
+  completeOnboarding: (): Promise<void> => ipcRenderer.invoke('knowria:complete-onboarding') as Promise<void>,
+  openOnboarding: (): Promise<void> => ipcRenderer.invoke('knowria:open-onboarding') as Promise<void>,
   version: process.versions.electron,
   selectStorageFolder: (): Promise<{ canceled: boolean; path?: string }> => ipcRenderer.invoke('knowria:select-storage-folder') as Promise<{ canceled: boolean; path?: string }>,
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('knowria:open-external', url) as Promise<void>,

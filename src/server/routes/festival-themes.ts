@@ -27,7 +27,7 @@ export async function handleFestivalThemeRoute(
   }
 
   if (request.method === 'PUT' && pathname === '/api/festival-themes') {
-    authorizeWorkspaceAction(context, 'write');
+    authorizeWorkspaceAction(context, 'manage-instance');
     try {
       const body = objectBody(await readBody(request)) as Partial<FestivalThemeSettings>;
       const saved = await saveFestivalThemeSettings(body);

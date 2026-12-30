@@ -130,7 +130,13 @@ export function readZipBuffer(zip: Buffer, maxTotalBytes = 1024 * 1024 * 1024): 
     const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
     if (dataStart + compressedSize > zip.length) throw new Error('ZIP 数据块越界');
     const compressed = zip.subarray(dataStart, dataStart + compressedSize);
-    const data = method === 0 ? Buffer.from(compressed) : method === 8 ? inflateRawSync(compressed) : (() => { throw new Error(`不支持的 ZIP 压缩方法 ${method}`); })();
+    const remainingBytes = Math.max(1, maxTotalBytes - totalUncompressed);
+    const maxEntryBytes = Math.min(100 * 1024 * 1024, remainingBytes);
+    const data = method === 0
+      ? Buffer.from(compressed)
+      : method === 8
+        ? inflateRawSync(compressed, { maxOutputLength: maxEntryBytes })
+        : (() => { throw new Error(`不支持的 ZIP 压缩方法 ${method}`); })();
     if (data.length !== uncompressedSize) throw new Error(`ZIP 文件大小校验失败：${name}`);
     if (crc32(data) !== expectedCrc) throw new Error(`备份包内文件已损坏（CRC32 校验未通过）：${name}`);
     totalUncompressed += data.length;

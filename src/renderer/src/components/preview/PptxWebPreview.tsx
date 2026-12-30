@@ -221,16 +221,14 @@ export function PptxWebPreview({
           <div
             className="w-[112px] shrink-0 space-y-1 overflow-y-auto border-r border-neutral-200 bg-white px-2 py-2.5"
             onClick={(e) => {
-              let node = e.target as HTMLElement | null;
-              while (node && node !== e.currentTarget) {
-                if (node.dataset?.thumbIndex !== undefined) {
-                  onPageChange(Number(node.dataset.thumbIndex) + 1);
-                  if (layoutMode === 'list') {
-                    const target = stageRef.current?.querySelector(`[data-pptx-stage-slide="${Number(node.dataset.thumbIndex) + 1}"]`);
-                    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                  return;
-                }
+              const thumbEl = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-thumb-index]');
+              if (!thumbEl || !e.currentTarget.contains(thumbEl)) return;
+              const idx = Number(thumbEl.dataset.thumbIndex);
+              if (!Number.isFinite(idx)) return;
+              onPageChange(idx + 1);
+              if (layoutMode === 'list') {
+                const target = stageRef.current?.querySelector(`[data-pptx-stage-slide="${idx + 1}"]`);
+                target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }
             }}
           >

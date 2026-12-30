@@ -31,7 +31,7 @@ export async function handleModelConfigRoute(
   if (!pathname.startsWith('/api/model-config')) return false;
 
   if (request.method === 'PUT' && pathname === '/api/model-config/custom-chat-models') {
-    authorizeWorkspaceAction(context, 'write');
+    authorizeWorkspaceAction(context, 'manage-instance');
     const body = objectBody(await readBody(request));
     if (!Array.isArray(body.entries)) throw new HttpInputError('模型条目列表格式无效', 400);
     try {
@@ -50,7 +50,7 @@ export async function handleModelConfigRoute(
   }
 
   if (request.method === 'PUT' && pathname === '/api/model-config/behavior') {
-    authorizeWorkspaceAction(context, 'write');
+    authorizeWorkspaceAction(context, 'manage-instance');
     const body = objectBody(await readBody(request)) as Partial<AgentBehaviorSettings>;
     try {
       const saved = await saveAgentBehaviorSettings(body);

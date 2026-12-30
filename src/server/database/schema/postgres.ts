@@ -513,6 +513,9 @@ export const iconAssets = pgTable('icon_assets', {
   updatedAt: text('updated_at').notNull(),
 }, table => [
   index('idx_icon_assets_workspace').on(table.workspaceId, table.updatedAt.desc()),
+  uniqueIndex('idx_icon_assets_workspace_slot')
+    .on(table.workspaceId, table.slotKey)
+    .where(sql`${table.slotKey} is not null and ${table.slotKey} <> ''`),
 ]);
 
 export const postgresDrizzleSchema = {

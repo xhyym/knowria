@@ -23,6 +23,8 @@ function keyForUser(userId: string): string {
   return `onboarding_settings:${userId || 'local-user'}`;
 }
 
+const GLOBAL_FIRST_RUN_KEY = 'onboarding_first_run_v1';
+
 export async function readOnboardingStatus(userId: string): Promise<OnboardingStatus> {
   try {
     const raw = await settingsRepository.readAppSettingDoc(keyForUser(userId));
@@ -39,7 +41,11 @@ export async function readOnboardingStatus(userId: string): Promise<OnboardingSt
   return { completed: false, skipped: false };
 }
 
-export async function saveOnboardingStatus(userId: string, input: { completed?: boolean; skipped?: boolean }): Promise<OnboardingStatus> {
+export async function saveOnboardingStatus(
+  userId: string,
+  input: { completed?: boolean; skipped?: boolean },
+  canUpdateGlobal = false,
+): Promise<OnboardingStatus> {
   const current = await readOnboardingStatus(userId);
   const completed = typeof input.completed === 'boolean' ? input.completed : current.completed;
   const skipped = typeof input.skipped === 'boolean' ? input.skipped : current.skipped;
@@ -51,7 +57,37 @@ export async function saveOnboardingStatus(userId: string, input: { completed?: 
     updatedAt: now,
   };
   await settingsRepository.saveAppSettingDoc(keyForUser(userId), next);
+  if (canUpdateGlobal && (completed || skipped)) {
+    try { await settingsRepository.saveAppSettingDoc(GLOBAL_FIRST_RUN_KEY, { completed, skipped, updatedAt: now }); } catch { /* ignore */ }
+  }
   return next;
+}
+
+/** 判断桌面/首次启动是否需要弹出独立的系统级引导窗口（非实例管理员无需触发实例初始化引导） */
+export async function shouldShowFirstRunOnboarding(userId = 'local-user', isInstanceAdmin = true): Promise<boolean> {
+  try {
+    if (!isInstanceAdmin) return false;
+
+    // 1. 已配置对话模型的老用户永不弹
+    const { readEffectiveModelSettings } = await import('./model-config-service.ts');
+    const chat = await readEffectiveModelSettings();
+    if (chat.chat?.baseUrl?.trim() && chat.chat?.model?.trim()) return false;
+
+    // 2. 已标记过完成或跳过则不自动弹
+    const flag = await settingsRepository.readAppSettingDoc(GLOBAL_FIRST_RUN_KEY) as Record<string, unknown> | undefined;
+    if (flag && (flag.completed === true || flag.skipped === true)) return false;
+
+    // 3. 若当前用户或默认本地用户曾单独标记过也尊重
+    const userStatus = await readOnboardingStatus(userId);
+    if (userStatus.completed || userStatus.skipped) return false;
+    if (userId !== 'local-user') {
+      const localUser = await readOnboardingStatus('local-user');
+      if (localUser.completed || localUser.skipped) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function checkLocalStorageWritable(rootPath: string): Promise<{ writable: boolean; message: string }> {

@@ -8,7 +8,7 @@ import { confirmAction } from './components/ui/ConfirmDialogHost';
 import { CornerCompanionMascot } from './components/mascot/MascotMounts';
 import { ThemeWardrobeDialog } from './components/settings/ThemeWardrobeDialog';
 import { SettingsDialog, type SettingsSectionId } from './components/settings/SettingsDialog';
-import { OnboardingWizard } from './components/onboarding/OnboardingWizard';
+import { StandaloneOnboardingPage } from './components/onboarding/StandaloneOnboardingPage';
 import { HeaderBar } from './components/layout/HeaderBar';
 import { GlobalPreviewDock, useGlobalPreview } from './components/preview/GlobalPreviewProvider';
 import { Sidebar } from './components/layout/Sidebar';
@@ -74,10 +74,13 @@ const fallbackSettings: GlobalModelSettings = {
 };
 
 function App() {
-  const shareToken = typeof window === 'undefined'
-    ? null
-    : new URLSearchParams(window.location.search).get('share');
+  const params = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search);
+  const shareToken = params?.get('share');
   if (shareToken) return <SharedKnowledgeView token={shareToken} />;
+  // 桌面端独立引导小窗直接在顶层渲染，避免挂载 WorkspaceApp 的轮询、自动同步与全局快捷键
+  if (params?.get('window') === 'onboarding') {
+    return <StandaloneOnboardingPage onCompleteLocal={() => { window.location.href = window.location.pathname; }} />;
+  }
   return <WorkspaceApp />;
 }
 
@@ -116,9 +119,12 @@ function WorkspaceApp() {
 
   const [globalSettings, setGlobalSettings] =
     useState<GlobalModelSettings>(fallbackSettings);
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [isOnboardingAutoTrigger, setIsOnboardingAutoTrigger] = useState(false);
-  const onboardingCheckedRef = useRef(false);
+  const [isStandaloneOnboarding, setIsStandaloneOnboarding] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    // 桌面端独立小窗模式强制进入纯整页引导（若被系统直接调起）；浏览器模式下初次由接口判定
+    return params.get('window') === 'onboarding';
+  });
   const [availableModels, setAvailableModels] = useState<RemoteModelInfo[]>([]);
   const [selectedChatModel, setSelectedChatModel] = useState('');
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
@@ -218,8 +224,6 @@ function WorkspaceApp() {
   const [isCitationDrawerOpen, setIsCitationDrawerOpen] = useState(false);
   const [activeCitationIndex, setActiveCitationIndex] = useState<number | null>(null);
 
-  const streamAbortRef = useRef<AbortController | null>(null);
-  const streamRafRef = useRef<number | null>(null);
   const confirmationRequestRef = useRef<string | null>(null);
   const workspaceLoadSequenceRef = useRef(0);
   const taskStatusRef = useRef<Map<string, BackgroundTask['status']> | null>(null);
@@ -236,8 +240,8 @@ function WorkspaceApp() {
   useEffect(() => { activeThreadIdLiveRef.current = activeThreadId; }, [activeThreadId]);
   useEffect(() => {
     foregroundThreadKeyRef.current = activeThreadId ?? '__draft__';
-    setIsStreaming(streamingKeysRef.current.includes(foregroundThreadKeyRef.current));
-  }, [activeThreadId]);
+    setIsStreaming(streamingKeys.includes(foregroundThreadKeyRef.current));
+  }, [activeThreadId, streamingKeys]);
 
   useEffect(() => {
     if (authPhase !== 'ready' || !canWriteWorkspace || !activeWorkspaceRole) return;
@@ -283,13 +287,6 @@ function WorkspaceApp() {
     };
   }, [activeWorkspaceId, activeWorkspaceRole, authPhase, canWriteWorkspace]);
 
-  const stopStreamAnimation = useCallback(() => {
-    if (streamRafRef.current !== null) {
-      window.cancelAnimationFrame(streamRafRef.current);
-      streamRafRef.current = null;
-    }
-  }, []);
-
   const refreshKnowledgeBases = useCallback(async () => {
     const list = await api.listKnowledgeBases();
     setKnowledgeBases(list);
@@ -319,24 +316,17 @@ function WorkspaceApp() {
     setSelectedChatModel(prev => prev && mergedModels.some(m => m.id === prev) ? prev : (fresh.chat.model || prev));
   }, [refreshKnowledgeBases]);
 
-  // 首次启动自动弹初始化向导：仅限实例管理员、未完成也未跳过、且尚未配置对话模型
+  // Web 浏览器首次访问（无桌面桥）时，仅在鉴权完成且为实例管理员且未配模型时展示引导页
   useEffect(() => {
-    if (authPhase !== 'ready' || onboardingCheckedRef.current) return;
-    if (!canManageInstance) return;
+    if (isStandaloneOnboarding || window.knowriaDesktop) return;
+    if (authPhase !== 'ready' || !canManageInstance) return;
     if (globalSettings.chat.baseUrl.trim() && globalSettings.chat.model.trim()) return;
-    onboardingCheckedRef.current = true;
     let cancelled = false;
-    (async () => {
-      try {
-        const st = await api.getOnboardingStatus({ silent: true });
-        if (!cancelled && !st.completed && !st.skipped) {
-          setIsOnboardingAutoTrigger(true);
-          setIsOnboardingOpen(true);
-        }
-      } catch { /* ignore */ }
-    })();
+    api.getShouldShowOnboarding({ silent: true }).then(res => {
+      if (!cancelled && res.shouldShow) setIsStandaloneOnboarding(true);
+    }).catch(() => {});
     return () => { cancelled = true; };
-  }, [authPhase, canManageInstance, globalSettings.chat.baseUrl, globalSettings.chat.model]);
+  }, [authPhase, canManageInstance, globalSettings.chat.baseUrl, globalSettings.chat.model, isStandaloneOnboarding]);
 
   const showActionNotice = useCallback((message: string, variant: 'success' | 'error' | 'info' = 'success'): void => {
     if (variant === 'error') notifyError(message);
@@ -459,8 +449,14 @@ function WorkspaceApp() {
     if (isCompactViewport()) setIsSidebarOpen(false);
     const previousWorkspaceId = activeWorkspaceId;
     threadLoadSequenceRef.current += 1;
-    streamAbortRef.current?.abort();
-    stopStreamAnimation();
+    for (const ctrl of streamControllersRef.current.values()) {
+      ctrl.abort();
+    }
+    streamControllersRef.current.clear();
+    streamBuffersRef.current.clear();
+    streamKeyRenamersRef.current.clear();
+    pendingConfirmationByKeyRef.current.clear();
+    setStreamingKeys([]);
     setIsStreaming(false);
     setPendingConfirmation(null);
     confirmationRequestRef.current = null;
@@ -476,7 +472,7 @@ function WorkspaceApp() {
       }
       setWorkspaceNotice(error instanceof Error ? `切换工作区失败：${error.message}` : '切换工作区失败，请检查服务连接');
     }
-  }, [activeWorkspaceId, confirmLeaveNotes, reloadWorkspaceData, stopStreamAnimation]);
+  }, [activeWorkspaceId, confirmLeaveNotes, reloadWorkspaceData]);
 
   const handleCreateTeamWorkspace = useCallback(async (name: string) => {
     const created = await api.createTeamWorkspace(name);
@@ -642,14 +638,34 @@ function WorkspaceApp() {
     setIsStreaming(false);
     const detachedKey = `detached-${currentDraftTokenRef.current}`;
     const renamer = streamKeyRenamersRef.current.get('__draft__');
-    if (renamer) renamer(detachedKey);
+    if (renamer) {
+      // 完整迁移正在后台运行的草稿会话状态，避免新对话读到旧草稿缓存
+      const oldBuf = streamBuffersRef.current.get('__draft__');
+      if (oldBuf) {
+        streamBuffersRef.current.set(detachedKey, oldBuf);
+        streamBuffersRef.current.delete('__draft__');
+      }
+      const oldCtrl = streamControllersRef.current.get('__draft__');
+      if (oldCtrl) {
+        streamControllersRef.current.set(detachedKey, oldCtrl);
+        streamControllersRef.current.delete('__draft__');
+      }
+      const oldPending = pendingConfirmationByKeyRef.current.get('__draft__');
+      if (oldPending !== undefined) {
+        pendingConfirmationByKeyRef.current.set(detachedKey, oldPending);
+        pendingConfirmationByKeyRef.current.delete('__draft__');
+      }
+      streamKeyRenamersRef.current.delete('__draft__');
+      streamKeyRenamersRef.current.set(detachedKey, renamer);
+      renamer(detachedKey);
+    }
     setStreamingKeys(prev => prev.includes('__draft__') ? prev.map(k => k === '__draft__' ? detachedKey : k) : prev);
     const nextPending = pendingConfirmationByKeyRef.current.get('__draft__') ?? null;
     setPendingConfirmation(nextPending);
     confirmationRequestRef.current = nextPending?.approvalId ?? null;
     activeThreadIdRef.current = null;
     setActiveThreadId(null);
-    setMessages(streamBuffersRef.current.get('__draft__') ?? []);
+    setMessages([]);
     setDraft('');
     setAttachments([]);
     setActiveCitations([]);
@@ -711,19 +727,20 @@ function WorkspaceApp() {
             const active = await api.getActiveChatStreams({ silent: true });
             if (requestSequence !== threadLoadSequenceRef.current || foregroundThreadKeyRef.current !== threadId) return;
             if (!active.runningThreadIds.includes(threadId)) return;
+            if (streamControllersRef.current.has(threadId)) return;
 
+            const attachController = new AbortController();
+            streamControllersRef.current.set(threadId, attachController);
             const tempId = `reattach-${Date.now()}`;
             const stub: ChatMessage = {
               id: tempId, threadId, role: 'assistant', content: '', reasoning: '', citations: [],
-              model: active.runningThreadIds.includes(threadId) ? (detail.model || '') : undefined, createdAt: new Date().toISOString(),
+              model: detail.model || undefined, createdAt: new Date().toISOString(),
             };
             const initialBuf = [...detail.messages, stub];
             streamBuffersRef.current.set(threadId, initialBuf);
             setStreamingKeys(prev => prev.includes(threadId) ? prev : [...prev, threadId]);
             if (foregroundThreadKeyRef.current === threadId) setMessages(initialBuf);
 
-            const startAtIdx = Math.max(0, detail.messages.length * 6); // 近似跳过已落库用户消息之前的旧文本增量，meta 后从增量开始
-            void startAtIdx;
             api.attachChatStream(threadId, 0, (ev) => {
               if (!streamBuffersRef.current.has(threadId)) return;
               const buf = (streamBuffersRef.current.get(threadId) || []).map(m => ({ ...m }));
@@ -732,13 +749,20 @@ function WorkspaceApp() {
               if (ev.type === 'delta') target.content += ev.delta;
               else if (ev.type === 'reasoning') target.reasoning = (target.reasoning || '') + ev.delta;
               else if (ev.type === 'answer_reset') target.content = '';
-              else if (ev.type === 'citations') target.citations = ev.citations;
-              else if (ev.type === 'artifact') {
+              else if (ev.type === 'citations') {
+                target.citations = ev.citations;
+                if (foregroundThreadKeyRef.current === threadId) setActiveCitations(ev.citations);
+              } else if (ev.type === 'widget') {
+                const list = [...(target.widgets ?? [])];
+                if (!list.some(w => w.id === ev.widget.id)) list.push(ev.widget);
+                target.widgets = list;
+              } else if (ev.type === 'artifact') {
                 target.artifacts = Array.from(new Map([...(target.artifacts || []), ...ev.artifacts].map(a => [a.id, a])).values());
               } else if (ev.type === 'done') {
                 const replaced = buf.filter(m => m.id !== tempId);
                 const finalBuf = [...replaced, ev.message];
                 streamBuffersRef.current.delete(threadId);
+                streamControllersRef.current.delete(threadId);
                 setStreamingKeys(prev => prev.filter(k => k !== threadId));
                 if (foregroundThreadKeyRef.current === threadId) setMessages(finalBuf);
                 void refreshThreads();
@@ -746,6 +770,7 @@ function WorkspaceApp() {
               } else if (ev.type === 'error') {
                 target.content = target.content || ev.message;
                 streamBuffersRef.current.delete(threadId);
+                streamControllersRef.current.delete(threadId);
                 setStreamingKeys(prev => prev.filter(k => k !== threadId));
                 if (foregroundThreadKeyRef.current === threadId) setMessages(buf);
                 return;
@@ -753,12 +778,15 @@ function WorkspaceApp() {
               if (idx >= 0) buf[idx] = target; else buf.push(target);
               streamBuffersRef.current.set(threadId, buf);
               if (foregroundThreadKeyRef.current === threadId) setMessages(buf);
-            }).catch(() => {
+            }, attachController.signal).catch(() => {
               streamBuffersRef.current.delete(threadId);
+              streamControllersRef.current.delete(threadId);
               setStreamingKeys(prev => prev.filter(k => k !== threadId));
-              void api.getThread(threadId).then(d => {
-                if (foregroundThreadKeyRef.current === threadId) setMessages(d.messages);
-              }).catch(() => {});
+              if (!attachController.signal.aborted) {
+                void api.getThread(threadId).then(d => {
+                  if (foregroundThreadKeyRef.current === threadId) setMessages(d.messages);
+                }).catch(() => {});
+              }
             });
           } catch { /* ignore */ }
         })();
@@ -1194,7 +1222,8 @@ function WorkspaceApp() {
             }
             upsertTraceStep((steps) => steps, event.runId);
             if (event.resumeAnswer !== undefined || event.resumeReasoning !== undefined) {
-              setMessages((prev) => prev.map((msg) => msg.id === tempAssistantId
+              const curBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+              commitLocalMessages(curBuf.map((msg) => msg.id === tempAssistantId
                 ? { ...msg, content: event.resumeAnswer ?? msg.content, reasoning: event.resumeReasoning ?? msg.reasoning }
                 : msg));
             }
@@ -1299,30 +1328,31 @@ function WorkspaceApp() {
               ]);
             }
           } else if (event.type === 'widget') {
-          setMessages(prev => prev.map(msg => {
-            if (msg.id !== tempAssistantId) return msg;
-            const list = [...(msg.widgets ?? [])];
-            if (!list.some(w => w.id === event.widget.id)) list.push(event.widget);
-            return { ...msg, widgets: list };
-          }));
-        } else if (event.type === 'artifact') {
-          setMessages(prev => prev.map(msg => {
-            if (msg.id !== tempAssistantId) return msg;
-            const merged = [...(msg.artifacts ?? [])];
-            for (const art of event.artifacts) {
-              if (!merged.some(a => a.id === art.id)) merged.push(art);
-            }
-            return { ...msg, artifacts: merged };
-          }));
-        } else if (event.type === 'citations') {
-            setActiveCitations(event.citations);
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === tempAssistantId
-                  ? { ...msg, citations: event.citations }
-                  : msg,
-              ),
-            );
+            const curBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+            commitLocalMessages(curBuf.map(msg => {
+              if (msg.id !== tempAssistantId) return msg;
+              const list = [...(msg.widgets ?? [])];
+              if (!list.some(w => w.id === event.widget.id)) list.push(event.widget);
+              return { ...msg, widgets: list };
+            }));
+          } else if (event.type === 'artifact') {
+            const curBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+            commitLocalMessages(curBuf.map(msg => {
+              if (msg.id !== tempAssistantId) return msg;
+              const merged = [...(msg.artifacts ?? [])];
+              for (const art of event.artifacts) {
+                if (!merged.some(a => a.id === art.id)) merged.push(art);
+              }
+              return { ...msg, artifacts: merged };
+            }));
+          } else if (event.type === 'citations') {
+            if (isViewingThisStream()) setActiveCitations(event.citations);
+            const curBuf = streamBuffersRef.current.get(currentStreamKey) ?? [];
+            commitLocalMessages(curBuf.map((msg) =>
+              msg.id === tempAssistantId
+                ? { ...msg, citations: event.citations }
+                : msg,
+            ));
           } else if (event.type === 'answer_reset') {
             contentQueue = '';
             reasoningQueue = '';
@@ -1457,6 +1487,10 @@ function WorkspaceApp() {
       cancelled = true;
     };
   }, [authPhase, activeWorkspaceId]);
+
+  if (isStandaloneOnboarding) {
+    return <StandaloneOnboardingPage onCompleteLocal={() => { window.location.href = window.location.pathname; }} />;
+  }
 
   if (authPhase !== 'ready') {
     return (
@@ -1778,7 +1812,14 @@ function WorkspaceApp() {
         globalSettings={globalSettings}
         availableModels={availableModels}
         onModelConfigurationSaved={handleModelConfigurationSaved}
-        onRunOnboarding={() => { setIsSettingsOpen(false); setIsOnboardingAutoTrigger(false); setIsOnboardingOpen(true); }}
+        onRunOnboarding={() => {
+          setIsSettingsOpen(false);
+          if (window.knowriaDesktop?.openOnboarding) {
+            void window.knowriaDesktop.openOnboarding();
+          } else {
+            setIsStandaloneOnboarding(true);
+          }
+        }}
         onNotify={showActionNotice}
         knowledgeBases={knowledgeBases}
         onMcpServersChanged={setMcpServers}
@@ -1837,17 +1878,6 @@ function WorkspaceApp() {
         onToggleTheme={toggleTheme}
       />
 
-      <OnboardingWizard
-        open={isOnboardingOpen}
-        isAutoTrigger={isOnboardingAutoTrigger}
-        canManageInstance={canManageInstance}
-        currentChatBaseUrl={globalSettings.chat.baseUrl}
-        currentChatModel={globalSettings.chat.model}
-        knowledgeBases={knowledgeBases}
-        onClose={() => setIsOnboardingOpen(false)}
-        onModelConfigurationSaved={handleModelConfigurationSaved}
-        onKnowledgeBasesChanged={refreshKnowledgeBases}
-      />
 
     </div>
     </MotionConfig>

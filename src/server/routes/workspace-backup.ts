@@ -24,9 +24,9 @@ export async function handleWorkspaceBackupRoute(
 ): Promise<boolean> {
   if (!pathname.startsWith('/api/workspace-backup')) return false;
 
-  // 下载全量备份 zip 到本地
+  // 下载全量备份 zip 到本地（仅空间管理员/所有者可导出全量备份）
   if (request.method === 'GET' && pathname === '/api/workspace-backup/download') {
-    authorizeWorkspaceAction(context, 'read');
+    authorizeWorkspaceAction(context, 'manage-workspace');
     try {
       const { buffer, manifest } = await createWorkspaceBackupZip(context);
       const filename = `Knowria-backup-${manifest.createdAt.slice(0, 10)}.zip`;

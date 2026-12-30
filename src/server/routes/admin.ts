@@ -20,11 +20,14 @@ import type { RequestContext } from '../application/access-control-service.ts';
 
 /** 分发设置、存储驱动和模型目录接口。 */
 export async function handleAdminRoute(request: IncomingMessage, response: ServerResponse, pathname: string, context: RequestContext): Promise<boolean> {
-  const publicCatalogRead = pathname === '/api/models/providers' && request.method === 'GET'
-    || pathname === '/api/models/list' && request.method === 'POST';
-  if (publicCatalogRead) {
+  if (pathname === '/api/models/providers' && request.method === 'GET') {
     authorizeWorkspaceAction(context, 'read');
-    if (request.method === 'GET' && pathname === '/api/models/providers') { sendJson(response, 200, listAvailableModelProviders()); return true; }
+    sendJson(response, 200, listAvailableModelProviders());
+    return true;
+  }
+  if (pathname === '/api/models/list' && request.method === 'POST') {
+    // 防止普通成员传入任意内网 baseUrl 发起 SSRF 探测，与 /api/model-config/models/list 保持一致
+    authorizeWorkspaceAction(context, 'manage-instance');
     sendJson(response, 200, await listConfiguredRemoteModels(await readBody(request)));
     return true;
   }

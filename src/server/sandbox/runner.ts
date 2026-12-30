@@ -189,12 +189,31 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
     } catch { /* ignore single file write failure */ }
   }
 
-  // 共享运行时放在沙箱目录之外（避免子进程解析路径时对沙箱父目录做 lstat 触发权限拒绝）
+  // 共享运行时放在沙箱目录之外：仅在缺失或文件变化时写入，并用临时文件原子覆盖避免并发竞态
   mkdirSync(join(storageRoot, '.sandboxes', '.runtime'), { recursive: true });
   const sharedRuntimeDir = realpathSync(join(storageRoot, '.sandboxes', '.runtime'));
   const sourceRuntimeDir = resolveRuntimeDir();
-  copyFileSync(join(sourceRuntimeDir, 'bridge.cjs'), join(sharedRuntimeDir, 'bridge.cjs'));
-  copyFileSync(join(sourceRuntimeDir, 'sandbox-libs.cjs'), join(sharedRuntimeDir, 'sandbox-libs.cjs'));
+  for (const runtimeFile of ['bridge.cjs', 'sandbox-libs.cjs']) {
+    const src = join(sourceRuntimeDir, runtimeFile);
+    const dst = join(sharedRuntimeDir, runtimeFile);
+    let needCopy = true;
+    try {
+      const srcSt = statSync(src);
+      const dstSt = statSync(dst);
+      if (srcSt.size === dstSt.size && dstSt.mtimeMs >= srcSt.mtimeMs) needCopy = false;
+    } catch { /* need copy */ }
+    if (needCopy) {
+      const tmpDst = join(sharedRuntimeDir, `.${runtimeFile}.${process.pid}.${Date.now()}.tmp`);
+      copyFileSync(src, tmpDst);
+      try {
+        // 用 rename 覆盖减少并发读到半截文件的风险
+        const { renameSync } = await import('node:fs');
+        renameSync(tmpDst, dst);
+      } catch {
+        try { rmSync(tmpDst, { force: true }); } catch { /* ignore */ }
+      }
+    }
+  }
   const bridgePath = realpathSync(join(sharedRuntimeDir, 'bridge.cjs'));
 
   // 写出用户代码
@@ -231,42 +250,59 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
     args = ['-I', '-B', '-u', scriptPath];
   }
 
-  // 外层 Seatbelt（macOS）：断网 + 禁写沙箱外 + 禁读数据库与凭据目录
+  // 外层 Seatbelt（macOS）：断网 + 禁写沙箱外 + Python 采用默认拒绝读取白名单防止越权读宿主机/跨空间文件
   let osSandboxUsed = false;
+  let profilePath: string | null = null;
   const executable = isJs ? process.execPath : 'python3';
   let spawnCommand = executable;
   let spawnArgs = args;
 
   if (runtime.osSandboxAvailable) {
-    const deniedPaths = new Set<string>();
-    const dbReal = resolve(process.cwd(), envConfig.dbPath);
-    const credReal = resolve(process.cwd(), envConfig.credentialStorePath);
-    for (const f of [dbReal, `${dbReal}-wal`, `${dbReal}-shm`, credReal, `${credReal}.key`, resolve(process.cwd(), 'data')]) {
-      if (isPathInside(sandboxDir, f) || isPathInside(f, sandboxDir)) continue; // 与沙箱路径重叠时不加，避免误伤沙箱目录（沙箱目录用 realpath 白名单）
-      try { deniedPaths.add(realpathSync(f)); } catch { deniedPaths.add(f); }
-    }
-    // 注意：Seatbelt 的 deny 只针对数据库/凭据具体文件（非父目录 subpath），避免 Node realpathSync 解析父目录报 EPERM；
-    // 对非 JS 的 Python 再补充项目 data 目录 subpath deny 但放行其祖先 realpath metadata。
-    const denyRules: string[] = [];
-    for (const p of deniedPaths) {
-      denyRules.push(`(deny file-read* file-write* (literal "${escapeSbPath(p)}"))`);
-    }
-    if (!isJs) {
-      const dataDir = resolve(process.cwd(), 'data');
-      if (!isPathInside(sandboxDir, dataDir) && !isPathInside(dataDir, sandboxDir)) {
-        denyRules.push(`(deny file-read* file-write* (subpath "${escapeSbPath(dataDir)}"))`);
-      }
-    }
-    const profile = [
+    const profileLines: string[] = [
       '(version 1)',
       '(allow default)',
       '(deny network*)',
-      ...denyRules,
       `(deny file-write* (require-not (require-any (subpath "${escapeSbPath(sandboxDir)}") (literal "/dev/null") (subpath "/dev/fd"))))`,
-      '',
-    ].join('\n');
-    const profilePath = join(sharedRuntimeDir, 'profile.sb');
-    writeFileSync(profilePath, profile, 'utf8');
+    ];
+
+    if (isJs) {
+      // JS 另有 Node --permission 严格限制 fs-read/fs-write，这里再兜底禁止直接读数据库与凭据文件
+      const dbReal = resolve(process.cwd(), envConfig.dbPath);
+      const credReal = resolve(process.cwd(), envConfig.credentialStorePath);
+      for (const f of [dbReal, `${dbReal}-wal`, `${dbReal}-shm`, credReal, `${credReal}.key`, resolve(process.cwd(), '.env'), resolve(process.cwd(), '.env.local')]) {
+        if (isPathInside(sandboxDir, f) || isPathInside(f, sandboxDir)) continue;
+        let resolvedPath = f;
+        try { resolvedPath = realpathSync(f); } catch { /* keep unresolved */ }
+        profileLines.push(`(deny file-read* file-write* (literal "${escapeSbPath(resolvedPath)}"))`);
+      }
+    } else {
+      // Python 没有语言级 fs 权限模型：改用默认拒绝 file-read-data，仅白名单放行系统运行库与当前 sandboxDir
+      const allowedReadSubpaths = [
+        '/System',
+        '/usr',
+        '/bin',
+        '/sbin',
+        '/opt/homebrew',
+        '/Library/Frameworks',
+        '/Library/Developer',
+        '/Library/Apple',
+        '/Applications/Xcode.app',
+        '/private/etc',
+        '/private/var/db',
+        '/dev',
+        sandboxDir,
+      ];
+      profileLines.push('(deny file-read-data)');
+      profileLines.push('(allow file-read-data (literal "/"))');
+      for (const sub of allowedReadSubpaths) {
+        profileLines.push(`(allow file-read-data (subpath "${escapeSbPath(sub)}"))`);
+      }
+    }
+
+    profileLines.push('');
+    // 每次运行独立 profile 文件，彻底消除多会话并发覆写共享 profile.sb 的竞态
+    profilePath = join(workDir, `.profile-${process.pid}-${Date.now()}.sb`);
+    writeFileSync(profilePath, profileLines.join('\n'), 'utf8');
     chmodSync(profilePath, 0o600);
     spawnCommand = '/usr/bin/sandbox-exec';
     spawnArgs = ['-f', profilePath, '--', executable, ...args];
@@ -363,8 +399,11 @@ export async function runInSandbox(options: SandboxRunOptions): Promise<SandboxR
   });
 
   const durationMs = Math.round(performance.now() - startedAt);
-  // 清理脚本文件
+  // 清理脚本文件与本次临时 Seatbelt profile
   try { rmSync(scriptPath, { force: true }); } catch { /* ignore */ }
+  if (profilePath) {
+    try { rmSync(profilePath, { force: true }); } catch { /* ignore */ }
+  }
 
   // 收集 outputs/ 新增或变更的文件（不入 outputs 子目录，仅收顶层文件，防止嵌套炸弹）
   const afterOutputs = snapshotDirFiles(outputsDir);

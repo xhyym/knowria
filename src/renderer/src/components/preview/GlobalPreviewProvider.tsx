@@ -196,7 +196,7 @@ function guessMimeFromName(name: string): string {
     xls: 'application/vnd.ms-excel',
     pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     md: 'text/markdown', txt: 'text/plain', csv: 'text/csv', tsv: 'text/tab-separated-values',
-    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', html: 'text/html',
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', html: 'text/html',
   };
   return map[ext] || 'application/octet-stream';
 }
@@ -230,10 +230,35 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
     onSelectTab, onCloseTab, onOpenPreview, onClosePanel,
   } = props;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+  }, []);
 
   // 每个标签独立记住自己的视图状态（缩放/页码/视图开关）
   const [viewStateByTab, setViewStateByTab] = useState<Record<string, TabViewState>>({});
-  const tabState = (activeTab ? viewStateByTab[activeTab.key] : undefined) || DEFAULT_TAB_VIEW_STATE;
+  // 当外部 openPreview 显式指定 kbTab（例如点击引用跳转切片页）时，同步切到目标页签
+  useEffect(() => {
+    if (!activeTab || activeTab.kind !== 'kb-document' || !activeTab.kbTab) return;
+    setViewStateByTab(prev => {
+      const cur = prev[activeTab.key];
+      if (cur && cur.kbTab === activeTab.kbTab) return prev;
+      return {
+        ...prev,
+        [activeTab.key]: { ...(cur || DEFAULT_TAB_VIEW_STATE), kbTab: activeTab.kbTab! },
+      };
+    });
+  }, [activeTab?.key, activeTab?.kbTab, activeTab?.highlightChunkIndex]);
+
+  const tabState: TabViewState = useMemo(() => {
+    if (!activeTab) return DEFAULT_TAB_VIEW_STATE;
+    const saved = viewStateByTab[activeTab.key];
+    if (saved) return saved;
+    return activeTab.kbTab
+      ? { ...DEFAULT_TAB_VIEW_STATE, kbTab: activeTab.kbTab }
+      : DEFAULT_TAB_VIEW_STATE;
+  }, [activeTab, viewStateByTab]);
   const updateTabState = useCallback((patch: Partial<TabViewState>) => {
     if (!activeTab) return;
     const key = activeTab.key;
@@ -244,20 +269,23 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
 
   const handleResizeStart = (e: React.MouseEvent) => {
     e.preventDefault();
+    resizeCleanupRef.current?.();
     const startX = e.clientX;
     const startW = width;
     const onMove = (ev: MouseEvent) => {
       const maxW = Math.max(420, Math.min(window.innerWidth * 0.68, window.innerWidth - 420));
       onWidthChange(Math.round(Math.min(maxW, Math.max(360, startW + (startX - ev.clientX)))));
     };
-    const onUp = () => {
+    const cleanup = () => {
       document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
+      document.removeEventListener('mouseup', cleanup);
       document.body.style.cursor = '';
+      resizeCleanupRef.current = null;
     };
+    resizeCleanupRef.current = cleanup;
     document.body.style.cursor = 'col-resize';
     document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    document.addEventListener('mouseup', cleanup);
   };
 
   const ext = activeTab ? extOfTab(activeTab.title) : '';
@@ -271,7 +299,7 @@ function GlobalPreviewSurface(props: GlobalPreviewSurfaceProps) {
         'flex shrink-0 flex-col border-line bg-surface',
         isFullscreen
           ? 'fixed inset-0 z-[3100] h-screen w-screen border-0'
-          : 'fixed inset-0 z-[2900] w-full border-0 md:static md:z-auto md:h-full md:w-[var(--gp-w)] md:max-w-[68vw] md:border-l lg:max-w-none',
+          : 'fixed inset-0 z-[2900] w-full border-0 md:static md:z-auto md:h-full md:w-[var(--gp-w)] md:max-w-[68vw] md:border-l lg:max-w-[62vw]',
       )}
     >
       {!isFullscreen && (
@@ -541,6 +569,7 @@ function PreviewTabContent(props: PreviewTabContentProps) {
   const [htmlMode, setHtmlMode] = useState<'preview' | 'source'>('preview');
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
   const [imageBlobUrl, setImageBlobUrl] = useState<string | null>(null);
+  const pdfBytes = useMemo(() => (buffer ? new Uint8Array(buffer) : null), [buffer]);
 
   const lowerName = tab.title.toLowerCase();
   const ext = lowerName.includes('.') ? lowerName.split('.').pop()! : '';
@@ -813,7 +842,7 @@ function PreviewTabContent(props: PreviewTabContentProps) {
         />
         </Suspense>
         {/* 底部轻量翻页与视图胶囊 */}
-        <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex shrink-0 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-surface/95 px-2 py-1 text-caption text-secondary shadow-md backdrop-blur">
+        <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-16px)] shrink-0 -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border border-line bg-surface/95 px-2 py-1 text-caption text-secondary shadow-md backdrop-blur sm:rounded-full">
           <button
             type="button"
             onClick={() => setThumbnailsOpen(v => !v)}
@@ -895,11 +924,11 @@ function PreviewTabContent(props: PreviewTabContentProps) {
     );
   }
 
-  if (ext === 'pdf') {
+  if (ext === 'pdf' && pdfBytes) {
     return (
       <Suspense fallback={<EngineFallback />}>
         <PdfWebPreview
-          data={new Uint8Array(buffer)}
+          data={pdfBytes}
           fileName={tab.title}
           page={pdfPage}
           onPageChange={setPdfPage}

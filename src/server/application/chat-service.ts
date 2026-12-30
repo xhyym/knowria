@@ -173,6 +173,18 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
   let partialAnswerRef = '';
   let partialReasoningRef = '';
   let partialModelRef = input.model?.trim() || '';
+  let partialArtifactsRef: import('../../shared/contracts.ts').ChatMessageArtifact[] = [];
+  let partialWidgetsRef: import('../../shared/contracts.ts').ChatMessageWidget[] = [];
+  let partialCitationsRef: CitationItem[] = [];
+  const partialUserArtifacts = (input.attachments ?? [])
+    .filter(item => Boolean(item.pluginFileId))
+    .map(item => ({
+      id: item.pluginFileId!,
+      name: item.name,
+      mimeType: item.mimeType || 'application/octet-stream',
+      sizeBytes: item.sizeBytes || 0,
+      kind: 'upload' as const,
+    }));
   let externalMcpTools: ScopedExternalMcpTool[] = [];
   const publish = async function* (event: ChatStreamEvent): AsyncGenerator<ChatStreamEvent> {
     await recordHarnessEvent(run.id, event, { externalMcpTools });
@@ -352,6 +364,9 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
     let answerComplete = resumeCheckpoint?.answerComplete ?? false;
     const generatedArtifacts = [...(resumeCheckpoint?.generatedArtifacts ?? [])];
     const generatedWidgets = [...(resumeCheckpoint?.generatedWidgets ?? [])];
+    partialArtifactsRef = generatedArtifacts;
+    partialWidgetsRef = generatedWidgets;
+    partialCitationsRef = citations;
     const saveCheckpoint = async (nextRound: number, calls = pendingToolCalls, nextIndex = nextToolIndex, completed = answerComplete, counted = currentToolCounted): Promise<void> => {
       await saveHarnessCheckpoint(run.id, {
         version: 1,
@@ -378,7 +393,8 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
     const modelRoundLimit = usesSeparateToolSelectionModel ? MAX_TOOL_INVOCATIONS : MAX_TOOL_INVOCATIONS + 1;
     let budgetForcedSummary = false;
     let budgetHintInjected = false;
-    for (let modelRound = nextModelRound; !answerComplete && (modelRound < modelRoundLimit || budgetForcedSummary); modelRound += 1) {
+    let budgetSummaryRounds = 0;
+    for (let modelRound = nextModelRound; !answerComplete && (modelRound < modelRoundLimit || (budgetForcedSummary && budgetSummaryRounds < 2)); modelRound += 1) {
       const budgetExhausted = toolInvocationCount >= MAX_TOOL_INVOCATIONS;
       if (budgetExhausted && !budgetHintInjected) {
         budgetHintInjected = true;
@@ -387,6 +403,7 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
       } else if (budgetExhausted) {
         budgetForcedSummary = true;
       }
+      if (budgetForcedSummary) budgetSummaryRounds += 1;
       const resumingToolCalls = pendingToolCalls.length > 0 && !budgetExhausted;
       const requestedToolCalls: ModelToolCall[] = resumingToolCalls ? pendingToolCalls : [];
       let roundContent = '';
@@ -701,9 +718,12 @@ export async function* runChatTurn(input: ChatRunInput): AsyncGenerator<ChatStre
           model: partialModelRef,
           userContent: input.message.trim(),
           userAttachments: (input.attachments ?? []).map(item => item.name),
+          ...(partialUserArtifacts.length > 0 ? { userArtifacts: partialUserArtifacts } : {}),
+          ...(partialArtifactsRef.length > 0 ? { assistantArtifacts: partialArtifactsRef } : {}),
+          ...(partialWidgetsRef.length > 0 ? { assistantWidgets: partialWidgetsRef } : {}),
           assistantContent: stoppedContent ? `${stoppedContent}\n\n— 已停止生成` : '（已停止生成，本次未输出内容）',
           reasoning: partialReasoningRef,
-          citations: [],
+          citations: partialCitationsRef,
           harnessRunId: run.id,
           context: input.context,
         });

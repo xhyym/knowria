@@ -18,6 +18,7 @@ const STUB_MODULES = new Map([
   ['net', 'net'], ['node:net', 'net'],
   ['tls', 'net'], ['node:tls', 'net'],
   ['dgram', 'net'], ['node:dgram', 'net'],
+  ['dns', 'dns'], ['node:dns', 'dns'], ['dns/promises', 'dns'], ['node:dns/promises', 'dns'],
   ['child_process', 'child_process'], ['node:child_process', 'child_process'],
   ['cluster', 'child_process'], ['node:cluster', 'child_process'],
   ['worker_threads', 'worker'], ['node:worker_threads', 'worker'],
@@ -36,6 +37,12 @@ const STUB_SOURCES = {
     function blocked() { throw new Error('沙箱内禁止网络 Socket/连接'); }
     export { Socket, Server, blocked as connect, blocked as createConnection, blocked as createServer, blocked as createSocket };
     export default { Socket, Server, connect: blocked, createConnection: blocked, createServer: blocked, createSocket: blocked };
+  `,
+  dns: `
+    function blocked() { throw new Error('沙箱内禁止 DNS 解析与网络探测'); }
+    class Resolver { constructor() { throw new Error('沙箱内禁止 DNS 解析'); } }
+    export { blocked as lookup, blocked as resolve, blocked as resolve4, blocked as resolve6, Resolver };
+    export default { lookup: blocked, resolve: blocked, resolve4: blocked, resolve6: blocked, Resolver };
   `,
   child_process: `
     function blocked() { throw new Error('沙箱内禁止创建子进程'); }
@@ -74,6 +81,36 @@ registerHooks({
 try { globalThis.fetch = undefined; } catch { /* ignore */ }
 try { globalThis.WebSocket = undefined; } catch { /* ignore */ }
 try { globalThis.EventSource = undefined; } catch { /* ignore */ }
+
+// 封堵 Node 22/24 的 process.getBuiltinModule / process.binding 绕过 registerHooks 直接拿网络/子进程模块
+try {
+  const origGetBuiltin = typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule.bind(process) : null;
+  if (origGetBuiltin) {
+    const blockedGetBuiltin = (id) => {
+      const clean = String(id || '');
+      if (STUB_MODULES.has(clean) || clean === 'inspector' || clean === 'node:inspector' || clean === 'inspector/promises' || clean === 'node:inspector/promises') {
+        throw new Error(`沙箱内禁止通过 getBuiltinModule 加载受限模块：${clean}`);
+      }
+      return origGetBuiltin(id);
+    };
+    Object.defineProperty(process, 'getBuiltinModule', {
+      value: blockedGetBuiltin,
+      writable: false,
+      configurable: false,
+    });
+  }
+} catch { /* ignore */ }
+for (const unsafeProp of ['binding', '_linkedBinding', 'dlopen']) {
+  try {
+    if (unsafeProp in process) {
+      Object.defineProperty(process, unsafeProp, {
+        value: () => { throw new Error(`沙箱内禁止调用 process.${unsafeProp}`); },
+        writable: false,
+        configurable: false,
+      });
+    }
+  } catch { /* ignore */ }
+}
 
 // 隐藏环境变量（外层 spawn 已做最小化清洗，这里再封一层防读取）
 try {

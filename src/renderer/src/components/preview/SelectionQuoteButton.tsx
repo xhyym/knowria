@@ -44,8 +44,7 @@ export function SelectionQuoteButton({ containerRef, fileName, getLocationHint, 
       if (e.key === 'Shift' || e.key.startsWith('Arrow')) checkSelection();
     };
     const onScrollOrResize = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) setPos(null);
+      setPos(null);
     };
 
     document.addEventListener('mouseup', onMouseUp);

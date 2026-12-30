@@ -439,6 +439,8 @@ function PdfPageView({ doc, pageNumber, targetScale }: { doc: PdfDocProxy; pageN
   }, []);
 
   useEffect(() => {
+    setBaseSize(null);
+    setRenderedScale(0);
     let cancelled = false;
     (async () => {
       try {
@@ -451,7 +453,18 @@ function PdfPageView({ doc, pageNumber, targetScale }: { doc: PdfDocProxy; pageN
   }, [doc, pageNumber]);
 
   useEffect(() => {
-    if (!baseSize || !nearViewport) return undefined;
+    if (!nearViewport) {
+      // 滑出视口释放离屏 Canvas 与文本层内存，防止百页 PDF 内存持续暴涨
+      const canvas = canvasRef.current;
+      if (canvas && (canvas.width > 0 || canvas.height > 0)) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      if (textLayerRef.current) textLayerRef.current.innerHTML = '';
+      setRenderedScale(0);
+      return undefined;
+    }
+    if (!baseSize) return undefined;
     let cancelled = false;
     let taskRef: { promise: Promise<void>; cancel?: () => void } | null = null;
 
@@ -478,15 +491,16 @@ function PdfPageView({ doc, pageNumber, targetScale }: { doc: PdfDocProxy; pageN
 
           const tl = textLayerRef.current;
           if (tl) {
-            tl.innerHTML = '';
-            tl.style.width = `${cssVp.width}px`;
-            tl.style.height = `${cssVp.height}px`;
-            tl.style.setProperty('--scale-factor', String(pdfScale));
-            tl.style.setProperty('--total-scale-factor', String(pdfScale));
             try {
               const pdfjs = await loadPdfJs();
               const tc = await p.getTextContent();
-              const Ctor = (pdfjs as unknown as { TextLayer?: new (opts: unknown) => { render: () => Promise<void> } }).TextLayer;
+              if (cancelled || !textLayerRef.current) return;
+              tl.innerHTML = '';
+              tl.style.width = `${cssVp.width}px`;
+              tl.style.height = `${cssVp.height}px`;
+              tl.style.setProperty('--scale-factor', String(pdfScale));
+              tl.style.setProperty('--total-scale-factor', String(pdfScale));
+              const Ctor = (pdfjs as unknown as { TextLayer?: new (opts: unknown) => { render: () => Promise<void>; cancel?: () => void } }).TextLayer;
               if (Ctor) {
                 const layer = new Ctor({ textContentSource: tc, container: tl, viewport: cssVp });
                 if (!cancelled) await layer.render().catch(() => {});
@@ -506,7 +520,7 @@ function PdfPageView({ doc, pageNumber, targetScale }: { doc: PdfDocProxy; pageN
       window.clearTimeout(timer);
       try { taskRef?.cancel?.(); } catch { /* ignore */ }
     };
-  }, [doc, pageNumber, targetScale, nearViewport]);
+  }, [doc, pageNumber, targetScale, nearViewport, baseSize]);
 
   const displayWidth = baseSize ? baseSize.width * targetScale : 794;
   const displayHeight = baseSize ? baseSize.height * targetScale : 1123;

@@ -23,13 +23,20 @@ function handleError(response: ServerResponse, error: unknown, fallback: string)
   sendJson(response, code, { error: error instanceof Error ? error.message : fallback });
 }
 
+const ACTIVE_CONTENT_MIME_RE = /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|application\/javascript|text\/javascript|application\/ecmascript)/iu;
+
 function writeFileResponse(response: ServerResponse, bytes: Uint8Array, contentType: string, fileName: string, inline: boolean): void {
   const safeName = fileName.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/gu, '_').slice(0, 180) || 'file';
+  const normalizedMime = (contentType || 'application/octet-stream').trim();
+  const isActiveContent = ACTIVE_CONTENT_MIME_RE.test(normalizedMime) || /\.(?:html?|xhtml|svg|js|mjs)$/iu.test(safeName);
+  // 禁止 HTML / SVG / 脚本文件在 API 同源下直接 inline 渲染，防存储型 XSS
+  const disposition = inline && !isActiveContent ? 'inline' : 'attachment';
   response.writeHead(200, {
-    'Content-Type': contentType || 'application/octet-stream',
+    'Content-Type': normalizedMime,
     'Content-Length': String(bytes.byteLength),
-    'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="download"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    'Content-Disposition': `${disposition}; filename="download"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
     'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "sandbox; default-src 'none'; script-src 'none'",
     'Cache-Control': 'private, no-store',
   });
   response.end(Buffer.from(bytes));

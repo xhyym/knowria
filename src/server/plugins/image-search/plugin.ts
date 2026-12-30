@@ -1,6 +1,8 @@
 import type { HarnessToolRegistration } from '../../harness/tools.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { createArtifactPluginFile, toArtifactMeta } from '../../application/plugin-file-service.ts';
+// @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
+import { assertPublicHttpUrl } from '../../network/url-safety.ts';
 import type { KnowriaPluginDefinition } from '../types.ts';
 
 export interface SearchedImage {
@@ -25,15 +27,28 @@ async function verifyImageUrl(url: string): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1_800);
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Range: 'bytes=0-2047',
-        Accept: 'image/*,*/*;q=0.5',
-      },
-    });
+    let currentUrl = url;
+    let res: Response | null = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      await assertPublicHttpUrl(currentUrl);
+      res = await fetch(currentUrl, {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Range: 'bytes=0-2047',
+          Accept: 'image/*,*/*;q=0.5',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location || hop === 3) { res = null; break; }
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
+    if (!res) return false;
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if ((res.ok || res.status === 206) && (ct.startsWith('image/') || ct === 'application/octet-stream' || ct === '')) {
       const reader = res.body?.getReader();

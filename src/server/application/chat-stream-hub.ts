@@ -2,8 +2,8 @@
  * 会话级后台流注册表：
  * - 将 runChatTurn 的生命周期与单个 HTTP SSE 连接解耦（浏览器切走/刷新只断开订阅，不打断后台生成与落库）；
  * - 同一会话同时只允许一个正在执行的 turn（避免上下文交错），不同会话可完全并行；
- * - 支持订阅者中途接入：先从 events 缓存按游标补齐漏掉的事件，再接收实时事件；
- * - 支持用户显式点击「停止」按会话中止对应任务（互不影响其他会话）。
+ * - 支持订阅者中途接入：通过单调递增事件序号补齐漏掉的事件并续接实时流（压缩旧事件不破坏游标）；
+ * - 支持用户显式点击「停止」按会话中止对应任务，并校验用户归属与知识库 ACL 防止跨用户窃听/中断。
  */
 import { randomUUID } from 'node:crypto';
 // @ts-ignore
@@ -17,28 +17,39 @@ import { errorMessage } from '../http.ts';
 // @ts-ignore
 import type { HarnessReplayInput } from '../routes/chat.ts';
 
+export interface SequencedStreamEvent {
+  seq: number;
+  event: ChatStreamEvent;
+}
+
 export interface ActiveTurn {
   id: string;
   threadId?: string;
   workspaceId: string;
   userId: string;
+  knowledgeBaseIds: string[];
   abortController: AbortController;
-  events: ChatStreamEvent[];
+  /** 首个 meta 事件单独保留，避免滑动窗口压缩时丢失会话元信息 */
+  metaEvent?: SequencedStreamEvent;
+  events: SequencedStreamEvent[];
+  nextSeq: number;
   finished: boolean;
   startedAt: number;
-  listeners: Map<string, (event: ChatStreamEvent | null) => void>;
+  listeners: Map<string, (entry: SequencedStreamEvent | null) => void>;
 }
 
-// 按 threadId 索引正在运行的 turn（key 带 workspaceId 防跨空间串数据）
+const MAX_RETAINED_EVENTS = 3500;
+
+// 按 threadId 索引正在运行（或 30 秒宽限期内刚结束）的 turn（key 带 workspaceId 防跨空间串数据）
 const turnsByKey = new Map<string, ActiveTurn>();
 
 function keyOf(workspaceId: string, threadId: string): string {
   return `${workspaceId}:${threadId}`;
 }
 
-function broadcast(turn: ActiveTurn, event: ChatStreamEvent | null): void {
+function broadcast(turn: ActiveTurn, entry: SequencedStreamEvent | null): void {
   for (const listener of Array.from(turn.listeners.values())) {
-    try { listener(event); } catch { /* ignore broken listener */ }
+    try { listener(entry); } catch { /* ignore broken listener */ }
   }
 }
 
@@ -48,21 +59,31 @@ export function findActiveTurnForThread(workspaceId: string, threadId: string): 
   return turn;
 }
 
-export function listActiveTurns(workspaceId: string): Array<{ threadId: string; startedAt: number; finished: boolean }> {
-  const out: Array<{ threadId: string; startedAt: number; finished: boolean }> = [];
+/** 供订阅重连使用：包含正在运行的 turn，以及 30 秒宽限期内刚结束的 turn（避免刚好结束时 404 漏收 done）。 */
+export function findTurnForAttach(workspaceId: string, threadId: string): ActiveTurn | undefined {
+  return turnsByKey.get(keyOf(workspaceId, threadId));
+}
+
+export function listActiveTurns(workspaceId: string): ActiveTurn[] {
+  const out: ActiveTurn[] = [];
   for (const turn of turnsByKey.values()) {
     if (turn.workspaceId === workspaceId && turn.threadId && !turn.finished) {
-      out.push({ threadId: turn.threadId, startedAt: turn.startedAt, finished: turn.finished });
+      out.push(turn);
     }
   }
   return out;
 }
 
-export function stopTurnForThread(workspaceId: string, threadId: string): boolean {
+export function canControlTurn(turn: ActiveTurn, context: RequestContext): boolean {
+  return turn.userId === context.userId || context.role === 'owner' || context.role === 'admin' || context.isInstanceAdmin;
+}
+
+export function stopTurnForThread(workspaceId: string, threadId: string, context: RequestContext): { stopped: boolean; forbidden?: boolean } {
   const turn = findActiveTurnForThread(workspaceId, threadId);
-  if (!turn) return false;
+  if (!turn) return { stopped: false };
+  if (!canControlTurn(turn, context)) return { stopped: false, forbidden: true };
   turn.abortController.abort(new Error('用户手动停止了本次回答'));
-  return true;
+  return { stopped: true };
 }
 
 function buildInputFromReplay(
@@ -92,7 +113,7 @@ export function startBackgroundTurn(
   replay: HarnessReplayInput | undefined,
   context: RequestContext,
 ): ActiveTurn {
-  const threadId = baseInput.threadId;
+  const threadId = replay?.threadId ?? baseInput.threadId;
   if (threadId) {
     const existing = findActiveTurnForThread(context.workspaceId, threadId);
     if (existing) {
@@ -100,17 +121,41 @@ export function startBackgroundTurn(
     }
   }
 
+  const kbIds = [...new Set([
+    ...(replay?.knowledgeBaseIds ?? baseInput.knowledgeBaseIds ?? []),
+    ...((replay?.knowledgeBaseId ?? baseInput.knowledgeBaseId) ? [replay?.knowledgeBaseId ?? baseInput.knowledgeBaseId!] : []),
+  ])];
+
   const abortController = new AbortController();
   const turn: ActiveTurn = {
     id: randomUUID(),
     ...(threadId ? { threadId } : {}),
     workspaceId: context.workspaceId,
     userId: context.userId,
+    knowledgeBaseIds: kbIds,
     abortController,
     events: [],
+    nextSeq: 0,
     finished: false,
     startedAt: Date.now(),
     listeners: new Map(),
+  };
+
+  // 既有会话立即同步注册到 turnsByKey，保证并发互斥锁、active 查询、重连与手动停止即时生效
+  if (threadId) {
+    turnsByKey.set(keyOf(context.workspaceId, threadId), turn);
+  }
+
+  const pushEvent = (event: ChatStreamEvent): SequencedStreamEvent => {
+    const entry: SequencedStreamEvent = { seq: turn.nextSeq++, event };
+    if (event.type === 'meta' && !turn.metaEvent) {
+      turn.metaEvent = entry;
+    }
+    turn.events.push(entry);
+    if (turn.events.length > MAX_RETAINED_EVENTS) {
+      turn.events.splice(0, turn.events.length - MAX_RETAINED_EVENTS);
+    }
+    return entry;
   };
 
   // 使用独立的 ChatRunInput，signal 只来自用户显式停止（不随 HTTP 断连中止）
@@ -121,26 +166,24 @@ export function startBackgroundTurn(
   const pump = async () => {
     try {
       for await (const event of runChatTurn(input)) {
-        if (event.type === 'meta' && event.threadId && !turn.threadId) {
-          // 新会话拿到真实 threadId 后建立索引，方便跨会话查询与重订阅
-          turn.threadId = event.threadId;
+        if (event.type === 'meta' && event.threadId) {
+          if (!turn.threadId) {
+            // 新会话拿到真实 threadId 后建立索引，方便跨会话查询与重订阅
+            turn.threadId = event.threadId;
+          }
           const mapKey = keyOf(context.workspaceId, event.threadId);
           const existing = turnsByKey.get(mapKey);
           if (!existing || existing.finished || existing.id === turn.id) {
             turnsByKey.set(mapKey, turn);
           }
         }
-        turn.events.push(event);
-        if (turn.events.length > 4000) {
-          // 防止超长工具循环无限占内存：仅保留前 500 个（含 meta/结构事件）+ 最近 3000 个
-          turn.events = [...turn.events.slice(0, 500), ...turn.events.slice(-3000)];
-        }
-        broadcast(turn, event);
+        const entry = pushEvent(event);
+        broadcast(turn, entry);
       }
     } catch (error) {
       const msg = errorMessage(error);
-      turn.events.push({ type: 'error', message: msg });
-      broadcast(turn, { type: 'error', message: msg });
+      const entry = pushEvent({ type: 'error', message: msg });
+      broadcast(turn, entry);
     } finally {
       turn.finished = true;
       broadcast(turn, null);
@@ -158,7 +201,7 @@ export function startBackgroundTurn(
 }
 
 /**
- * 把一个 SSE HTTP 响应绑定到一个后台 turn 上，从缓存第 fromIndex 个事件开始回放并续接实时流。
+ * 把一个 SSE HTTP 响应绑定到一个后台 turn 上，从序号 >= fromIndex 的事件开始回放并续接实时流。
  * 客户端断开（response close）仅注销订阅者，绝不中止后台 turn。
  */
 export function pipeTurnToSse(turn: ActiveTurn, response: import('node:http').ServerResponse, fromIndex = 0): void {
@@ -180,43 +223,53 @@ export function pipeTurnToSse(turn: ActiveTurn, response: import('node:http').Se
     } catch { /* ignore broken pipe */ }
   };
 
-  // 先同步把缓存里已有的事件补齐（不会丢实时事件，因为 JS 单线程同步执行到注册完 listener）
-  const snapshot = turn.events.slice(Math.max(0, fromIndex));
+  const minSeq = Math.max(0, Math.floor(fromIndex));
+  const snapshot: SequencedStreamEvent[] = [];
+  if (turn.metaEvent && turn.metaEvent.seq >= minSeq && !turn.events.some(e => e.seq === turn.metaEvent!.seq)) {
+    snapshot.push(turn.metaEvent);
+  }
+  for (const entry of turn.events) {
+    if (entry.seq >= minSeq) snapshot.push(entry);
+  }
+
+  const subId = randomUUID();
   const finishCleanup = () => {
     turn.listeners.delete(subId);
     if (!response.writableEnded && !response.destroyed) {
       try { response.end(); } catch { /* ignore */ }
     }
   };
-  const subId = randomUUID();
 
-  // 如果 turn 已经结束，直接把剩余事件发完并结束响应
   if (turn.finished) {
-    for (const e of snapshot) sendSafe(e);
+    for (const entry of snapshot) sendSafe(entry.event);
     finishCleanup();
     return;
   }
 
-  let cursor = fromIndex + snapshot.length;
-  for (const e of snapshot) sendSafe(e);
+  let lastSentSeq = minSeq - 1;
+  for (const entry of snapshot) {
+    sendSafe(entry.event);
+    lastSentSeq = Math.max(lastSentSeq, entry.seq);
+  }
 
-  turn.listeners.set(subId, (event) => {
-    if (event === null) {
-      // turn 结束信号：确认缓存里所有事件都已发出
-      while (cursor < turn.events.length) {
-        const pending = turn.events[cursor]!;
-        cursor += 1;
-        sendSafe(pending);
+  turn.listeners.set(subId, (entry) => {
+    if (entry === null) {
+      for (const pending of turn.events) {
+        if (pending.seq > lastSentSeq) {
+          sendSafe(pending.event);
+          lastSentSeq = pending.seq;
+        }
       }
       finishCleanup();
       return;
     }
-    cursor += 1;
-    sendSafe(event);
+    if (entry.seq > lastSentSeq) {
+      sendSafe(entry.event);
+      lastSentSeq = entry.seq;
+    }
   });
 
   const onClose = () => {
-    // 仅当连接尚未正常结束时移除订阅（不影响后台生成）
     turn.listeners.delete(subId);
   };
   response.once('close', onClose);

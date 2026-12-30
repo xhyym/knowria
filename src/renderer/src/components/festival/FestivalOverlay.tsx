@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { FestivalThemeDefinition, FestivalSvgElement } from '../../../../shared/festival-themes';
 
 interface FestivalOverlayProps {
@@ -108,12 +109,38 @@ export function FestivalOverlay({ theme, isDark, avoidMascotCompanion = false }:
   );
 }
 
+function sanitizeFestivalSvg(raw: string, scopeId: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('<svg') || !trimmed.endsWith('</svg>')) return '';
+  if (/<(?:script|iframe|object|embed|foreignobject|image)\b|on[a-z]+\s*=|javascript:/iu.test(trimmed)) {
+    return '';
+  }
+  const safePrefix = `fest_${scopeId.replace(/[^a-zA-Z0-9_]/gu, '')}_`;
+  const definedIds = new Set<string>();
+  trimmed.replace(/\bid=(?:"([^"]+)"|'([^']+)')/gu, (_m, a?: string, b?: string) => {
+    const id = a ?? b;
+    if (id) definedIds.add(id);
+    return _m;
+  });
+  let scoped = trimmed;
+  for (const id of definedIds) {
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const nextId = `${safePrefix}${id}`;
+    scoped = scoped
+      .replace(new RegExp(`\\bid=("|')${escaped}\\1`, 'gu'), `id="${nextId}"`)
+      .replace(new RegExp(`url\\(\\s*#${escaped}\\s*\\)`, 'gu'), `url(#${nextId})`);
+  }
+  return scoped;
+}
+
 export function FestivalSvg({ svg, className }: { svg: string; className?: string }) {
-  // SVG 已由后端 sanitizeIconSvg 白名单净化（无脚本/外链/事件属性），前端再做一层样式自适应包装
+  const scopeId = useId();
+  const safeSvg = sanitizeFestivalSvg(svg, scopeId);
+  if (!safeSvg) return null;
   return (
     <div
       className={`h-full w-full [&>svg]:block [&>svg]:h-full [&>svg]:w-full [&>svg]:overflow-visible ${className ?? ''}`}
-      dangerouslySetInnerHTML={{ __html: svg }}
+      dangerouslySetInnerHTML={{ __html: safeSvg }}
     />
   );
 }

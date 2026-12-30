@@ -220,16 +220,16 @@ export async function dispatchApiRequest(request: IncomingMessage, response: Ser
   if (request.method === 'GET' && pathname === '/api/chat/streams/active') {
     authorizeWorkspaceAction(context, 'read');
     const tid = (new URL(request.url || '/', 'http://localhost')).searchParams.get('threadId') || undefined;
-    handleActiveStreamsQuery(response, context, tid);
+    await handleActiveStreamsQuery(response, context, tid);
     return true;
   }
   if (request.method === 'POST' && pathname === '/api/chat/streams/attach') {
-    authorizeWorkspaceAction(context, 'write');
+    authorizeWorkspaceAction(context, 'read');
     const body = objectBody(await readBody(request));
     const tid = stringValue(body.threadId);
     if (!tid) throw new HttpInputError('请提供要接入的会话 threadId', 400);
     const fromIndex = typeof body.fromIndex === 'number' && body.fromIndex >= 0 ? Math.floor(body.fromIndex) : 0;
-    handleAttachThreadStream(response, context, tid, fromIndex);
+    await handleAttachThreadStream(response, context, tid, fromIndex);
     return true;
   }
   if (request.method === 'POST' && pathname === '/api/chat/streams/stop') {

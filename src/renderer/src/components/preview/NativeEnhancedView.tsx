@@ -1,18 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { api } from '../../lib/api';
 
-/** 可选的 LibreOffice 原生排版增强查看器（仅在用户在行为设置中开启且后端可用时使用） */
+/** 可选的 LibreOffice 原生排版增强查看器（按当前页及相邻页懒加载，避免大文档并发拉取全部页图） */
 export function NativeEnhancedView({ fileId, onUnsupported }: { fileId: string; onUnsupported: () => void }) {
   const [pageCount, setPageCount] = useState(0);
   const [page, setPage] = useState(1);
   const [urls, setUrls] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
+  const urlsRef = useRef<Record<number, string>>({});
+  const inFlightRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
-    const localUrls: Record<number, string> = {};
     setLoading(true);
+    setPage(1);
+    setPageCount(0);
+    Object.values(urlsRef.current).forEach(u => URL.revokeObjectURL(u));
+    urlsRef.current = {};
+    inFlightRef.current.clear();
     setUrls({});
 
     (async () => {
@@ -21,15 +27,7 @@ export function NativeEnhancedView({ fileId, onUnsupported }: { fileId: string; 
         if (cancelled) return;
         if (!info.available || info.pageCount <= 0) { onUnsupported(); return; }
         setPageCount(info.pageCount);
-        await Promise.all(Array.from({ length: info.pageCount }, async (_, i) => {
-          const p = i + 1;
-          try {
-            const u = await api.fetchOfficeRenderedPageBlobUrl(fileId, p);
-            if (cancelled) { URL.revokeObjectURL(u); return; }
-            localUrls[p] = u;
-          } catch { /* skip */ }
-        }));
-        if (!cancelled) { setUrls(localUrls); setLoading(false); }
+        setLoading(false);
       } catch {
         if (!cancelled) onUnsupported();
       }
@@ -37,9 +35,35 @@ export function NativeEnhancedView({ fileId, onUnsupported }: { fileId: string; 
 
     return () => {
       cancelled = true;
-      Object.values(localUrls).forEach(u => URL.revokeObjectURL(u));
+      Object.values(urlsRef.current).forEach(u => URL.revokeObjectURL(u));
+      urlsRef.current = {};
+      inFlightRef.current.clear();
     };
-  }, [fileId]);
+  }, [fileId, onUnsupported]);
+
+  // 懒加载当前页及前后相邻 1 页
+  useEffect(() => {
+    if (pageCount <= 0) return undefined;
+    let cancelled = false;
+    const targets = [page, page + 1, page - 1].filter(p => p >= 1 && p <= pageCount);
+
+    for (const p of targets) {
+      if (urlsRef.current[p] || inFlightRef.current.has(p)) continue;
+      inFlightRef.current.add(p);
+      void api.fetchOfficeRenderedPageBlobUrl(fileId, p)
+        .then(u => {
+          inFlightRef.current.delete(p);
+          if (cancelled) { URL.revokeObjectURL(u); return; }
+          urlsRef.current[p] = u;
+          setUrls(prev => ({ ...prev, [p]: u }));
+        })
+        .catch(() => {
+          inFlightRef.current.delete(p);
+        });
+    }
+
+    return () => { cancelled = true; };
+  }, [fileId, page, pageCount]);
 
   if (loading) {
     return <div className="flex h-full items-center justify-center gap-2 bg-[#f6f7fa] text-body-sm text-muted"><Loader2 size={20} className="animate-spin text-brand" /><span>正在用 LibreOffice 渲染…</span></div>;

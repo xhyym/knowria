@@ -21,7 +21,7 @@ import { getStorageDriver, readDocumentSourceBytes, readStoredObjectBytes, store
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { RequestContext } from './access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { authorizeWorkspaceAction } from './access-control-service.ts';
+import { assertKnowledgeBaseAccess, authorizeWorkspaceAction } from './access-control-service.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { markdownChunker } from '../chunking/markdown-chunker.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -85,16 +85,45 @@ function readJson<T>(map: Map<string, Buffer>, path: string): T | undefined {
   try { return JSON.parse(buf.toString('utf8')) as T; } catch { return undefined; }
 }
 
-/** 打包当前工作区的完整逻辑快照为 zip（包含知识库、资料正文与切片、原件二进制、笔记、对话）。 */
+/** 剥离知识库 RAG 配置中的明文 API 密钥，严禁随工作区备份 ZIP 导出。 */
+function sanitizeRagForBackup(rag: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!rag || typeof rag !== 'object') return undefined;
+  const copy: Record<string, unknown> = { ...rag };
+  if (copy.embedding && typeof copy.embedding === 'object') {
+    const emb = { ...(copy.embedding as Record<string, unknown>) };
+    delete emb.apiKey;
+    copy.embedding = emb;
+  }
+  if (copy.reranker && typeof copy.reranker === 'object') {
+    const rer = { ...(copy.reranker as Record<string, unknown>) };
+    delete rer.apiKey;
+    copy.reranker = rer;
+  }
+  return copy;
+}
+
+/** 打包当前工作区的完整逻辑快照为 zip（包含知识库、资料正文与切片、原件二进制、笔记、对话；严格剥离所有明文密钥并校验知识库 ACL）。 */
 export async function createWorkspaceBackupZip(context: RequestContext): Promise<{ buffer: Buffer; manifest: BackupManifest }> {
-  authorizeWorkspaceAction(context, 'read');
+  authorizeWorkspaceAction(context, 'manage-workspace');
   const workspaceId = context.workspaceId;
   const workspace = await workspaceRepository.findById(workspaceId);
   const workspaceName = workspace?.name || '个人工作区';
 
-  const knowledgeBases = (await knowledgeBaseRepository.list(workspaceId)).filter(kb => kb.workspaceId === workspaceId);
+  const rawKnowledgeBases = (await knowledgeBaseRepository.list(workspaceId)).filter(kb => kb.workspaceId === workspaceId);
+  const knowledgeBases = [];
+  for (const kb of rawKnowledgeBases) {
+    try {
+      await assertKnowledgeBaseAccess(context, kb.id, 'read');
+      knowledgeBases.push(kb);
+    } catch {
+      // 跳过无权访问（如 blocked）的知识库，防止越权导出
+    }
+  }
   const kbList: BackupPayload['knowledgeBases'] = knowledgeBases.map(kb => ({
-    id: kb.id, name: kb.name, description: kb.description ?? '', rag: kb.rag,
+    id: kb.id,
+    name: kb.name,
+    description: kb.description ?? '',
+    rag: sanitizeRagForBackup(kb.rag as unknown as Record<string, unknown>),
   }));
 
   const binaries = new Map<string, Uint8Array>();

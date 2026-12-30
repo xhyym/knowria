@@ -13,6 +13,7 @@ const currentDirectory = fileURLToPath(new URL('.', import.meta.url));
 const desktopApiPort = Number(process.env.KNOWRIA_DESKTOP_SERVER_PORT ?? 3880);
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 let mainWindow: BrowserWindow | undefined;
+let onboardingWindow: BrowserWindow | undefined;
 let apiServer: Server | undefined;
 let shutdownStarted = false;
 let shutdownCompleted = false;
@@ -23,12 +24,15 @@ let updateState: DesktopUpdateState = {
   message: '桌面更新尚未初始化',
 };
 
-/** 只接受当前窗口主框架发起的受限桌面能力请求。 */
+/** 只接受当前主窗口主框架发起的受限桌面能力请求。 */
 function isTrustedRendererRequest(event: IpcMainInvokeEvent): boolean {
-  return Boolean(mainWindow
-    && !mainWindow.isDestroyed()
-    && event.sender === mainWindow.webContents
-    && event.senderFrame === event.sender.mainFrame);
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame);
+}
+
+/** 引导小窗仅允许调用极少量必要 IPC（打开外部文档链接、完成引导）。 */
+function isTrustedOnboardingOrMainRequest(event: IpcMainInvokeEvent): boolean {
+  if (isTrustedRendererRequest(event)) return true;
+  return Boolean(onboardingWindow && !onboardingWindow.isDestroyed() && event.sender === onboardingWindow.webContents && event.senderFrame === onboardingWindow.webContents.mainFrame);
 }
 
 function removeExpiredFileSelections(): void {
@@ -40,16 +44,15 @@ function removeExpiredFileSelections(): void {
 
 ipcMain.handle('knowria:select-storage-folder', async (event): Promise<{ canceled: boolean; path?: string }> => {
   if (!isTrustedRendererRequest(event)) throw new Error('目录选择请求来源无效');
-  if (!mainWindow) throw new Error('Knowria 窗口尚未准备好');
-  const selection = await dialog.showOpenDialog(mainWindow, {
-    properties: ['openDirectory', 'createDirectory'],
-  });
+  const hostWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : (onboardingWindow && !onboardingWindow.isDestroyed() ? onboardingWindow : undefined);
+  const dialogProps = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
+  const selection = hostWindow ? await dialog.showOpenDialog(hostWindow, dialogProps) : await dialog.showOpenDialog(dialogProps);
   if (selection.canceled || selection.filePaths.length === 0) return { canceled: true };
   return { canceled: false, path: selection.filePaths[0]! };
 });
 
 ipcMain.handle('knowria:open-external', async (event, url: unknown): Promise<void> => {
-  if (!isTrustedRendererRequest(event)) throw new Error('外部链接请求来源无效');
+  if (!isTrustedOnboardingOrMainRequest(event)) throw new Error('外部链接请求来源无效');
   if (typeof url !== 'string' || !/^https?:\/\//iu.test(url)) throw new Error('只支持打开 http(s) 外部链接');
   const parsed = new URL(url);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('不支持的链接协议');
@@ -348,6 +351,138 @@ function configureMicrophonePermissions(rendererOrigin: string): void {
   });
 }
 
+
+function openMainWindowNow(): void {
+  const isDevelopment = Boolean(process.env.ELECTRON_RENDERER_URL);
+  const rendererUrl = isDevelopment
+    ? process.env.ELECTRON_RENDERER_URL!
+    : `http://127.0.0.1:${desktopApiPort}/`;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createMainWindow(rendererUrl);
+  } else {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+async function completeOnboardingAndOpenMain(options: { skip?: boolean; reloadMain?: boolean } = {}): Promise<void> {
+  if (isCompletingOnboarding) return;
+  isCompletingOnboarding = true;
+  try {
+    if (options.skip) {
+      try {
+        // 仅在尚未完成过首次引导时才写入 skipped，避免手动重开引导点关闭覆盖掉已完成的记录
+        const { settingsRepository } = await import('../server/repositories/index');
+        const existing = await settingsRepository.readAppSettingDoc('onboarding_first_run_v1') as Record<string, unknown> | undefined;
+        if (!existing || existing.completed !== true) {
+          await settingsRepository.saveAppSettingDoc('onboarding_first_run_v1', { skipped: true, completed: false, updatedAt: new Date().toISOString() });
+        }
+      } catch { /* ignore */ }
+    }
+    const win = onboardingWindow;
+    onboardingWindow = undefined;
+    const hadExistingMain = Boolean(mainWindow && !mainWindow.isDestroyed());
+    openMainWindowNow();
+    // 手动重跑引导完成时刷新主窗口，同步最新保存的模型与知识库状态
+    if (hadExistingMain && options.reloadMain && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.reload();
+    }
+    if (win && !win.isDestroyed()) win.destroy();
+  } finally {
+    isCompletingOnboarding = false;
+  }
+}
+
+async function createOnboardingWindow(rendererUrl: string): Promise<void> {
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    if (onboardingWindow.isMinimized()) onboardingWindow.restore();
+    onboardingWindow.show();
+    onboardingWindow.focus();
+    return;
+  }
+  const hadVisibleMain = Boolean(mainWindow && !mainWindow.isDestroyed());
+
+  const win = new BrowserWindow({
+    width: 760,
+    height: 560,
+    resizable: false,
+    maximizable: false,
+    minimizable: true,
+    title: '欢迎使用 Knowria',
+    backgroundColor: '#fafafc',
+    autoHideMenuBar: true,
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 16, y: 16 },
+    webPreferences: {
+      preload: join(currentDirectory, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  onboardingWindow = win;
+
+  const allowedOrigin = new URL(rendererUrl).origin;
+  // 安全：禁止引导小窗导航到任何外部源，外部链接一律交给系统浏览器
+  win.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      const targetOrigin = new URL(navigationUrl).origin;
+      if (targetOrigin === allowedOrigin) return;
+    } catch { /* deny invalid url */ }
+    event.preventDefault();
+    if (/^https?:\/\//iu.test(navigationUrl)) void shell.openExternal(navigationUrl);
+  });
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//iu.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  win.on('close', (event) => {
+    // 用户点窗口关闭按钮：视为「跳过引导，进入主界面」，绝不退出应用或卡死
+    if (!win.isDestroyed() && !isCompletingOnboarding) {
+      event.preventDefault();
+      void completeOnboardingAndOpenMain({ skip: true, reloadMain: false });
+    }
+  });
+
+  win.on('closed', () => {
+    if (onboardingWindow === win) onboardingWindow = undefined;
+  });
+
+  const targetUrl = `${rendererUrl}${rendererUrl.includes('?') ? '&' : '?'}window=onboarding`;
+  try {
+    await win.loadURL(targetUrl);
+    // 加载成功后再隐藏原主窗口，避免 loadURL 失败导致无可见窗口
+    if (hadVisibleMain && mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+  } catch (error) {
+    if (onboardingWindow === win) onboardingWindow = undefined;
+    if (!win.isDestroyed()) win.destroy();
+    if (hadVisibleMain && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+    throw error;
+  }
+}
+
+let isCompletingOnboarding = false;
+
+ipcMain.handle('knowria:complete-onboarding', async (event) => {
+  if (!isTrustedOnboardingOrMainRequest(event)) throw new Error('无效来源');
+  await completeOnboardingAndOpenMain({ skip: false, reloadMain: true });
+});
+
+ipcMain.handle('knowria:open-onboarding', async (event) => {
+  if (!isTrustedRendererRequest(event)) throw new Error('无效来源');
+  const isDevelopment = Boolean(process.env.ELECTRON_RENDERER_URL);
+  const rendererUrl = isDevelopment
+    ? process.env.ELECTRON_RENDERER_URL!
+    : `http://127.0.0.1:${desktopApiPort}/`;
+  await createOnboardingWindow(rendererUrl);
+});
+
 async function startDesktopRuntime(): Promise<void> {
   await recordStartupStage('桌面主进程进入启动流程');
   const applicationDataRoot = join(app.getPath('userData'), 'data');
@@ -407,14 +542,30 @@ async function startDesktopRuntime(): Promise<void> {
     ? process.env.ELECTRON_RENDERER_URL!
     : `http://127.0.0.1:${desktopApiPort}/`;
   configureMicrophonePermissions(new URL(rendererUrl).origin);
-  await recordStartupStage('开始创建桌面窗口');
-  createMainWindow(rendererUrl);
+  await recordStartupStage('开始判断是否需要首次引导');
+  let needOnboarding = false;
+  try {
+    const { shouldShowFirstRunOnboarding } = await import('../server/application/onboarding-service');
+    needOnboarding = await shouldShowFirstRunOnboarding();
+  } catch { needOnboarding = false; }
+  if (needOnboarding) {
+    await recordStartupStage('创建独立首次引导小窗口');
+    await createOnboardingWindow(rendererUrl);
+  } else {
+    await recordStartupStage('开始创建桌面主窗口');
+    createMainWindow(rendererUrl);
+  }
 }
 
 if (!hasSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+      if (onboardingWindow.isMinimized()) onboardingWindow.restore();
+      onboardingWindow.focus();
+      return;
+    }
     if (!mainWindow) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
@@ -437,6 +588,11 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('activate', () => {
+    if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+      onboardingWindow.show();
+      onboardingWindow.focus();
+      return;
+    }
     if (!mainWindow && apiServer?.listening) {
       const address = apiServer.address();
       if (!address || typeof address === 'string') return;
@@ -458,6 +614,8 @@ if (!hasSingleInstanceLock) {
   });
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    // 引导小窗关闭进入主窗口过程中跳过退出
+    if (isCompletingOnboarding || (mainWindow && !mainWindow.isDestroyed())) return;
+    if (process.platform !== 'darwin' && apiServer?.listening) app.quit();
   });
 }

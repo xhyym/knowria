@@ -21,7 +21,7 @@ export async function handlePluginsRoute(
   }
 
   if (request.method === 'PUT' && pathname === '/api/plugins/settings') {
-    authorizeWorkspaceAction(context, 'write');
+    authorizeWorkspaceAction(context, 'manage-instance');
     try {
       const body = objectBody(await readBody(request));
       const result = await updatePluginSettingsFromInput(body);

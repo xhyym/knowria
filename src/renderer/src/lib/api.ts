@@ -718,6 +718,8 @@ export const api = {
       body: JSON.stringify({ providerId }),
     }),
 
+  getShouldShowOnboarding: (options?: { silent?: boolean }) =>
+    requestJson<{ shouldShow: boolean }>('/onboarding/should-show', undefined, options),
   getOnboardingStatus: (options?: { silent?: boolean }) =>
     requestJson<OnboardingStatus>('/onboarding/status', undefined, options),
   saveOnboardingStatus: (body: { completed?: boolean; skipped?: boolean }, options?: { silent?: boolean }) =>

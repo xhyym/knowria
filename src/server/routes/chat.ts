@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import type { ChatStreamEvent } from '../../shared/contracts.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
-import { startBackgroundTurn, pipeTurnToSse, findActiveTurnForThread, stopTurnForThread } from '../application/chat-stream-hub.ts';
+import { startBackgroundTurn, pipeTurnToSse, findActiveTurnForThread, findTurnForAttach, listActiveTurns, stopTurnForThread, canControlTurn, type ActiveTurn } from '../application/chat-stream-hub.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
 import { errorMessage, HttpInputError, objectBody, readBody, sendJson, stringValue } from '../http.ts';
 // @ts-ignore Node 24 直接执行 TypeScript 需要保留扩展名，项目配置未启用 allowImportingTsExtensions。
@@ -95,38 +95,57 @@ export async function handleChatStream(request: IncomingMessage, response: Serve
   }
 }
 
-/** 查询当前工作区有后台流正在运行的会话（供侧边栏实时转圈与刷新后恢复用） */
-export function handleActiveStreamsQuery(response: ServerResponse, context: RequestContext, threadId?: string): void {
+async function canReadTurn(turn: ActiveTurn, context: RequestContext): Promise<boolean> {
+  if (canControlTurn(turn, context)) return true;
+  for (const kbId of turn.knowledgeBaseIds) {
+    try {
+      await assertKnowledgeBaseAccess(context, kbId, 'read');
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** 查询当前工作区有后台流正在运行的会话（按用户/知识库权限过滤，供侧边栏实时转圈与刷新后恢复用） */
+export async function handleActiveStreamsQuery(response: ServerResponse, context: RequestContext, threadId?: string): Promise<void> {
   if (threadId) {
     const turn = findActiveTurnForThread(context.workspaceId, threadId);
+    const allowed = turn ? await canReadTurn(turn, context) : false;
     sendJson(response, 200, {
-      running: Boolean(turn),
+      running: Boolean(turn && allowed),
       threadId,
-      ...(turn ? { startedAt: turn.startedAt, eventCount: turn.events.length } : {}),
+      ...(turn && allowed ? { startedAt: turn.startedAt, eventCount: turn.nextSeq } : {}),
     });
     return;
   }
   const runningThreadIds: string[] = [];
-  // 遍历通过导入的集合查询
-  for (const tid of listRunningThreadIds(context.workspaceId)) runningThreadIds.push(tid);
+  for (const turn of listActiveTurns(context.workspaceId)) {
+    if (turn.threadId && await canReadTurn(turn, context)) {
+      runningThreadIds.push(turn.threadId);
+    }
+  }
   sendJson(response, 200, { runningThreadIds });
 }
 
-import { listActiveTurns as listRunningFromHub } from '../application/chat-stream-hub.ts';
-function listRunningThreadIds(workspaceId: string): string[] {
-  return listRunningFromHub(workspaceId).map(x => x.threadId);
-}
-
 export function handleStopThreadStream(response: ServerResponse, context: RequestContext, threadId: string): void {
-  const stopped = stopTurnForThread(context.workspaceId, threadId);
-  sendJson(response, 200, { stopped });
+  const result = stopTurnForThread(context.workspaceId, threadId, context);
+  if (result.forbidden) {
+    sendJson(response, 403, { error: '无权停止其他成员发起的对话流' });
+    return;
+  }
+  sendJson(response, 200, { stopped: result.stopped });
 }
 
-/** 订阅指定会话正在后台运行的流：支持按 fromIndex 续传漏掉的事件 */
-export function handleAttachThreadStream(response: ServerResponse, context: RequestContext, threadId: string, fromIndex = 0): void {
-  const turn = findActiveTurnForThread(context.workspaceId, threadId);
+/** 订阅指定会话正在后台运行的流：支持按 fromIndex 续传漏掉的事件（校验知识库与会话读权限） */
+export async function handleAttachThreadStream(response: ServerResponse, context: RequestContext, threadId: string, fromIndex = 0): Promise<void> {
+  const turn = findTurnForAttach(context.workspaceId, threadId);
   if (!turn) {
     sendJson(response, 404, { error: '该会话当前没有正在运行的回答' });
+    return;
+  }
+  if (!await canReadTurn(turn, context)) {
+    sendJson(response, 403, { error: '当前账号无权访问该会话关联的知识库流' });
     return;
   }
   pipeTurnToSse(turn, response, fromIndex);

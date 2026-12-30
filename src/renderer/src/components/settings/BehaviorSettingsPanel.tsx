@@ -245,8 +245,8 @@ export function BehaviorSettingsPanel({ onRunOnboarding }: { onRunOnboarding?: (
           <section className="rounded-2xl border border-line bg-surface px-5 py-4">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
-                <div className="text-body font-medium text-ink">初始化与环境自检</div>
-                <p className="mt-1 text-body-sm leading-relaxed text-muted">重新检查本机存储、沙箱与密钥环境，或重新运行新手初始化向导（含模型快速接入与偏好设置）。</p>
+                <div className="text-body font-medium text-ink">新手初始化向导</div>
+                <p className="mt-1 text-body-sm leading-relaxed text-muted">重新打开独立初始化引导页，快速接入模型服务或导入首批知识库资料。</p>
               </div>
               <button type="button" onClick={onRunOnboarding} className="mc-btn mc-btn-secondary shrink-0">
                 <RotateCcw size={13} />

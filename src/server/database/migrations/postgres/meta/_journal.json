@@ -78,6 +78,13 @@
       "when": 1798188252847,
       "tag": "0010_typical_korvac",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798601000000,
+      "tag": "0011_icon_assets_unique_slot",
+      "breakpoints": true
     }
   ]
 }

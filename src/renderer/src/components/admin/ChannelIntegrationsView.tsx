@@ -497,8 +497,24 @@ export function ChannelIntegrationsView({
     const popup = window.open('about:blank', 'knowria-mcp-oauth', `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`);
     if (popup) {
       try {
-        popup.document.title = `正在前往 ${drawerForm.name || '服务'} 授权登录 · Knowria`;
-        popup.document.body.innerHTML = `<div style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;height:100vh;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#faf9fc;color:#1c1c24;text-align:center;padding:24px;"><div style="font-size:15px;font-weight:600;margin-bottom:8px;">正在前往官方授权登录…</div><div style="font-size:13px;color:#646570;">马上跳转到 ${drawerForm.name || '第三方'} 登录页面</div></div>`;
+        const safeName = drawerForm.name?.trim() || '第三方';
+        popup.document.title = `正在前往 ${safeName} 授权登录 · Knowria`;
+        const doc = popup.document;
+        doc.body.textContent = '';
+        doc.body.style.margin = '0';
+        const wrap = doc.createElement('div');
+        wrap.setAttribute(
+          'style',
+          "font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;height:100vh;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#faf9fc;color:#1c1c24;text-align:center;padding:24px;",
+        );
+        const heading = doc.createElement('div');
+        heading.setAttribute('style', 'font-size:15px;font-weight:600;margin-bottom:8px;');
+        heading.textContent = '正在前往官方授权登录…';
+        const desc = doc.createElement('div');
+        desc.setAttribute('style', 'font-size:13px;color:#646570;');
+        desc.textContent = `马上跳转到 ${safeName} 登录页面`;
+        wrap.append(heading, desc);
+        doc.body.appendChild(wrap);
       } catch {
         // 跨源限制忽略
       }

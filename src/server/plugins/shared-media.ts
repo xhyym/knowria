@@ -71,19 +71,30 @@ async function convertToPngOrJpegIfNeeded(bytes: Uint8Array): Promise<{ bytes: U
 }
 
 export async function fetchImageBytesSafe(url: string, timeoutMs = 12_000): Promise<Uint8Array> {
-  await assertPublicHttpUrl(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-      },
-    });
-    if (!res.ok) throw new Error(`下载图片失败（HTTP ${res.status}）`);
+    let currentUrl = url;
+    let res: Response | null = null;
+    for (let hop = 0; hop <= 4; hop += 1) {
+      await assertPublicHttpUrl(currentUrl);
+      res = await fetch(currentUrl, {
+        signal: controller.signal,
+        redirect: 'manual',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location || hop === 4) throw new Error('图片重定向次数过多或地址无效');
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
+    if (!res || !res.ok) throw new Error(`下载图片失败（HTTP ${res?.status ?? 0}）`);
     const contentLength = Number(res.headers.get('content-length') || 0);
     if (contentLength > 15 * 1024 * 1024) throw new Error('图片文件过大（超过 15MB）');
     const buf = new Uint8Array(await res.arrayBuffer());

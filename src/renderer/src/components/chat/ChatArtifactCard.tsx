@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Download, Eye, FolderPlus, Loader2, X } from 'lucide-react';
 import type { ChatMessageArtifact, KnowledgeBase } from '../../../../shared/contracts';
@@ -38,6 +38,16 @@ export function ChatArtifactCard({ artifact, knowledgeBases, onPreview, onSaved 
   const [selectedKbId, setSelectedKbId] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [savedDocId, setSavedDocId] = useState<string | undefined>(artifact.savedDocumentId);
+  const unmountedRef = useRef(false);
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    unmountedRef.current = true;
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
 
   const handleDownload = async () => {
     if (downloading) return;
@@ -62,11 +72,14 @@ export function ChatArtifactCard({ artifact, knowledgeBases, onPreview, onSaved 
       // 轮询任务完成拿 documentId
       const start = Date.now();
       const poll = async (): Promise<void> => {
+        if (unmountedRef.current) return;
         try {
           const task = await api.getTask(res.taskId);
+          if (unmountedRef.current) return;
           if (task.status === 'succeeded' && task.resultId) {
             const docId = task.resultId;
             await api.markPluginFileSaved(artifact.id, docId);
+            if (unmountedRef.current) return;
             setSavedDocId(docId);
             onSaved?.(artifact.id, docId);
             notifySuccess(`《${artifact.name}》已存入知识库`);
@@ -77,11 +90,13 @@ export function ChatArtifactCard({ artifact, knowledgeBases, onPreview, onSaved 
             return;
           }
           if (Date.now() - start < 120_000) {
-            window.setTimeout(() => void poll(), 1500);
+            pollTimerRef.current = window.setTimeout(() => void poll(), 1500);
           }
         } catch {
           // 网络波动时安静重试一次
-          if (Date.now() - start < 60_000) window.setTimeout(() => void poll(), 3000);
+          if (!unmountedRef.current && Date.now() - start < 60_000) {
+            pollTimerRef.current = window.setTimeout(() => void poll(), 3000);
+          }
         }
       };
       void poll();
